@@ -1,0 +1,18 @@
+@FakeMeaiRateLimitSample_HostAddress = http://localhost:5038
+
+GET {{FakeMeaiRateLimitSample_HostAddress}}/
+Accept: application/json
+
+###
+
+POST {{FakeMeaiRateLimitSample_HostAddress}}/ask
+Content-Type: application/json
+
+{
+  "prompt": "Explain concurrency limits in one paragraph."
+}
+
+###
+
+GET {{FakeMeaiRateLimitSample_HostAddress}}/stats
+Accept: application/json

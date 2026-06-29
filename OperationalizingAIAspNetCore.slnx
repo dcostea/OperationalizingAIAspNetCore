@@ -1,0 +1,44 @@
+<Solution>
+  <Folder Name="/Backlog/">
+    <File Path="WebApiBasic/Learning Objectives.md" />
+    <File Path="WebApiBasic/Outline.md" />
+    <File Path="WebApiBasic/Strategy.md" />
+    <Project Path="AgentsAsServices/AgentsAsServices.csproj" Id="d0b0b88f-401f-474a-9096-0bb6dba5bd01" />
+    <Project Path="AgentStreaming/AgentStreaming.csproj" Id="7ac9fa46-605c-4aea-836b-c0a2d3ab29cd" />
+    <Project Path="AgentWithBackgroundResponse/AgentWithBackgroundResponse.csproj" Id="1db81b09-323b-4eac-81b4-ce81b6c40139" />
+  </Folder>
+  <Folder Name="/Module 01/" />
+  <Folder Name="/Module 01/Clip 01/">
+    <Project Path="WebApiBasic/WebApiBasic.csproj" />
+  </Folder>
+  <Folder Name="/Module 01/Clip 02/">
+    <Project Path="WebApiTimeout/WebApiTimeout.csproj" />
+    <Project Path="WebApiTimeoutRetry/WebApiTimeoutRetry.csproj" />
+    <Project Path="WebApiTimeoutRetryCircuitBreaker/WebApiTimeoutRetryCircuitBreaker.csproj" />
+    <Project Path="WebApiTimeoutRetryCircuitBreakerFallback/WebApiTimeoutRetryCircuitBreakerFallback.csproj" />
+  </Folder>
+  <Folder Name="/Module 01/Clip 03/">
+    <Project Path="RateLimiting/RateLimiting.csproj" Id="627a3838-3258-468b-8e8d-cb32745e495f" />
+    <Project Path="TokenBudgetAwareControl/TokenBudgetAwareControl.csproj" Id="51cf5c3d-2df7-4a5e-8e8a-3b4482877448" />
+  </Folder>
+  <Folder Name="/Module 02/" />
+  <Folder Name="/Module 02/Clip 01/" />
+  <Folder Name="/Module 02/Clip 02/" />
+  <Folder Name="/Module 02/Clip 03/" />
+  <Folder Name="/Module 03/" />
+  <Folder Name="/Module 03/Clip 01/" />
+  <Folder Name="/Module 03/Clip 02/" />
+  <Folder Name="/Module 03/Clip 03/" />
+  <Folder Name="/Shared/">
+    <Project Path="AITools/AITools.csproj" Id="f1430421-b111-4dd8-9f1f-63fbabe81aaf" />
+    <Project Path="FakeChatClientKit/FakeChatClientKit.csproj" />
+    <Project Path="Helpers/Helpers.csproj" Id="4530fbed-f99c-4108-ab70-a4f726c83022" />
+    <Project Path="TestHelpers/TestHelpers.csproj" Id="e2cf5808-8375-462a-8b60-39e48f9a8c7d" />
+  </Folder>
+  <Folder Name="/Temp/">
+    <Project Path="ChatClientFunctionCallingMiddleware/ChatClientFunctionCallingMiddleware.csproj" />
+    <Project Path="ChatClientResponseMiddleware/ChatClientResponseMiddleware.csproj" />
+    <Project Path="ChatClientSharedFunctionMiddleware/ChatClientSharedFunctionMiddleware.csproj" />
+    <Project Path="ChatClientWithMiddleware/ChatClientWithMiddleware.csproj" />
+  </Folder>
+</Solution>

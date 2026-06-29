@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Motors Agent – Streaming</title>
+  <style>
+    body { font-family: sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+    textarea { width: 100%; box-sizing: border-box; }
+    #output {
+      white-space: pre-wrap;
+      background: #f5f5f5;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      padding: 1rem;
+      min-height: 200px;
+      font-family: monospace;
+    }
+    button { margin-top: 0.5rem; padding: 0.4rem 1.2rem; cursor: pointer; }
+    #status { font-size: 0.85rem; color: #888; margin-top: 0.25rem; }
+  </style>
+</head>
+<body>
+  <h2>Motors Agent</h2>
+
+  <textarea id="message" rows="3" placeholder="Enter a mission command…">You have a tree in front of you, avoid it and resume the path.</textarea>
+  <br />
+  <button id="streamBtn" onclick="startStream()">Stream</button>
+  <div id="status"></div>
+
+  <h3>Response</h3>
+  <div id="output"></div>
+
+  <script>
+    let eventSource = null;
+
+    function startStream() {
+      if (eventSource) {
+        eventSource.close();
+      }
+
+      const message = document.getElementById("message").value.trim();
+      if (!message) return;
+
+      const output = document.getElementById("output");
+      const status = document.getElementById("status");
+      const btn = document.getElementById("streamBtn");
+
+      output.textContent = "";
+      status.textContent = "Streaming…";
+      btn.disabled = true;
+
+      const url = `/stream?message=${encodeURIComponent(message)}`;
+      eventSource = new EventSource(url);
+
+      eventSource.onmessage = (event) => {
+        output.textContent += event.data;  // 'data:' prefix already stripped by EventSource
+      };
+
+      eventSource.onerror = () => {
+        eventSource.close();
+        eventSource = null;
+        status.textContent = "Done.";
+        btn.disabled = false;
+      };
+    }
+  </script>
+</body>
+</html>

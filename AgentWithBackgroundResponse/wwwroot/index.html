@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Motors Agent – Background Response</title>
+  <style>
+    body { font-family: sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+    textarea { width: 100%; box-sizing: border-box; }
+    #output { background: #f5f5f5; border: 1px solid #ddd; border-radius: 4px; padding: 1rem; min-height: 200px; font-family: monospace; }
+    button { padding: 0.4rem 1.2rem; cursor: pointer; }
+    .controls { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }
+    #status { font-size: 0.85rem; font-weight: 600; }
+    #status.polling   { color: #e65100; }
+    #status.completed { color: #2e7d32; }
+    #status.failed    { color: #c62828; }
+    #status.timeout   { color: #c62828; }
+  </style>
+</head>
+<body>
+  <h2>Motors Agent – Background Response</h2>
+
+  <textarea id="message" rows="3" placeholder="Enter a mission command…">You have a tree in front of you, avoid it and resume the path.</textarea>
+  <div class="controls">
+    <button id="sendBtn" onclick="send()">Send</button>
+    <span id="status"></span>
+  </div>
+
+  <h3>Response</h3>
+  <textarea id="output" rows="15" readonly></textarea>
+
+  <script>
+    let pollTimer = null;
+
+    function setState(text, cls) {
+      const el = document.getElementById("status");
+      el.textContent = text;
+      el.className = cls;
+    }
+
+    async function send() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+
+      const message = document.getElementById("message").value.trim();
+      if (!message) return;
+
+      const output = document.getElementById("output");
+      const btn = document.getElementById("sendBtn");
+
+      output.value = "";
+      btn.disabled = true;
+
+      const res = await fetch(`/background?message=${encodeURIComponent(message)}`, { method: "POST" });
+      if (!res.ok) { setState("Failed", "failed"); btn.disabled = false; return; }
+
+      const { id } = await res.json();
+      setState("Polling", "polling");
+
+      pollTimer = setInterval(async () => {
+        const statusRes = await fetch(`/background/${id}`);
+        if (!statusRes.ok) {
+          clearInterval(pollTimer);
+          setState("Failed", "failed");
+          btn.disabled = false;
+          return;
+        }
+
+        const job = await statusRes.json();
+        const status = job.status.toLowerCase();
+
+        if (status === "polling") {
+          setState(`Polling (${job.attempts})`, "polling");
+        } else {
+          clearInterval(pollTimer);
+          pollTimer = null;
+          setState(job.status, status);
+          output.value = job.text ?? "";
+          btn.disabled = false;
+        }
+      }, 1000);
+    }
+  </script>
+</body>
+</html>
