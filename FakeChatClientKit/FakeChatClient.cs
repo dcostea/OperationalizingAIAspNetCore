@@ -23,45 +23,37 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   private int _estimatedPromptTokens;
   private int _estimatedCompletionTokens;
   private int _inFlight;
-  private int _maxObservedConcurrency;
 
-  public FakeChatClientStats GetStats() => new()
-  {
-    TotalCalls = _totalCalls,
-    SuccessfulCalls = _successfulCalls,
-    RequestRateLimitedCalls = _requestRateLimitedCalls,
-    TokenRateLimitedCalls = _tokenRateLimitedCalls,
-    TransientServerErrorCalls = _transientServerErrorCalls,
-    NonTransientErrorCalls = _nonTransientErrorCalls,
-    RequestsInCurrentWindow = _requestsInCurrentWindow,
-    EstimatedTokensInCurrentWindow = _estimatedTokensInCurrentWindow,
-    EstimatedPromptTokens = _estimatedPromptTokens,
-    EstimatedCompletionTokens = _estimatedCompletionTokens,
-    InFlight = _inFlight,
-    MaxObservedConcurrency = _maxObservedConcurrency
-  };
+  public FakeChatClientStats GetStats() => new(
+    TotalCalls: _totalCalls,
+    SuccessfulCalls: _successfulCalls,
+    RequestRateLimitedCalls: _requestRateLimitedCalls,
+    TokenRateLimitedCalls: _tokenRateLimitedCalls,
+    TransientServerErrorCalls: _transientServerErrorCalls,
+    NonTransientErrorCalls: _nonTransientErrorCalls,
+    RequestsInCurrentWindow: _requestsInCurrentWindow,
+    EstimatedTokensInCurrentWindow: _estimatedTokensInCurrentWindow,
+    EstimatedPromptTokens: _estimatedPromptTokens,
+    EstimatedCompletionTokens: _estimatedCompletionTokens,
+    InFlight: _inFlight);
 
   public async Task<ChatResponse> GetResponseAsync(
     IEnumerable<ChatMessage> messages,
-    ChatOptions? options = null,
+    ChatOptions? chatOptions = null,
     CancellationToken cancellationToken = default)
   {
     string userPrompt = messages.LastOrDefault(m => m.Role == ChatRole.User)?.Text ?? string.Empty;
     int requestNumber = Interlocked.Increment(ref _totalCalls);
-    int inFlight = Interlocked.Increment(ref _inFlight);
-
-    UpdateMaxObservedConcurrency(inFlight);
+    Interlocked.Increment(ref _inFlight);
 
     try
     {
-      await SimulateLatencyAsync(cancellationToken);
-
       int estimatedPromptTokens = EstimateTokens(userPrompt);
-      string answer = CreateAnswer(userPrompt, requestNumber);
+      string answer = string.Format(options.DefaultAssistantResponseTemplate, userPrompt, requestNumber);
       int estimatedCompletionTokens = EstimateTokens(answer);
       int totalEstimatedTokensForRequest = estimatedPromptTokens + estimatedCompletionTokens;
 
-      ThrowIfScenarioRequiresFailure(requestNumber, totalEstimatedTokensForRequest);
+      await ApplyScenarioAsync(requestNumber, totalEstimatedTokensForRequest, cancellationToken);
 
       Interlocked.Add(ref _estimatedPromptTokens, estimatedPromptTokens);
       Interlocked.Add(ref _estimatedCompletionTokens, estimatedCompletionTokens);
@@ -90,53 +82,77 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   {
   }
 
-  private async Task SimulateLatencyAsync(CancellationToken cancellationToken)
+  private async Task SimulateBaselineLatencyAsync(CancellationToken cancellationToken)
   {
-    if (options.Scenario == FakeChatClientScenario.SlowResponse
-        && options.FailureProbability > 0
-        && Random.Shared.NextDouble() >= options.FailureProbability)
+    if (options.LatencyMs > 0)
     {
-      // Fast path: this request is not slow.
-      return;
-    }
-
-    int delayMs = options.Scenario == FakeChatClientScenario.SlowResponse && options.LatencyMs == 0
-      ? 10_000
-      : options.LatencyMs;
-
-    if (delayMs > 0)
-    {
-      await Task.Delay(TimeSpan.FromMilliseconds(delayMs), cancellationToken);
+      await Task.Delay(TimeSpan.FromMilliseconds(options.LatencyMs), cancellationToken);
     }
   }
 
-  private void ThrowIfScenarioRequiresFailure(int requestNumber, int totalEstimatedTokensForRequest)
+  private async Task ApplyScenarioAsync(
+    int requestNumber,
+    int totalEstimatedTokensForRequest,
+    CancellationToken cancellationToken)
   {
     switch (options.Scenario)
     {
-      case FakeChatClientScenario.RequestRateLimited when ShouldRateLimitRequest(requestNumber):
-        Interlocked.Increment(ref _requestRateLimitedCalls);
-        throw new HttpRequestException(
-          $"Simulated provider request-rate 429 for request {requestNumber}. Too many requests were sent in the current {options.RequestEvaluationWindowSeconds}-second evaluation window.",
-          inner: null,
-          statusCode: HttpStatusCode.TooManyRequests);
+      case FakeChatClientScenario.None:
+        await SimulateBaselineLatencyAsync(cancellationToken);
+        break;
 
-      case FakeChatClientScenario.TokenRateLimited when ShouldRateLimitTokens(totalEstimatedTokensForRequest):
-        Interlocked.Increment(ref _tokenRateLimitedCalls);
-        int projectedEstimatedTokensInCurrentWindow = _estimatedTokensInCurrentWindow + totalEstimatedTokensForRequest;
-        throw new HttpRequestException(
-          $"Simulated provider token-rate 429 for request {requestNumber}. The current request needed about {totalEstimatedTokensForRequest} tokens, the 60-second window already held about {_estimatedTokensInCurrentWindow} tokens, and the projected total {projectedEstimatedTokensInCurrentWindow} exceeded token limit {options.TokenLimit}.",
-          inner: null,
-          statusCode: HttpStatusCode.TooManyRequests);
+      case FakeChatClientScenario.RequestRateLimited:
+        await SimulateBaselineLatencyAsync(cancellationToken);
+        if (ShouldRateLimitRequest())
+        {
+          Interlocked.Increment(ref _requestRateLimitedCalls);
+          throw new HttpRequestException(
+            $"Simulated provider request-rate 429 for request {requestNumber}. Too many requests were sent in the current {options.RequestEvaluationWindowSeconds}-second evaluation window.",
+            inner: null,
+            statusCode: HttpStatusCode.TooManyRequests);
+        }
+        break;
+
+      case FakeChatClientScenario.TokenRateLimited:
+        await SimulateBaselineLatencyAsync(cancellationToken);
+        if (ShouldRateLimitTokens(totalEstimatedTokensForRequest))
+        {
+          Interlocked.Increment(ref _tokenRateLimitedCalls);
+          int projectedEstimatedTokensInCurrentWindow = _estimatedTokensInCurrentWindow + totalEstimatedTokensForRequest;
+          throw new HttpRequestException(
+            $"Simulated provider token-rate 429 for request {requestNumber}. The current request needed about {totalEstimatedTokensForRequest} tokens, the {options.EffectiveTokenEvaluationWindow.TotalSeconds:0}-second window already held about {_estimatedTokensInCurrentWindow} tokens, and the projected total {projectedEstimatedTokensInCurrentWindow} exceeded token limit {options.TokenLimit}.",
+            inner: null,
+            statusCode: HttpStatusCode.TooManyRequests);
+        }
+        break;
+
+      case FakeChatClientScenario.SlowResponse:
+        if (options.FailureProbability > 0 && Random.Shared.NextDouble() >= options.FailureProbability)
+        {
+          await SimulateBaselineLatencyAsync(cancellationToken);
+          return;
+        }
+        await Task.Delay(TimeSpan.FromMilliseconds(options.SlowLatencyMs), cancellationToken);
+        break;
 
       case FakeChatClientScenario.TransientServerError:
+        await SimulateBaselineLatencyAsync(cancellationToken);
         Interlocked.Increment(ref _transientServerErrorCalls);
         throw new HttpRequestException(
           $"Simulated provider 500 Internal Server Error for request {requestNumber}.",
           inner: null,
           statusCode: HttpStatusCode.InternalServerError);
 
+      case FakeChatClientScenario.NonTransientError:
+        await SimulateBaselineLatencyAsync(cancellationToken);
+        Interlocked.Increment(ref _nonTransientErrorCalls);
+        throw new HttpRequestException(
+          $"Simulated provider 400 Bad Request for request {requestNumber}.",
+          inner: null,
+          statusCode: HttpStatusCode.BadRequest);
+
       case FakeChatClientScenario.IntermittentServerError:
+        await SimulateBaselineLatencyAsync(cancellationToken);
         // Fails on most calls but succeeds every 4th one, so the circuit can eventually
         // recover: CLOSED → OPEN → HALF-OPEN → CLOSED when the probe lands on a success.
         if (requestNumber % 4 != 0)
@@ -150,6 +166,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         break;
 
       case FakeChatClientScenario.RandomServerError:
+        await SimulateBaselineLatencyAsync(cancellationToken);
         if (Random.Shared.NextDouble() < options.FailureProbability)
         {
           Interlocked.Increment(ref _transientServerErrorCalls);
@@ -159,22 +176,10 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
             statusCode: HttpStatusCode.InternalServerError);
         }
         break;
-
-      case FakeChatClientScenario.NonTransientError:
-        Interlocked.Increment(ref _nonTransientErrorCalls);
-        throw new HttpRequestException(
-          $"Simulated provider 400 Bad Request for request {requestNumber}.",
-          inner: null,
-          statusCode: HttpStatusCode.BadRequest);
     }
   }
 
-  private string CreateAnswer(string userPrompt, int requestNumber)
-  {
-    return string.Format(options.DefaultAssistantResponseTemplate, userPrompt, requestNumber);
-  }
-
-  private bool ShouldRateLimitRequest(int requestNumber)
+  private bool ShouldRateLimitRequest()
   {
     lock (_requestWindowLock)
     {
@@ -198,7 +203,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   {
     lock (_tokenWindowLock)
     {
-      if (_tokenWindowStopwatch.Elapsed >= TimeSpan.FromSeconds(60))
+      if (_tokenWindowStopwatch.Elapsed >= options.EffectiveTokenEvaluationWindow)
       {
         _tokenWindowStopwatch.Restart();
         _estimatedTokensInCurrentWindow = 0;
@@ -222,19 +227,5 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
     }
 
     return Math.Max(1, text.Length / 4);
-  }
-
-  private void UpdateMaxObservedConcurrency(int inFlight)
-  {
-    int currentMaxObservedConcurrency;
-    do
-    {
-      currentMaxObservedConcurrency = _maxObservedConcurrency;
-      if (inFlight <= currentMaxObservedConcurrency)
-      {
-        break;
-      }
-    }
-    while (Interlocked.CompareExchange(ref _maxObservedConcurrency, inFlight, currentMaxObservedConcurrency) != currentMaxObservedConcurrency);
   }
 }

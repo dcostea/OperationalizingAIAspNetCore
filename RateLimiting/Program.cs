@@ -1,162 +1,109 @@
-using Microsoft.AspNetCore.RateLimiting;
-using FakeChatClientKit;
+using System.Net;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
+using ChatClientMiddleware;
+using FakeChatClientKit;
+using RateLimiting;
 using Scalar.AspNetCore;
 using Serilog;
 
-/*
-This sample protects the endpoint proactively with the built-in ASP.NET Core rate limiter.
-It is the easiest way to stop aggressive traffic before it reaches the downstream provider.
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-When to use
-Your provider gives you a requests-per-minute quota.
-
-You want predictable behavior and prefer a clear 429 over hidden queueing.
-
-Your callers can retry later.
-
-Why it helps
-If 200 users hit the endpoint at once, your app does not blindly forward all requests upstream. It fails fast at the API edge and protects the downstream client.
- */
-
-var builder = WebApplication.CreateBuilder(args);
-
-Log.Logger = new LoggerConfiguration()
-  .MinimumLevel.Information()
-  .MinimumLevel.Override("Microsoft", Serilog.Events.LogEventLevel.Warning)
-  .MinimumLevel.Override("Microsoft.AspNetCore.Hosting.Diagnostics", Serilog.Events.LogEventLevel.Warning)
-  .MinimumLevel.Override("Microsoft.AspNetCore.Routing.EndpointMiddleware", Serilog.Events.LogEventLevel.Warning)
-  .MinimumLevel.Override("Microsoft.AspNetCore.Http.Result", Serilog.Events.LogEventLevel.Warning)
-  .MinimumLevel.Override("Microsoft.WebTools", Serilog.Events.LogEventLevel.Warning)
-  .WriteTo.Console(outputTemplate: "{Timestamp:HH:mm:ss} [{Level:u3}] {Message:lj}{NewLine}{Exception}")
-  .CreateLogger();
-
-builder.Host.UseSerilog();
-
+builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 builder.Services.AddOpenApi();
 
-// This scenario configures the downstream fake provider to simulate request-rate 429s.
-// In this sample, the ASP.NET Core limiter is expected to reject aggressive traffic first.
-FakeChatClientScenario activeScenario = FakeChatClientScenario.RequestRateLimited;
-
-// Downstream provider simulator. This is the thing we want to protect.
-builder.Services.AddFakeChatClient(options =>
+// Downstream provider simulator — the thing we want to protect.
+// Scenario=RequestRateLimited makes it enforce its own request quota and return 429.
+builder.Services.AddSingleton(serviceProvider =>
 {
-  options.Scenario = activeScenario;
-  options.LatencyMs = 700;
-  options.RequestLimitPerMinute = 20;
+  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  FakeChatClient fakeChatClient = new(options);
+
+  return fakeChatClient;
 });
 
-// Proactive API-edge protection: fail fast before requests reach the downstream provider.
-builder.Services.AddRateLimiter(options =>
+builder.Services.AddSingleton(serviceProvider =>
 {
-  options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  ClientRateLimiterOptions options = configuration.GetSection("ClientRateLimiter")
+    .Get<ClientRateLimiterOptions>() ?? throw new InvalidOperationException("ClientRateLimiter section is missing.");
 
-  options.AddFixedWindowLimiter("ai-rpm", limiterOptions =>
-  {
-    limiterOptions.PermitLimit = 20;              // max 20 requests / minute at the API edge
-    limiterOptions.Window = TimeSpan.FromMinutes(1);
-    limiterOptions.QueueLimit = 0;                // fail fast instead of queueing
-    limiterOptions.AutoReplenishment = true;
-  });
+  return options;
 });
 
-var app = builder.Build();
+// Pipeline (single strategy in this sample):
+//   RateLimiter — shapes outbound calls to match the provider's own quota, rejecting
+//                 locally BEFORE the provider is ever called once the local budget is spent.
+builder.Services.AddChatClient(services =>
+{
+  FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
+  ClientRateLimiterOptions options = services.GetRequiredService<ClientRateLimiterOptions>();
+  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
+  Microsoft.Extensions.Logging.ILogger rateLimiterLogger = loggerFactory.CreateLogger("Resilience.RateLimiter");
 
-ILogger<Program> logger = app.Services.GetRequiredService<ILogger<Program>>();
+  return innerChatClient
+    .AsBuilder()
+      .UseRateLimiter(options.PermitLimit, options.Window, options.QueueLimit, rateLimiterLogger)
+    .Build();
+});
 
-logger.LogInformation(
-  "RateLimiting sample started. Proactive API-edge limiter is active with PermitLimit={PermitLimit} requests per minute. Downstream fake provider scenario={Scenario}.",
-  20,
-  activeScenario);
+WebApplication app = builder.Build();
 
-// Key proactive element: the built-in ASP.NET Core limiter runs before the endpoint.
-app.UseRateLimiter();
 app.MapOpenApi();
 app.MapScalarApiReference();
 
-// This endpoint shows the happy path when the request survives the proactive limiter.
-app.MapPost("/ask", async (
-  AskRequest request,
+app.MapPost("/chat", async (
+  [FromBody] ChatRequest request,
   IChatClient chatClient,
+  HttpContext httpContext,
   CancellationToken cancellationToken) =>
 {
-  string prompt = string.IsNullOrWhiteSpace(request.Prompt)
-    ? "Tell me a joke."
-    : request.Prompt;
-
-  ChatMessage[] messages =
-  [
-    new ChatMessage(ChatRole.System, "You are a concise API assistant."),
-    new ChatMessage(ChatRole.User, prompt)
-  ];
-
   try
   {
-    ChatResponse response = await chatClient.GetResponseAsync(messages, cancellationToken: cancellationToken);
+    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
+      cancellationToken: cancellationToken);
+    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
 
-    logger.LogInformation(
-      "Request passed the proactive limiter and reached the downstream provider successfully. Scenario={Scenario}.",
-      activeScenario);
-
-    return Results.Ok(new AskResponse(
-      Answer: response.Text ?? string.Empty,
-      ProactiveRateLimited: false,
-      DownstreamRateLimited: false,
-      TimestampUtc: DateTimeOffset.UtcNow,
-      Scenario: activeScenario.ToString()));
+    return Results.Ok(new { answer = response.Text });
   }
-  catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+  catch (RateLimitRejectedException exception)
   {
-    logger.LogWarning(
-      "Request passed the proactive limiter but the downstream provider still returned 429. Scenario={Scenario}. ErrorSource={ErrorSource}.",
-      activeScenario,
-      ex.Message);
+    Log.Warning("[RATE LIMITER] Chat request rejected locally - the local budget is exhausted and the provider was NOT called: {Message}", exception.Message);
 
-    return Results.Json(new AskResponse(
-      Answer: string.Empty,
-      ProactiveRateLimited: false,
-      DownstreamRateLimited: true,
-      TimestampUtc: DateTimeOffset.UtcNow,
-      Scenario: activeScenario.ToString(),
-      ErrorSource: $"fake-provider: {ex.Message}"),
+    int? retryAfterSeconds = null;
+    if (exception.RetryAfter is TimeSpan retryAfter)
+    {
+      retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
+      httpContext.Response.Headers.RetryAfter = retryAfterSeconds.Value.ToString();
+    }
+
+    return Results.Problem(
+      title: "The request was rejected by the client-side rate limiter - the provider was not called.",
+      detail: exception.Message,
+      statusCode: StatusCodes.Status429TooManyRequests,
+      extensions: new Dictionary<string, object?>
+      {
+        ["retryAfterSeconds"] = retryAfterSeconds
+      });
+  }
+  catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
+  {
+    Log.Error("[PROVIDER 429] Chat request reached the provider but was rejected - the local budget and the provider's quota are out of sync: {Message}", exception.Message);
+
+    return Results.Problem(
+      title: "The AI provider rejected the request - provider quota exhausted.",
+      detail: exception.Message,
       statusCode: StatusCodes.Status429TooManyRequests);
   }
 })
-.RequireRateLimiting("ai-rpm");
+  .WithName("Chat")
+  .WithSummary("Send a prompt to the rate-limit-protected IChatClient.");
 
-// The ASP.NET Core rate limiter rejects the request before the endpoint runs.
-// This middleware runs after the rest of the pipeline and only rewrites the final
-// 429 response into a clearer demo payload that explains the request was blocked
-// proactively at the API edge rather than by the downstream provider.
-app.Use(async (context, next) =>
-{
-  await next();
-
-  if (context.Response.StatusCode == StatusCodes.Status429TooManyRequests && !context.Response.HasStarted)
-  {
-    logger.LogWarning(
-      "Request was rejected proactively at the API edge by ASP.NET Core rate limiting before the downstream provider was called. Scenario={Scenario}.",
-      activeScenario);
-
-    await context.Response.WriteAsJsonAsync(new AskResponse(
-      Answer: string.Empty,
-      ProactiveRateLimited: true,
-      DownstreamRateLimited: false,
-      TimestampUtc: DateTimeOffset.UtcNow,
-      Scenario: activeScenario.ToString(),
-      ErrorSource: "aspnetcore-rate-limiter: request rejected before reaching the downstream provider"));
-  }
-});
+app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
+    Results.Ok(fakeChatClient.GetStats()))
+  .WithName("Stats")
+  .WithSummary("Read the fake provider's call statistics.");
 
 app.Run();
-
-public sealed record AskRequest(string? Prompt);
-
-public sealed record AskResponse(
-  string Answer,
-  bool ProactiveRateLimited,
-  bool DownstreamRateLimited,
-  DateTimeOffset TimestampUtc,
-  string Scenario,
-  string? ErrorSource = null);

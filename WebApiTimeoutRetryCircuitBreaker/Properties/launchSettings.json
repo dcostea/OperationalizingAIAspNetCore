@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "WebApiCircuitBreaker": {
+    "WebApiTimeoutRetryCircuitBreaker": {
       "commandName": "Project",
       "launchBrowser": true,
       "launchUrl": "scalar",

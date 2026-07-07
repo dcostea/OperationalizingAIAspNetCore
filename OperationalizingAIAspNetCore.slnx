@@ -15,15 +15,17 @@
     <Project Path="WebApiTimeout/WebApiTimeout.csproj" />
     <Project Path="WebApiTimeoutRetry/WebApiTimeoutRetry.csproj" />
     <Project Path="WebApiTimeoutRetryCircuitBreaker/WebApiTimeoutRetryCircuitBreaker.csproj" />
-    <Project Path="WebApiTimeoutRetryCircuitBreakerFallback/WebApiTimeoutRetryCircuitBreakerFallback.csproj" />
   </Folder>
   <Folder Name="/Module 01/Clip 03/">
-    <Project Path="RateLimiting/RateLimiting.csproj" Id="627a3838-3258-468b-8e8d-cb32745e495f" />
-    <Project Path="TokenBudgetAwareControl/TokenBudgetAwareControl.csproj" Id="51cf5c3d-2df7-4a5e-8e8a-3b4482877448" />
+    <Project Path="WebApiTimeoutRetryCircuitBreakerFallback/WebApiTimeoutRetryCircuitBreakerFallback.csproj" />
   </Folder>
   <Folder Name="/Module 02/" />
-  <Folder Name="/Module 02/Clip 01/" />
-  <Folder Name="/Module 02/Clip 02/" />
+  <Folder Name="/Module 02/Clip 01/">
+    <Project Path="RateLimiting/RateLimiting.csproj" Id="627a3838-3258-468b-8e8d-cb32745e495f" />
+  </Folder>
+  <Folder Name="/Module 02/Clip 02/">
+    <Project Path="TokenBudgetAwareControl/TokenBudgetAwareControl.csproj" Id="51cf5c3d-2df7-4a5e-8e8a-3b4482877448" />
+  </Folder>
   <Folder Name="/Module 02/Clip 03/" />
   <Folder Name="/Module 03/" />
   <Folder Name="/Module 03/Clip 01/" />
@@ -31,6 +33,7 @@
   <Folder Name="/Module 03/Clip 03/" />
   <Folder Name="/Shared/">
     <Project Path="AITools/AITools.csproj" Id="f1430421-b111-4dd8-9f1f-63fbabe81aaf" />
+    <Project Path="ChatClientMiddleware/ChatClientMiddleware.csproj" Id="ee3e7f3e-ae9f-4c90-a065-73342f802d93" />
     <Project Path="FakeChatClientKit/FakeChatClientKit.csproj" />
     <Project Path="Helpers/Helpers.csproj" Id="4530fbed-f99c-4108-ab70-a4f726c83022" />
     <Project Path="TestHelpers/TestHelpers.csproj" Id="e2cf5808-8375-462a-8b60-39e48f9a8c7d" />

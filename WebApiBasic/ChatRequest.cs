@@ -1,3 +1,3 @@
-namespace WebApiBasic.Models;
+namespace WebApiBasic;
 
 public sealed record ChatRequest(string Message);

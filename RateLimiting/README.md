@@ -1,155 +1,112 @@
-# Fake MEAI Rate Limit Sample
+# Rate Limiting Sample
 
-This sample is a complete **.NET 10 ASP.NET Core Web API** that demonstrates two different `429` sources:
+This sample is a complete **.NET 10 ASP.NET Core Web API** that demonstrates the **rate limiting pattern** as `IChatClient` middleware, with two independent `429` sources:
 
-1. **ASP.NET Core rate-limiting middleware** rejects requests before they reach the endpoint.
-2. **FakeChatClientKit** provides a reusable fake chat client, and this sample configures it to return `429` on every fifth request.
+1. **Client** — a `UseRateLimiter` middleware in the `IChatClient` pipeline throttles outbound calls *before* the provider is ever invoked.
+2. **Provider** — the fake downstream provider still enforces its own request quota and returns `429` from *inside* the call, in case the two quotas ever drift out of sync.
 
-It uses `IChatClient` from `Microsoft.Extensions.AI`, but the chat client behavior comes from reusable fake infrastructure so the sample works without a real LLM provider. [web:623][web:708]
+It uses `IChatClient` from `Microsoft.Extensions.AI`. The chat client behavior comes from the reusable `FakeChatClientKit`, and the rate-limiting strategy comes from the shared `ChatClientMiddleware` project — the same pattern used by the Timeout/Retry/CircuitBreaker samples in this repository, so the sample works without a real LLM provider.
 
 ## What is included
 
-- reusable `FakeChatClientKit` infrastructure linked into the sample project
-- `FakeChatClient` configured for the `RateLimited` scenario
-- one `POST /ask` endpoint
-- ASP.NET Core fixed-window rate limiting middleware
-- `GET /stats` endpoint for counters
-- a `k6` load script in `scripts/load-test.js`
+- `FakeChatClient` configured for the `RequestRateLimited` scenario via `appsettings.json`
+- `ChatClientMiddleware.UseRateLimiter(...)` — a pure `IChatClient` middleware backed by `System.Threading.RateLimiting.FixedWindowRateLimiter`
+- `RateLimitRejectedException` — thrown when the local budget is exhausted, so the provider is never called
+- one `POST /chat` endpoint
+- `GET /stats` endpoint for the provider counters
+- a PowerShell demo script in `stress.ps1`
 
 ## Behavior
 
-### Middleware `429`
+### Client-side `429`
 
-The ASP.NET Core rate limiter allows **8 requests every 10 seconds** for the `/ask` endpoint. Extra requests are rejected at the middleware layer with HTTP `429 Too Many Requests`. Built-in rate limiting in ASP.NET Core is configured with `AddRateLimiter(...)` and added to the pipeline with `UseRateLimiter()`. [web:681][web:706][web:661]
+`UseRateLimiter` wraps the `IChatClient` pipeline and enforces **5 requests every 10 seconds**. Once the local budget is spent, the middleware throws `RateLimitRejectedException` **without ever calling the inner client** — the provider is not contacted. The pipeline is composed the same way as the other samples in this repository:
 
-### Fake provider `429`
+```csharp
+builder.Services.AddChatClient(services =>
+{
+  FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
+  ClientRateLimiterOptions options = services.GetRequiredService<ClientRateLimiterOptions>();
 
-If a request gets through the middleware, the configured fake chat client still may throw an `HttpRequestException` with HTTP status code `429 Too Many Requests`:
+  return innerChatClient
+	.AsBuilder()
+	  .UseRateLimiter(options.PermitLimit, options.Window, options.QueueLimit, rateLimiterLogger)
+	.Build();
+});
+```
 
-- on every `5th` total call.
+### Provider `429`
 
-This lets you demonstrate that `429` can happen **both** at your API edge and in the downstream provider.
+The fake provider independently enforces `RequestLimitPerMinute=30` evaluated in **10-second windows**, which works out to **5 requests per window**. In this sample the client budget is deliberately aligned with the provider's own quota, so the provider is expected to **never** return a `429` — the client middleware always throttles first. If you deliberately misalign the two (see `stress.ps1`), you can still trigger a provider-side `429` and see both failure paths side by side.
 
-The reusable fake chat client kit is meant to support future demo projects too. This sample enables only one scenario:
+## Configuration
 
-- `RateLimited`
+All knobs live in `appsettings.json`:
+
+```json
+{
+  "FakeChatClient": {
+	"Scenario": "RequestRateLimited",
+	"LatencyMs": 100,
+	"RequestLimitPerMinute": 30,
+	"RequestEvaluationWindowSeconds": 10
+  },
+  "ClientRateLimiter": {
+	"PermitLimit": 5,
+	"Window": "00:00:10",
+	"QueueLimit": 0
+  }
+}
+```
+
+`QueueLimit: 0` means fail fast: a clear `429` instead of hidden queueing.
 
 ## Run the sample
 
 ```bash
-dotnet restore
 dotnet run
 ```
 
-By default the app listens on the standard local ASP.NET Core URLs. If needed, force a fixed port:
-
-```bash
-dotnet run --urls http://localhost:5038
-```
+The app listens on `https://localhost:49480` and opens the Scalar UI at `/scalar`.
 
 ## Try it manually
 
 ```bash
-curl -X POST http://localhost:5038/ask \
+curl -k -X POST https://localhost:49480/chat \
   -H "Content-Type: application/json" \
-  -d '{"prompt":"Explain concurrency limits."}'
-```
-
-If you leave `prompt` empty in Scalar, the sample automatically uses:
-
-```text
-Tell me a joke.
+  -d '{"message":"Explain rate limiting."}'
 ```
 
 Check counters:
 
 ```bash
-curl http://localhost:5038/stats
+curl -k https://localhost:49480/stats
 ```
 
-## Run concurrent requests from Developer PowerShell in Visual Studio
+## Run the demo burst
 
-For a repeatable local concurrency demo, use the PowerShell script in `scripts/Invoke-AskBurst.ps1`.
-
-1. Start the sample in Visual Studio.
-2. Open **Developer PowerShell** in Visual Studio.
-3. From the repository root, run one of the following commands.
-
-Run with defaults:
+For a repeatable demo, use `stress.ps1` from Developer PowerShell in Visual Studio:
 
 ```powershell
-.\FakeMeaiRateLimitSample\scripts\Invoke-AskBurst.ps1
+.\RateLimiting\stress.ps1
 ```
 
-Run with a custom request count:
+The script sends a burst of 8 sequential requests inside one 10-second window:
 
-```powershell
-.\FakeMeaiRateLimitSample\scripts\Invoke-AskBurst.ps1 -Count 8
-```
-
-Run with a custom URL:
-
-```powershell
-.\FakeMeaiRateLimitSample\scripts\Invoke-AskBurst.ps1 -Url "https://localhost:49855/ask"
-```
-
-Run with all parameters:
-
-```powershell
-.\FakeMeaiRateLimitSample\scripts\Invoke-AskBurst.ps1 -Url "https://localhost:49855/ask" -Count 8 -Prompt "Tell me a joke."
-```
-
-What the script does:
-
-- sends multiple `POST /ask` requests concurrently
-- defaults the prompt to `Tell me a joke.`
-- prints one result row per request in the terminal
-- shows both the burst request number and the service request number
-
-This is more reliable than clicking several Scalar tabs manually because it creates overlapping requests more consistently while still keeping the provider rule easy to explain.
-
-## Run the load test with k6
-
-Install `k6`, then run:
-
-```bash
-k6 run scripts/load-test.js
-```
-
-Or override the base URL:
-
-```bash
-BASE_URL=http://localhost:5038 k6 run scripts/load-test.js
-```
-
-The script ramps up virtual users and checks that responses are either `200` or `429`, which is exactly what we expect under controlled load. k6 is commonly used for repeatable local HTTP load tests, including POST-based API scenarios. [web:705][web:707][web:712]
+- requests `1-5` -> `200 OK` (accepted by the client middleware, provider called and succeeds)
+- requests `6-8` -> `429` (rejected by the **client** middleware, provider never called)
 
 ## What to observe
 
-- Some calls fail immediately because of the **ASP.NET Core middleware**.
-- Some calls reach the endpoint and then fail because the **fake provider** returns `429` on every fifth service request.
-- `/stats` shows totals so you can explain the difference between upstream rejection and downstream rejection.
+- The app console logs make the source of every `429` explicit: `[OK]`, `[RATE LIMITER]` (client), and `[PROVIDER 429]` (downstream).
+- Client-side rejections include a `Retry-After` header computed from the limiter's own lease metadata.
+- `/stats` proves the client middleware is doing its job: `RequestRateLimitedCalls` (the provider's own counter) stays at **0** because the provider never sees more traffic than it would accept.
 
-When you run `Invoke-AskBurst.ps1`, the output is easiest to read like this:
-
-- `Burst` is the request number inside the current script run.
-- `Service` is the total request number seen by the fake provider since the app started.
-- every `5th` `Service` request should show `RateLimited`.
-
-Example:
-
-- service requests `1-4` -> `Success`
-- service request `5` -> `RateLimited`
-- service requests `6-9` -> `Success`
-- service request `10` -> `RateLimited`
-
-If you run the script multiple times without restarting the app, `Service` keeps increasing because `FakeChatClient` is registered as a singleton and keeps its counters in memory.
-
-For the cleanest classroom demo, restart the app before each burst so the provider request numbers start again at `1`.
+For the cleanest classroom demo, restart the app before each burst so the window starts fresh.
 
 ## Teaching angle
 
 This sample is useful because it proves a key lesson clearly:
 
-- **not all `429`s come from the same place**, and [web:681]
-- **middleware and provider resilience solve different problems**. [web:706]
+- **not all `429`s come from the same place** — a client-side limiter protects the provider from your app, while a provider-side quota protects the provider from everyone, and
+- **shaping outbound traffic to match a known provider quota avoids wasting calls that are guaranteed to fail** — the client middleware fails fast locally instead of paying the latency and cost of a round trip the provider was always going to reject.

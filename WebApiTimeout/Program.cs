@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
+using ChatClientMiddleware;
 using FakeChatClientKit;
 using Scalar.AspNetCore;
 using Serilog;
@@ -13,7 +14,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClient").Get<FakeChatClientOptions>() ?? new FakeChatClientOptions();
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
   FakeChatClient fakeChatClient = new(options);
 
   return fakeChatClient;
@@ -22,78 +24,63 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  ResilientChatClientOptions resilientChatClientOptions = configuration.GetSection("ResilientChatClient").Get<ResilientChatClientOptions>() ?? new ResilientChatClientOptions();
+  ResilientChatClientOptions options = configuration.GetSection("ResilientChatClient")
+    .Get<ResilientChatClientOptions>() ?? throw new InvalidOperationException("ResilientChatClientOptions section is missing.");
 
-  return resilientChatClientOptions;
+  return options;
 });
 
-builder.Services.AddSingleton<ResilienceMiddleware>();
-
+// Pipeline order (outermost → innermost):
+//   Timeout — bounds each individual provider call
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  ResilienceMiddleware middleware = services.GetRequiredService<ResilienceMiddleware>();
+  ResilientChatClientOptions options = services.GetRequiredService<ResilientChatClientOptions>();
+  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
+  Microsoft.Extensions.Logging.ILogger timeoutLogger = loggerFactory.CreateLogger("Resilience.Timeout");
 
   return innerChatClient
     .AsBuilder()
-    .Use(middleware.Timeout, null)
+      .UseTimeout(options.AttemptTimeout, timeoutLogger)
     .Build();
 });
 
 WebApplication app = builder.Build();
 
-if (app.Environment.IsDevelopment())
-{
-  app.MapOpenApi();
-  app.MapScalarApiReference();
-}
-
-app.UseHttpsRedirection();
+app.MapOpenApi();
+app.MapScalarApiReference();
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
   IChatClient chatClient,
-  ResilientChatClientOptions resilientChatClientOptions,
-  ILogger<Program> logger,
   CancellationToken cancellationToken) =>
 {
   try
   {
-    ChatResponse response = await chatClient.GetResponseAsync(
-      request.Message,
+    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
       cancellationToken: cancellationToken);
+    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
 
-    logger.LogInformation("[OK] Chat request succeeded: {Answer}", response.Text);
     return Results.Ok(new { answer = response.Text });
   }
   catch (TimeoutException exception)
   {
-    logger.LogError("[FALLBACK TIMEOUT] Chat request timed out: {Message}", exception.Message);
+    Log.Error("[TIMEOUT] Chat request timed out: {Message}", exception.Message);
 
-    // Pattern — Fallback:
-    // The per-attempt timeout fired. Instead of surfacing the error, we return a
-    // canned fallback answer. This keeps the API contract intact for the caller
-    // while teaching the fallback concept alongside the timeout.
-    //
-    // In production you would call a cheaper model, read from a cache, or return
-    // a pre-written answer. Here we use a configurable string for simplicity.
-    string fallback = resilientChatClientOptions.FallbackAnswer;
-
+    // The per-attempt timeout fired. There is no retry or fallback at this stage,
+    // so we surface it honestly as 504 Gateway Timeout.
     return Results.Problem(
-      title: "[TIMEOUT] — fallback answer returned.",
-      detail: $"{exception.Message} Fallback: {fallback}",
+      title: "The request timed out waiting for the AI provider.",
+      detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }
 })
   .WithName("Chat")
-  .WithTags("Chat")
-  .WithSummary("Send a prompt to the timeout-protected IChatClient.")
-  .WithDescription("The IChatClient is wrapped in a single timeout middleware strategy. When the provider exceeds AttemptTimeout the call is abandoned and a 504 Gateway Timeout is returned together with a pre-configured fallback answer, demonstrating the Fallback pattern as a companion to Timeout.");
+  .WithSummary("Send a prompt to the timeout-protected IChatClient.");
 
-app.MapGet("/stats",
-  (FakeChatClient fakeChatClient) => Results.Ok(fakeChatClient.GetStats()))
+app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
+    Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
-  .WithTags("Stats")
-  .WithSummary("Returns live call statistics from the FakeChatClient.");
+  .WithSummary("Read the fake provider's call statistics.");
 
 app.Run();

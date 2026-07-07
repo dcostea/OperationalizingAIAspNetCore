@@ -1,9 +1,10 @@
-using FakeChatClientKit;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
+using ChatClientMiddleware;
+using FakeChatClientKit;
 using Scalar.AspNetCore;
 using Serilog;
-using WebApiRetryCircuitBreakerFallback;
+using WebApiTimeoutRetryCircuitBreakerFallback;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -16,19 +17,22 @@ builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
-    .Get<FakeChatClientOptions>() ?? new FakeChatClientOptions();
-  return new FakeChatClient(options);
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  FakeChatClient fakeChatClient = new(options);
+
+  return fakeChatClient;
 });
 
 // Secondary provider — registered as a keyed service so it does not interfere with
 // the non-keyed FakeChatClient used by the /stats endpoint.
 // Configured with Scenario=None (always succeeds) and a distinct response template
 // that makes it immediately clear the response came from the downgraded model.
-builder.Services.AddKeyedSingleton<FakeChatClient>("secondary", (serviceProvider, _) =>
+builder.Services.AddKeyedSingleton("secondary", (serviceProvider, _) =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientSecondary")
-    .Get<FakeChatClientOptions>() ?? new FakeChatClientOptions();
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientSecondary section is missing.");
+
   return new FakeChatClient(options);
 });
 
@@ -36,58 +40,52 @@ builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   ResilientChatClientOptions options = configuration.GetSection("ResilientChatClient")
-    .Get<ResilientChatClientOptions>() ?? new ResilientChatClientOptions();
+    .Get<ResilientChatClientOptions>() ?? throw new InvalidOperationException("ResilientChatClientOptions section is missing.");
+
   return options;
 });
 
-// https://www.perplexity.ai/search/a18461a1-90bc-4b3b-a646-a1e336042b70
-/*
-[Certain] Timeout: “Don’t wait forever; bound one execution.”
-[Certain] Retry → Timeout: “Each retry attempt is individually time-boxed.”
-[Certain] Circuit Breaker → Retry → Timeout: “First decide whether execution is allowed at all; if yes, retries happen; every attempt is still time-bound.”
-[Certain] Fallback → Circuit Breaker → Retry → Timeout: “Try the full primary pipeline, then degrade gracefully when the primary path is unavailable or exhausted.” 
- */
-
-builder.Services.AddSingleton<ResilienceMiddleware>();
-
+// Pipeline order (outermost → innermost):
+//   Fallback       — graceful degradation cascade: cache → secondary model → static message
+//   CircuitBreaker — decides whether execution is allowed at all; fails fast while OPEN
+//   Retry          — retries transient faults with exponential back-off
+//   Timeout        — bounds each individual attempt, so every retry is time-boxed
 builder.Services.AddChatClient(services =>
 {
-  ResilienceMiddleware middleware = services.GetRequiredService<ResilienceMiddleware>();
+  FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
+  FakeChatClient secondaryChatClient = services.GetRequiredKeyedService<FakeChatClient>("secondary");
+  ResilientChatClientOptions options = services.GetRequiredService<ResilientChatClientOptions>();
+  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
+  Microsoft.Extensions.Logging.ILogger fallbackLogger = loggerFactory.CreateLogger("Resilience.Fallback");
+  Microsoft.Extensions.Logging.ILogger circuitBreakerLogger = loggerFactory.CreateLogger("Resilience.CircuitBreaker");
+  Microsoft.Extensions.Logging.ILogger retryLogger = loggerFactory.CreateLogger("Resilience.Retry");
+  Microsoft.Extensions.Logging.ILogger timeoutLogger = loggerFactory.CreateLogger("Resilience.Timeout");
 
-  // Pipeline order: first .Use() = outermost (intercepts first, last out).
-  // Fallback → Circuit Breaker → Retry → Timeout → primary provider.
-  return services.GetRequiredService<FakeChatClient>()
+  return innerChatClient
     .AsBuilder()
-    .Use(middleware.Fallback, null)
-    .Use(middleware.CircuitBreaker, null)
-    .Use(middleware.Retry, null)
-    .Use(middleware.Timeout, null)
+      .UseFallback(secondaryChatClient, options.DegradedMessage, fallbackLogger)
+      .UseCircuitBreaker(options.FailureThreshold, options.BreakDuration, circuitBreakerLogger)
+      .UseRetry(options.MaxRetryAttempts, options.RetryBaseDelay, retryLogger)
+      .UseTimeout(options.AttemptTimeout, timeoutLogger)
     .Build();
 });
 
 WebApplication app = builder.Build();
 
-if (app.Environment.IsDevelopment())
-{
-  app.MapOpenApi();
-  app.MapScalarApiReference();
-}
-
-app.UseHttpsRedirection();
+app.MapOpenApi();
+app.MapScalarApiReference();
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
   IChatClient chatClient,
-  ILogger<Program> logger,
   CancellationToken cancellationToken) =>
 {
   try
   {
-    ChatResponse response = await chatClient.GetResponseAsync(
-      request.Message,
+    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
       cancellationToken: cancellationToken);
+    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
 
-    logger.LogInformation("[OK] Chat request succeeded: {Answer}", response.Text);
     return Results.Ok(new { answer = response.Text });
   }
   catch (Exception exception) when (exception is not OperationCanceledException)
@@ -95,7 +93,7 @@ app.MapPost("/chat", async (
     // CircuitOpenException, TimeoutException, and transient HttpRequestException
     // are all handled by the Fallback middleware and will NEVER reach this catch block.
     // Only non-transient errors (e.g. 400 Bad Request) or truly unexpected exceptions can arrive here.
-    logger.LogError("[UNHANDLED] Unexpected error escaped the resilience pipeline: {Message}", exception.Message);
+    Log.Error("[UNHANDLED] Unexpected error escaped the resilience pipeline: {Message}", exception.Message);
 
     return Results.Problem(
       title: "Unexpected error.",
@@ -104,51 +102,17 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithTags("Chat")
-  .WithSummary("Send a prompt to the protected IChatClient.")
-  .WithDescription(
-    "The IChatClient is wrapped in a delegate middleware resilience pipeline " +
-    "(fallback → circuit breaker → retry → per-attempt timeout) implementing graceful degradation. " +
-    "When the primary fails, the fallback mechanism steps down through degradation tiers: " +
-    "Tier 1 — cached last-known-good response (same model, not real-time); " +
-    "Tier 2 — secondary (downgraded) model (real-time, lower capability); " +
-    "Tier 3 — static degraded message (minimal, but never a crash). " +
-    "The caller always receives a response — never a raw error.");
+  .WithSummary("Send a prompt to the protected IChatClient.");
 
 app.MapGet("/stats", (
   FakeChatClient primary,
   [FromKeyedServices("secondary")] FakeChatClient secondary) =>
-{
-  FakeChatClientStats primaryStats = primary.GetStats();
-  FakeChatClientStats secondaryStats = secondary.GetStats();
-
-  return Results.Ok(new
-  {
-    Primary = new
+    Results.Ok(new
     {
-      primaryStats.TotalCalls,
-      primaryStats.SuccessfulCalls,
-      primaryStats.TransientServerErrorCalls,
-      primaryStats.NonTransientErrorCalls,
-      primaryStats.RequestRateLimitedCalls,
-      primaryStats.TokenRateLimitedCalls,
-      primaryStats.InFlight,
-      primaryStats.MaxObservedConcurrency
-    },
-    Secondary = new
-    {
-      secondaryStats.TotalCalls,
-      secondaryStats.SuccessfulCalls,
-      secondaryStats.TransientServerErrorCalls,
-      secondaryStats.InFlight
-    }
-  });
-})
+      Primary = primary.GetStats(),
+      Secondary = secondary.GetStats()
+    }))
   .WithName("Stats")
-  .WithTags("Diagnostics")
-  .WithSummary("Read call statistics for both providers.")
-  .WithDescription(
-    "Compare primary vs secondary call counts to see how often the fallback pipeline " +
-    "routed requests to the downgraded model.");
+  .WithSummary("Read call statistics for both providers.");
 
 app.Run();

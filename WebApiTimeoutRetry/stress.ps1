@@ -1,29 +1,42 @@
 # stress.ps1 — WebApiTimeoutRetry demo script
-# Teaches: Timeout + Retry
+# Teaches: Retry + per-attempt Timeout inside the IChatClient pipeline
 #
-# Default appsettings: Scenario=TransientServerError, MaxRetryAttempts=2, AttemptTimeout=2s
+# Default appsettings:
+#   FakeChatClient:    Scenario=RandomServerError, FailureProbability=0.5
+#   ResilientChatClient: MaxRetryAttempts=2, RetryBaseDelay=300ms, AttemptTimeout=2s
 #
-# Demo 1 (Retry): Each logical request triggers up to 2 retries -> /stats shows TotalCalls > logical requests.
-# Demo 2 (Timeout): Override scenario to SlowResponse -> timeout fires on each attempt, retry repeats.
+# Pipeline (outermost -> innermost): Retry -> Timeout -> FakeChatClient
+#   Retry  wraps the Timeout layer, so each timed-out attempt is retried too.
+#   Timeout bounds every individual provider call to 2 s.
+#   RandomServerError fails each provider call independently with 50% probability.
 #
-# To demo the happy path, restart the app with:
-#   $env:FakeChatClient__Scenario="None"; dotnet run
+# HOW TO RUN:
+#   1. Start the API:  cd WebApiTimeoutRetry; dotnet run
+#   2. In a new terminal: cd WebApiTimeoutRetry; ./stress.ps1
 
 $base = "https://localhost:49280"
 $chatBody = '{"message":"Hello, what is the weather today?"}'
+
+# —— Preflight: verify the API is reachable ——————————————————————————————————
+try {
+  Invoke-RestMethod -Uri "$base/stats" -SkipCertificateCheck -ErrorAction Stop | Out-Null
+} catch {
+  Write-Host "API not reachable at $base. Start the app first: cd WebApiTimeoutRetry; dotnet run" -ForegroundColor Red
+  exit 1
+}
 
 function Invoke-Chat {
   param([string]$Label)
   Write-Host "`n--- $Label ---"
   try {
-	$r = Invoke-RestMethod -Uri "$base/chat" -Method Post `
-		 -ContentType "application/json" -Body $chatBody -SkipCertificateCheck
-	Write-Host "200 OK  answer: $($r.answer)"
+$r = Invoke-RestMethod -Uri "$base/chat" -Method Post `
+ -ContentType "application/json" -Body $chatBody -SkipCertificateCheck
+Write-Host "200 OK  answer: $($r.answer)" -ForegroundColor Green
   }
   catch {
-	$code = $_.Exception.Response?.StatusCode.value__ ?? "ERR"
-	$body = $_.ErrorDetails.Message | ConvertFrom-Json -ErrorAction SilentlyContinue
-	Write-Host "$code  title: $($body.title)"
+$code = $_.Exception.Response?.StatusCode.value__ ?? "ERR"
+$body = $_.ErrorDetails.Message | ConvertFrom-Json -ErrorAction SilentlyContinue
+Write-Host "$code  title: $($body.title)" -ForegroundColor Yellow
   }
 }
 
@@ -32,23 +45,59 @@ function Show-Stats {
   Invoke-RestMethod -Uri "$base/stats" -SkipCertificateCheck | Format-List
 }
 
-# ── Demo 1: Retry exhausted (502) ───────────────────────────────────────────
-# Scenario=TransientServerError; each request retries up to MaxRetryAttempts times.
-# /stats will show TotalCalls = (logicalRequests * (MaxRetryAttempts + 1)).
-Write-Host "`n=== DEMO: Retry exhausted -> 502 (Scenario=TransientServerError) ===" -ForegroundColor Cyan
-Invoke-Chat "Request 1 (retried 2 times -> 3 total calls -> 502)"
-Invoke-Chat "Request 2 (retried 2 times -> 3 total calls -> 502)"
-Invoke-Chat "Request 3 (retried 2 times -> 3 total calls -> 502)"
+# —— Demo 1: Retry absorbs transient server errors ——————————————————————————
+# RandomServerError + FailureProbability=0.5: each provider call has a 50% chance
+# of returning HTTP 500 (transient, so retried). With MaxRetryAttempts=2 the pipeline
+# makes up to 3 provider calls per logical request (original + 2 retries).
+# A request recovers if ANY attempt succeeds; it produces 502 only if all 3 fail.
+#
+# OBSERVE in this terminal:
+#   "200 OK  answer: ..."  <- at least one of the up-to-3 attempts succeeded
+#   "502  title: The request failed - all retries exhausted."  <- all 3 attempts failed
+#
+# OBSERVE in the app console (Serilog):
+#   [RETRY] Attempt #1 scheduled. Delay: 300ms. Reason: ...  <- retry is firing
+#   [RETRY] Attempt #2 scheduled. Delay: 600ms. Reason: ...  <- second retry (exponential)
+#   [RETRIES EXHAUSTED] Chat request failed ...              <- all attempts failed
+#   [OK] Chat request succeeded: ...                         <- recovery after a retry
+#
+# OBSERVE in /stats after the demo:
+#   totalCalls      >> number of logical requests  <- proof that retries called the provider
+#                                                     multiple times per logical request
+#   successfulCalls  = number of logical requests that eventually got a 200
+#   transientServerErrorCalls shows how many individual provider calls returned 500
+Write-Host "`n=== DEMO 1: Retry (Scenario=RandomServerError, 50% failure per call) ===" -ForegroundColor Cyan
+Write-Host "Sending 4 requests — each may take up to 3 provider calls (original + 2 retries)." -ForegroundColor DarkGray
+1..4 | ForEach-Object {
+  Invoke-Chat "Request $_ of 4"
+}
 Show-Stats
 
-# ── Demo 2: Timeout on every attempt -> retry -> final 504 ──────────────────
-# Restart the app with Scenario=SlowResponse before running this block.
-# Write-Host "`n=== DEMO: Timeout on every attempt -> retry -> 504 (Scenario=SlowResponse) ===" -ForegroundColor Yellow
+# —— Demo 2: Timeout on every attempt -> retry -> final 504 ——————————————————
+# Restart the app with Scenario=SlowResponse (SlowLatencyMs=10s > AttemptTimeout=2s).
+# Every provider attempt times out; the retry layer retries timed-out calls too
+# (TimeoutException is classified as transient). All 3 attempts time out -> 504.
+#
+# OBSERVE in this terminal:  "504  title: The request timed out..."
+# OBSERVE in the app console:
+#   [TIMEOUT] Timeout fired after 00:00:02.  <- fires on every attempt
+#   [RETRY]   Attempt #N scheduled. ...      <- timeout is retried like a server error
+#   [TIMEOUT] Chat request timed out after exhausting all retry attempts: ...
+# OBSERVE in /stats: totalCalls == 3 per logical request (3 timeouts, 0 successes)
+#
+# Restart command: $env:FakeChatClient__Scenario="SlowResponse"; dotnet run
+# Write-Host "`n=== DEMO 2: Timeout on every attempt -> retry -> 504 (Scenario=SlowResponse) ===" -ForegroundColor Yellow
 # Invoke-Chat "Request 1 (timeout per attempt, retried, final 504)"
 # Show-Stats
 
-# ── Demo 3: Happy path ───────────────────────────────────────────────────────
-# Restart the app with Scenario=None before running this block.
-# Write-Host "`n=== DEMO: Happy path (Scenario=None) ===" -ForegroundColor Green
-# Invoke-Chat "Request 1 (should succeed)"
+# —— Demo 3: Happy path ———————————————————————————————————————————————————————
+# Restart with Scenario=None: no failures, no slow path, every call completes in ~100ms.
+#
+# OBSERVE in this terminal:  "200 OK  answer: ..." for every request, no delay
+# OBSERVE in the app console: [OK] Chat request succeeded: ... (no [RETRY] lines)
+# OBSERVE in /stats:          totalCalls == successfulCalls == number of logical requests
+#
+# Restart command: $env:FakeChatClient__Scenario="None"; dotnet run
+# Write-Host "`n=== DEMO 3: Happy path (Scenario=None) ===" -ForegroundColor Green
+# Invoke-Chat "Request 1 (should succeed first try)"
 # Show-Stats

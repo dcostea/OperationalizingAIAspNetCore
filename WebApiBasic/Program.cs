@@ -1,62 +1,67 @@
 using FakeChatClientKit;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using Scalar.AspNetCore;
 using Serilog;
-using System.Net;
-using WebApiBasic.Models;
+using WebApiBasic;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 builder.Services.AddOpenApi();
 
-// Register the fake provider as a single shared instance
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
-    .Get<FakeChatClientOptions>() ?? new FakeChatClientOptions();
-  return new FakeChatClient(options);
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  return options;
 });
 
-// Register the chat client (uses the fake provider)
-builder.Services.AddChatClient(services =>
-  services.GetRequiredService<FakeChatClient>());
+builder.Services.AddSingleton(serviceProvider =>
+{
+  FakeChatClientOptions options = serviceProvider.GetRequiredService<FakeChatClientOptions>();
+  FakeChatClient client = new(options);
+  return client;
+});
+
+// No resilience pipeline — the raw FakeChatClient is exposed directly as IChatClient,
+// so every provider fault reaches the caller unfiltered.
+builder.Services.AddChatClient(services => services.GetRequiredService<FakeChatClient>());
 
 WebApplication app = builder.Build();
-
-Log.Information("WebApiBasic starting...");
 
 app.MapOpenApi();
 app.MapScalarApiReference();
 
 app.MapPost("/chat", async (
-  ChatRequest request,
-  IChatClient client,
+  [FromBody] ChatRequest request,
+  IChatClient chatClient,
+  FakeChatClientOptions options,
   CancellationToken cancellationToken) =>
 {
-  ChatMessage[] messages =
-  [
-    new ChatMessage(ChatRole.System, "You are a fake local chat service used for rate-limit demos."),
-    new ChatMessage(ChatRole.User, request.Message)
-  ];
-
   try
   {
-    ChatResponse response = await client.GetResponseAsync(messages, cancellationToken: cancellationToken);
+    Log.Information("Scenario: {Scenario}", options.Scenario);
 
-    return Results.Ok(new { response = response.Text ?? string.Empty });
+    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
+      cancellationToken: cancellationToken);
+    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
+
+    return Results.Ok(new { answer = response.Text });
   }
-  catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
+  catch (HttpRequestException exception)
   {
-    Log.Warning("Rate limit exceeded: {Message}", ex.Message);
+    Log.Error("[PROVIDER ERROR] Chat request failed - no resilience strategies are configured: {Message}", exception.Message);
 
+    // The provider fault reaches the caller unfiltered — there is no resilience pipeline.
     return Results.Problem(
-      title: "[ERROR] — rate limit exceeded.",
-      detail: $"{ex.Message}",
-      statusCode: StatusCodes.Status429TooManyRequests);
+      title: "The request failed - no resilience strategies are configured.",
+      detail: exception.Message,
+      statusCode: exception.StatusCode.HasValue ? (int)exception.StatusCode.Value : 500);
   }
 })
-.WithName("Chat");
+  .WithName("Chat")
+  .WithSummary("Send a prompt to the unprotected IChatClient.");
 
 app.Run();

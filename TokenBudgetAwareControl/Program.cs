@@ -1,145 +1,111 @@
+using System.Net;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
-using OpenAI;
+using ChatClientMiddleware;
+using FakeChatClientKit;
 using Scalar.AspNetCore;
-using System.Threading.RateLimiting;
+using Serilog;
+using TokenBudgetAwareControl;
 
-/*
-Providers often enforce tokens per minute, not just requests per minute.
-This sample estimates token usage before a call and rejects or queues work when the minute budget is exhausted. 
- 
-When to use
-Your provider quota is dominated by tokens-per-minute rather than raw request count.
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-Prompt sizes vary a lot.
-
-You want to block huge requests before they hit the upstream model.
-
-Why it helps
-A single giant prompt can consume the same quota as many small requests. Token-aware admission control is closer to how the provider actually meters you.
-
-Suggested teaching sequence
-If you want to teach the concept progressively:
-
-Start with Sample 1 to show easy protection at the HTTP edge.
-
-Add Sample 2 to explain why request count is not the same as concurrent load.
-
-Finish with Sample 3 to show that provider quotas are often token-based, so request-count limiting is still incomplete.
-
-Test the samples
-Use a simple load tool to trigger the limits:
-
-bash
-# 20 concurrent requests for 30 seconds
-bombardier -c 20 -d 30s -m POST -H 'Content-Type: application/json' \
-  -b '{"prompt":"Explain throughput limits in one paragraph"}' \
-  http://localhost:5000/ask
-You should observe:
-
-Sample 1: increasing 429 responses after the RPM limit is reached.
-Sample 2: immediate 429 responses once all concurrency slots are occupied.
-Sample 3: short prompts pass more often than large prompts because the limiter meters estimated token cost.
- */
-
-var builder = WebApplication.CreateBuilder(args);
-
+builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 builder.Services.AddOpenApi();
 
-var configuration = new ConfigurationBuilder().AddUserSecrets<Program>().Build();
-var model = configuration["OpenAI:ModelId"];
-var apiKey = configuration["OpenAI:ApiKey"];
-
-builder.Services.AddSingleton<IChatClient>(_ =>
+// Downstream provider simulator — the thing we want to protect.
+// Scenario=TokenRateLimited makes it enforce its own tokens-per-minute quota and return 429.
+builder.Services.AddSingleton(serviceProvider =>
 {
-  IChatClient chatClient = new OpenAIClient(apiKey)
-    .GetChatClient(model)
-    .AsIChatClient();
-  return chatClient;
+  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  FakeChatClient fakeChatClient = new(options);
+
+  return fakeChatClient;
 });
 
-builder.Services.AddSingleton(new TokenBudgetService(tokensPerMinute: 20_000));
+builder.Services.AddSingleton(serviceProvider =>
+{
+  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  ClientTokenBudgetOptions options = configuration.GetSection("ClientTokenBudget")
+    .Get<ClientTokenBudgetOptions>() ?? throw new InvalidOperationException("ClientTokenBudget section is missing.");
 
-var app = builder.Build();
+  return options;
+});
+
+// Pipeline (single strategy in this sample):
+//   TokenBudget — estimates the token cost of each call and rejects locally BEFORE the
+//                 provider is ever called once the local per-window token budget is spent.
+//                 Providers often meter tokens per minute, not just requests per minute,
+//                 so a single large prompt can consume the same quota as many small ones.
+builder.Services.AddChatClient(services =>
+{
+  FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
+  ClientTokenBudgetOptions options = services.GetRequiredService<ClientTokenBudgetOptions>();
+  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
+  Microsoft.Extensions.Logging.ILogger tokenBudgetLogger = loggerFactory.CreateLogger("Resilience.TokenBudget");
+
+  return innerChatClient
+    .AsBuilder()
+      .UseTokenBudget(options.TokensPerWindow, options.Window, options.ReservedOutputTokens, options.QueueLimit, tokenBudgetLogger)
+    .Build();
+});
+
+WebApplication app = builder.Build();
+
 app.MapOpenApi();
 app.MapScalarApiReference();
 
-app.MapPost("/ask", async (
-  AskRequest request,
+app.MapPost("/chat", async (
+  [FromBody] ChatRequest request,
   IChatClient chatClient,
-  TokenBudgetService budget,
+  HttpContext httpContext,
   CancellationToken cancellationToken) =>
 {
-  var estimatedInputTokens = TokenEstimator.Estimate(request.Prompt) + 40; // system prompt overhead
-  var reservedOutputTokens = 400;
-  var estimatedTotal = estimatedInputTokens + reservedOutputTokens;
-
-  var lease = await budget.TryAcquireAsync(estimatedTotal, cancellationToken);
-  if (!lease.IsAcquired)
-  {
-    return Results.Problem(
-      statusCode: StatusCodes.Status429TooManyRequests,
-      title: "Token budget exceeded",
-      detail: $"Estimated {estimatedTotal} tokens but the current per-minute budget is exhausted.");
-  }
-
   try
   {
-    var messages = new[]
-    {
-      new ChatMessage(ChatRole.System, "You are a concise API assistant."),
-      new ChatMessage(ChatRole.User, request.Prompt)
-    };
+    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
+      cancellationToken: cancellationToken);
+    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
 
-    var options = new ChatOptions { MaxOutputTokens = reservedOutputTokens };
-    var response = await chatClient.GetResponseAsync(messages, options, cancellationToken);
-
-    return Results.Ok(new
-    {
-      answer = response.Text,
-      estimatedInputTokens,
-      reservedOutputTokens,
-      estimatedTotal
-    });
+    return Results.Ok(new { answer = response.Text });
   }
-  finally
+  catch (RateLimitRejectedException exception)
   {
-    lease.Dispose();
+    Log.Warning("[TOKEN BUDGET] Chat request rejected locally - the local token budget is exhausted and the provider was NOT called: {Message}", exception.Message);
+
+    int? retryAfterSeconds = null;
+    if (exception.RetryAfter is TimeSpan retryAfter)
+    {
+      retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
+      httpContext.Response.Headers.RetryAfter = retryAfterSeconds.Value.ToString();
+    }
+
+    return Results.Problem(
+      title: "The request was rejected by the client-side token budget - the provider was not called.",
+      detail: exception.Message,
+      statusCode: StatusCodes.Status429TooManyRequests,
+      extensions: new Dictionary<string, object?>
+      {
+        ["retryAfterSeconds"] = retryAfterSeconds
+      });
   }
-});
+  catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
+  {
+    Log.Error("[PROVIDER 429] Chat request reached the provider but was rejected - the local budget and the provider's quota are out of sync: {Message}", exception.Message);
+
+    return Results.Problem(
+      title: "The AI provider rejected the request - provider quota exhausted.",
+      detail: exception.Message,
+      statusCode: StatusCodes.Status429TooManyRequests);
+  }
+})
+  .WithName("Chat")
+  .WithSummary("Send a prompt to the token-budget-protected IChatClient.");
+
+app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
+    Results.Ok(fakeChatClient.GetStats()))
+  .WithName("Stats")
+  .WithSummary("Read the fake provider's call statistics.");
 
 app.Run();
-
-public sealed record AskRequest(string Prompt);
-
-public static class TokenEstimator
-{
-  public static int Estimate(string text)
-  {
-    if (string.IsNullOrWhiteSpace(text)) return 0;
-    return (int)Math.Ceiling(text.Length / 4.0);
-  }
-}
-
-public sealed class TokenBudgetService
-{
-  private readonly PartitionedRateLimiter<string> _limiter;
-
-  public TokenBudgetService(int tokensPerMinute)
-  {
-    _limiter = PartitionedRateLimiter.Create<string, string>(_ =>
-      RateLimitPartition.GetTokenBucketLimiter(
-        partitionKey: "global-token-budget",
-        factory: _ => new TokenBucketRateLimiterOptions
-        {
-          TokenLimit = tokensPerMinute,
-          TokensPerPeriod = tokensPerMinute,
-          ReplenishmentPeriod = TimeSpan.FromMinutes(1),
-          AutoReplenishment = true,
-          QueueLimit = 2_000,
-          QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-        }));
-  }
-
-  public ValueTask<RateLimitLease> TryAcquireAsync(int tokens, CancellationToken cancellationToken) =>
-    _limiter.AcquireAsync("global-token-budget", permitCount: tokens, cancellationToken: cancellationToken);
-}
