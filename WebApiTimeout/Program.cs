@@ -9,7 +9,6 @@ using WebApiTimeout;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-builder.Services.AddOpenApi();
 
 builder.Services.AddSingleton(serviceProvider =>
 {
@@ -45,10 +44,11 @@ builder.Services.AddChatClient(services =>
     .Build();
 });
 
+builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
-app.MapOpenApi();
 app.MapScalarApiReference();
+app.MapOpenApi();
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,

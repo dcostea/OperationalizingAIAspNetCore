@@ -9,7 +9,6 @@ using WebApiTimeoutRetryCircuitBreakerFallback;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-builder.Services.AddOpenApi();
 
 // Primary provider — registered non-keyed so the /stats endpoint can receive it via DI.
 // Configured with an intermittent-error scenario so the pipeline exercises all strategies.
@@ -70,10 +69,11 @@ builder.Services.AddChatClient(services =>
     .Build();
 });
 
+builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
-app.MapOpenApi();
 app.MapScalarApiReference();
+app.MapOpenApi();
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,

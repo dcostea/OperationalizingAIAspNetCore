@@ -10,7 +10,6 @@ using TokenBudgetAwareControl;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-builder.Services.AddOpenApi();
 
 // Downstream provider simulator — the thing we want to protect.
 // Scenario=TokenRateLimited makes it enforce its own tokens-per-minute quota and return 429.
@@ -51,10 +50,11 @@ builder.Services.AddChatClient(services =>
     .Build();
 });
 
+builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
-app.MapOpenApi();
 app.MapScalarApiReference();
+app.MapOpenApi();
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,

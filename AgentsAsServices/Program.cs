@@ -74,7 +74,6 @@ builder.AddWorkflow("RobotCarWorkflow", (sp, name) =>
   return AgentWorkflowBuilder.BuildSequential(name, [environment, safety, motors]);
 }).AddAsAIAgent();
 
-builder.Services.AddOpenApi();
 builder.AddDevUI();
 builder.AddOpenAIResponses();
 builder.AddOpenAIConversations();
@@ -82,7 +81,6 @@ builder.AddOpenAIConversations();
 WebApplication app = builder.Build();
 app.UseHttpsRedirection();
 
-app.MapOpenApi();
 app.MapScalarApiReference();
 app.MapDevUI();
 app.MapOpenAIResponses();

@@ -8,7 +8,6 @@ using WebApiBasic;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-builder.Services.AddOpenApi();
 
 builder.Services.AddSingleton(serviceProvider =>
 {
@@ -31,7 +30,6 @@ builder.Services.AddChatClient(services => services.GetRequiredService<FakeChatC
 
 WebApplication app = builder.Build();
 
-app.MapOpenApi();
 app.MapScalarApiReference();
 
 app.MapPost("/chat", async (
