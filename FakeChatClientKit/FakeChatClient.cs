@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
+using System.ClientModel;
 using System.Diagnostics;
-using System.Net;
 using System.Runtime.CompilerServices;
 
 namespace FakeChatClientKit;
@@ -106,10 +106,10 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         if (ShouldRateLimitRequest())
         {
           Interlocked.Increment(ref _requestRateLimitedCalls);
-          throw new HttpRequestException(
-            $"Simulated provider request-rate 429 for request {requestNumber}. Too many requests were sent in the current {options.RequestEvaluationWindowSeconds}-second evaluation window.",
-            inner: null,
-            statusCode: HttpStatusCode.TooManyRequests);
+          throw CreateProviderException(
+            statusCode: 429,
+            reasonPhrase: "Too Many Requests",
+            message: $"Simulated provider request-rate 429 for request {requestNumber}. Too many requests were sent in the current {options.RequestEvaluationWindowSeconds}-second evaluation window.");
         }
         break;
 
@@ -119,10 +119,10 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         {
           Interlocked.Increment(ref _tokenRateLimitedCalls);
           int projectedEstimatedTokensInCurrentWindow = _estimatedTokensInCurrentWindow + totalEstimatedTokensForRequest;
-          throw new HttpRequestException(
-            $"Simulated provider token-rate 429 for request {requestNumber}. The current request needed about {totalEstimatedTokensForRequest} tokens, the {options.EffectiveTokenEvaluationWindow.TotalSeconds:0}-second window already held about {_estimatedTokensInCurrentWindow} tokens, and the projected total {projectedEstimatedTokensInCurrentWindow} exceeded token limit {options.TokenLimit}.",
-            inner: null,
-            statusCode: HttpStatusCode.TooManyRequests);
+          throw CreateProviderException(
+            statusCode: 429,
+            reasonPhrase: "Too Many Requests",
+            message: $"Simulated provider token-rate 429 for request {requestNumber}. The current request needed about {totalEstimatedTokensForRequest} tokens, the {options.EffectiveTokenEvaluationWindow.TotalSeconds:0}-second window already held about {_estimatedTokensInCurrentWindow} tokens, and the projected total {projectedEstimatedTokensInCurrentWindow} exceeded token limit {options.TokenLimit}.");
         }
         break;
 
@@ -138,18 +138,18 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
       case FakeChatClientScenario.TransientServerError:
         await SimulateBaselineLatencyAsync(cancellationToken);
         Interlocked.Increment(ref _transientServerErrorCalls);
-        throw new HttpRequestException(
-          $"Simulated provider 500 Internal Server Error for request {requestNumber}.",
-          inner: null,
-          statusCode: HttpStatusCode.InternalServerError);
+        throw CreateProviderException(
+          statusCode: 500,
+          reasonPhrase: "Internal Server Error",
+          message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
 
       case FakeChatClientScenario.NonTransientError:
         await SimulateBaselineLatencyAsync(cancellationToken);
         Interlocked.Increment(ref _nonTransientErrorCalls);
-        throw new HttpRequestException(
-          $"Simulated provider 400 Bad Request for request {requestNumber}.",
-          inner: null,
-          statusCode: HttpStatusCode.BadRequest);
+        throw CreateProviderException(
+          statusCode: 400,
+          reasonPhrase: "Bad Request",
+          message: $"Simulated provider 400 Bad Request for request {requestNumber}.");
 
       case FakeChatClientScenario.IntermittentServerError:
         await SimulateBaselineLatencyAsync(cancellationToken);
@@ -158,10 +158,10 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         if (requestNumber % 4 != 0)
         {
           Interlocked.Increment(ref _transientServerErrorCalls);
-          throw new HttpRequestException(
-            $"Simulated provider 500 Internal Server Error for request {requestNumber}.",
-            inner: null,
-            statusCode: HttpStatusCode.InternalServerError);
+          throw CreateProviderException(
+            statusCode: 500,
+            reasonPhrase: "Internal Server Error",
+            message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
         }
         break;
 
@@ -170,14 +170,22 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         if (Random.Shared.NextDouble() < options.FailureProbability)
         {
           Interlocked.Increment(ref _transientServerErrorCalls);
-          throw new HttpRequestException(
-            $"Simulated provider 500 Internal Server Error for request {requestNumber}.",
-            inner: null,
-            statusCode: HttpStatusCode.InternalServerError);
+          throw CreateProviderException(
+            statusCode: 500,
+            reasonPhrase: "Internal Server Error",
+            message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
         }
         break;
     }
   }
+
+  /// <summary>
+  /// Builds a <see cref="ClientResultException"/> that mirrors what the real OpenAI SDK throws
+  /// on a failed request, keeping the fake provider's failure shape realistic instead of relying
+  /// on a transport-level exception the real client never surfaces to callers.
+  /// </summary>
+  private static ClientResultException CreateProviderException(int statusCode, string reasonPhrase, string message) =>
+    new(message, new FakePipelineResponse(statusCode, reasonPhrase));
 
   private bool ShouldRateLimitRequest()
   {

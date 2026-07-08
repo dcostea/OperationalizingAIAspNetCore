@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Polly;
 using Polly.Retry;
 using Polly.Timeout;
+using System.ClientModel;
 
 namespace HybridChatClientMiddleware;
 
@@ -15,18 +16,21 @@ public static class RetryChatClientBuilderExtensions
   /// <summary>
   /// Retries transient faults with exponential back-off, up to
   /// <paramref name="maxRetryAttempts"/> times. Handles transient
-  /// <see cref="HttpRequestException"/> from the provider and
+  /// <see cref="ClientResultException"/> from the provider and
   /// <see cref="TimeoutRejectedException"/> thrown by the inner UseTimeout layer,
   /// so every retried attempt stays individually time-boxed.
   /// </summary>
   public static ChatClientBuilder UseRetry(
-    this ChatClientBuilder builder, int maxRetryAttempts, TimeSpan retryBaseDelay, ILogger? logger = null)
+    this ChatClientBuilder builder, 
+    int maxRetryAttempts, 
+    TimeSpan retryBaseDelay,
+    ILogger? logger = null)
   {
     ResiliencePipeline<ChatResponse> pipeline = new ResiliencePipelineBuilder<ChatResponse>()
       .AddRetry(new RetryStrategyOptions<ChatResponse>
       {
         ShouldHandle = new PredicateBuilder<ChatResponse>()
-          .Handle<HttpRequestException>(TransientFaultClassifier.IsTransient)
+          .Handle<ClientResultException>(TransientFaultClassifier.IsTransient)
           .Handle<TimeoutRejectedException>(),
         MaxRetryAttempts = maxRetryAttempts,
         Delay = retryBaseDelay,
@@ -45,9 +49,11 @@ public static class RetryChatClientBuilderExtensions
 
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
-        await pipeline.ExecuteAsync(
+      {
+        return await pipeline.ExecuteAsync(
           token => new ValueTask<ChatResponse>(innerClient.GetResponseAsync(messages, options, token)),
-          cancellationToken),
+          cancellationToken);
+      },
       getStreamingResponseFunc: null);
   }
 }

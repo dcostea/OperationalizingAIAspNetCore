@@ -6,6 +6,7 @@ using Scalar.AspNetCore;
 using Serilog;
 using HybridWebApiTimeoutRetry;
 using HybridChatClientMiddleware;
+using System.ClientModel;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -14,20 +15,11 @@ builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configurati
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   FakeChatClient fakeChatClient = new(options);
 
   return fakeChatClient;
-});
-
-builder.Services.AddSingleton(serviceProvider =>
-{
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  ResilientChatClientOptions options = configuration.GetSection("ResilientChatClient")
-    .Get<ResilientChatClientOptions>() ?? throw new InvalidOperationException("ResilientChatClientOptions section is missing.");
-
-  return options;
 });
 
 // Pipeline order (outermost → innermost):
@@ -36,10 +28,14 @@ builder.Services.AddSingleton(serviceProvider =>
 // Hybrid approach: MEAI chat-client middleware composition, Polly strategies inside.
 // The retry layer handles Polly's TimeoutRejectedException from the inner timeout
 // layer, so timed-out attempts are retried like transient server errors.
+// ResiliencyOptions is only needed here, so it is read directly from configuration
+// instead of being registered as its own DI singleton.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  ResilientChatClientOptions options = services.GetRequiredService<ResilientChatClientOptions>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+  ResiliencyOptions options = configuration.GetSection("ResiliencyOptions")
+    .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
   Microsoft.Extensions.Logging.ILogger retryLogger = loggerFactory.CreateLogger("Resilience.Retry");
   Microsoft.Extensions.Logging.ILogger timeoutLogger = loggerFactory.CreateLogger("Resilience.Timeout");
@@ -81,7 +77,7 @@ app.MapPost("/chat", async (
       detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }
-  catch (HttpRequestException exception)
+  catch (ClientResultException exception)
   {
     Log.Error("[RETRIES EXHAUSTED] Chat request failed - all retries exhausted, provider was called but kept failing: {Message}", exception.Message);
 

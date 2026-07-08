@@ -6,11 +6,6 @@ using Polly.Timeout;
 namespace HybridChatClientMiddleware;
 
 /// <summary>
-/// Pure middleware function for IChatClient timeout — no custom client class, just a
-/// delegate that runs the inner call through a single-strategy Polly pipeline.
-///
-/// Pattern: Use(Func&lt;messages, options, innerClient, ct, Task&lt;ChatResponse&gt;&gt;, null)
-///
 /// The pipeline is built ONCE when UseTimeout is called and captured by the middleware
 /// closure, so every request flows through the same strategy instance.
 /// </summary>
@@ -25,7 +20,9 @@ public static class TimeoutChatClientBuilderExtensions
   /// Polly makes that distinction natively — no manual CancellationTokenSource plumbing.
   /// </summary>
   public static ChatClientBuilder UseTimeout(
-    this ChatClientBuilder builder, TimeSpan timeout, ILogger? logger = null)
+    this ChatClientBuilder builder, 
+    TimeSpan timeout, 
+    ILogger? logger = null)
   {
     ResiliencePipeline<ChatResponse> pipeline = new ResiliencePipelineBuilder<ChatResponse>()
       .AddTimeout(new TimeoutStrategyOptions
@@ -41,9 +38,9 @@ public static class TimeoutChatClientBuilderExtensions
 
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
-        await pipeline.ExecuteAsync(
-          token => new ValueTask<ChatResponse>(innerClient.GetResponseAsync(messages, options, token)),
-          cancellationToken),
+      {
+        return await pipeline.ExecuteAsync(token => new ValueTask<ChatResponse>(innerClient.GetResponseAsync(messages, options, token)), cancellationToken);
+      },
       getStreamingResponseFunc: null);
   }
 }

@@ -15,8 +15,8 @@ builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configurati
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   FakeChatClient fakeChatClient = new(options);
 
   return fakeChatClient;
@@ -29,19 +29,10 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services.AddKeyedSingleton("secondary", (serviceProvider, _) =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClientSecondary")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientSecondary section is missing.");
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptionsSecondary")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptionsSecondary section is missing.");
 
   return new FakeChatClient(options);
-});
-
-builder.Services.AddSingleton(serviceProvider =>
-{
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  ResilientChatClientOptions options = configuration.GetSection("ResilientChatClient")
-    .Get<ResilientChatClientOptions>() ?? throw new InvalidOperationException("ResilientChatClientOptions section is missing.");
-
-  return options;
 });
 
 // Pipeline order (outermost → innermost):
@@ -50,13 +41,17 @@ builder.Services.AddSingleton(serviceProvider =>
 //   Retry          — retries transient faults with exponential back-off
 //   Timeout        — bounds each individual attempt, so every retry is time-boxed
 // Hybrid approach: MEAI chat-client middleware composition, Polly strategies inside.
-// The fallback layer handles transient HttpRequestException, Polly's
+// The fallback layer handles transient ClientResultException, Polly's
 // TimeoutRejectedException, and BrokenCircuitException — the caller always gets 200 OK.
+// ResiliencyOptions is only needed here, so it is read directly from configuration
+// instead of being registered as its own DI singleton.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
   FakeChatClient secondaryChatClient = services.GetRequiredKeyedService<FakeChatClient>("secondary");
-  ResilientChatClientOptions options = services.GetRequiredService<ResilientChatClientOptions>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+  ResiliencyOptions options = configuration.GetSection("ResiliencyOptions")
+    .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
   Microsoft.Extensions.Logging.ILogger fallbackLogger = loggerFactory.CreateLogger("Resilience.Fallback");
   Microsoft.Extensions.Logging.ILogger circuitBreakerLogger = loggerFactory.CreateLogger("Resilience.CircuitBreaker");
@@ -93,7 +88,7 @@ app.MapPost("/chat", async (
   }
   catch (Exception exception) when (exception is not OperationCanceledException)
   {
-    // BrokenCircuitException, TimeoutRejectedException, and transient HttpRequestException
+    // BrokenCircuitException, TimeoutRejectedException, and transient ClientResultException
     // are all handled by the Fallback middleware and will NEVER reach this catch block.
     // Only non-transient errors (e.g. 400 Bad Request) or truly unexpected exceptions can arrive here.
     Log.Error("[UNHANDLED] Unexpected error escaped the resilience pipeline: {Message}", exception.Message);

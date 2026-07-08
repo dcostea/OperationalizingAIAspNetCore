@@ -5,6 +5,7 @@ using Polly.Timeout;
 using Scalar.AspNetCore;
 using Serilog;
 using WebApiTimeoutRetry;
+using System.ClientModel;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -69,7 +70,7 @@ app.MapPost("/chat", async (
       detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }
-  catch (HttpRequestException exception)
+  catch (ClientResultException exception)
   {
     logger.LogError("[RETRIES EXHAUSTED] Chat request failed - all retries exhausted, provider was called but kept failing: {Message}", exception.Message);
 

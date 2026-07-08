@@ -2,7 +2,7 @@ namespace ChatClientMiddleware;
 
 /// <summary>
 /// Thrown by the client-side rate-limiter middleware when the local outbound budget is
-/// exhausted. Unlike a provider-side 429 (<see cref="HttpRequestException"/>), the inner
+/// exhausted. Unlike a provider-side 429 (<see cref="System.ClientModel.ClientResultException"/>), the inner
 /// IChatClient is NEVER invoked when this exception is thrown — the call is rejected
 /// entirely on the client, before it would have reached the provider.
 /// </summary>

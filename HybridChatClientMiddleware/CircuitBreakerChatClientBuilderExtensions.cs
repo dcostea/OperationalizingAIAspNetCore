@@ -3,13 +3,11 @@ using Microsoft.Extensions.Logging;
 using Polly;
 using Polly.CircuitBreaker;
 using Polly.Timeout;
+using System.ClientModel;
 
 namespace HybridChatClientMiddleware;
 
 /// <summary>
-/// Pure middleware function for IChatClient circuit-breaking — Polly's circuit breaker
-/// strategy in a single-strategy pipeline.
-///
 /// The pipeline is built ONCE when UseCircuitBreaker is called and captured by the
 /// middleware closure. That single instance is what holds the breaker state
 /// (Closed → Open → Half-Open) across requests — rebuilding the pipeline per call
@@ -25,7 +23,7 @@ public static class CircuitBreakerChatClientBuilderExtensions
   /// <paramref name="breakDuration"/> when at least <paramref name="failureRatio"/> of the
   /// calls within <paramref name="samplingDuration"/> failed (with a minimum of
   /// <paramref name="minimumThroughput"/> calls observed before the ratio is evaluated).
-  /// Transient <see cref="HttpRequestException"/> and <see cref="TimeoutRejectedException"/>
+  /// Transient <see cref="ClientResultException"/> and <see cref="TimeoutRejectedException"/>
   /// count toward the failure ratio.
   /// </summary>
   public static ChatClientBuilder UseCircuitBreaker(
@@ -40,7 +38,7 @@ public static class CircuitBreakerChatClientBuilderExtensions
       .AddCircuitBreaker(new CircuitBreakerStrategyOptions<ChatResponse>
       {
         ShouldHandle = new PredicateBuilder<ChatResponse>()
-          .Handle<HttpRequestException>(TransientFaultClassifier.IsTransient)
+          .Handle<ClientResultException>(TransientFaultClassifier.IsTransient)
           .Handle<TimeoutRejectedException>(),
         FailureRatio = failureRatio,
         SamplingDuration = samplingDuration,
@@ -68,9 +66,12 @@ public static class CircuitBreakerChatClientBuilderExtensions
 
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
-        await pipeline.ExecuteAsync(
+      {
+        return await pipeline.ExecuteAsync(
           token => new ValueTask<ChatResponse>(innerClient.GetResponseAsync(messages, options, token)),
-          cancellationToken),
+          cancellationToken);
+      },
       getStreamingResponseFunc: null);
+
   }
 }

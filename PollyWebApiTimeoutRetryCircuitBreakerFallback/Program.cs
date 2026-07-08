@@ -71,7 +71,7 @@ app.MapPost("/chat", async (
   }
   catch (Exception exception) when (exception is not OperationCanceledException)
   {
-    // BrokenCircuitException, TimeoutRejectedException, and transient HttpRequestException
+    // BrokenCircuitException, TimeoutRejectedException, and transient ClientResultException
     // are all handled by the Fallback strategy inside ResilientChatClient and will NEVER
     // reach this catch block. Only non-transient errors (e.g. 400 Bad Request) or truly
     // unexpected exceptions can arrive here.

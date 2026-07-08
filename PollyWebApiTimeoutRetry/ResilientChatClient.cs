@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 using Polly;
 using Polly.Retry;
 using Polly.Timeout;
-using System.Net;
+using System.ClientModel;
 
 namespace WebApiTimeoutRetry;
 
@@ -34,7 +34,7 @@ public sealed class ResilientChatClient : IChatClient
       builder.AddRetry(new RetryStrategyOptions<ChatResponse>
       {
         ShouldHandle = new PredicateBuilder<ChatResponse>()
-          .Handle<HttpRequestException>(IsTransient)
+          .Handle<ClientResultException>(IsTransient)
           .Handle<TimeoutRejectedException>(),
         MaxRetryAttempts = options.MaxRetryAttempts,
         Delay = options.RetryBaseDelay,
@@ -93,8 +93,9 @@ public sealed class ResilientChatClient : IChatClient
 
   public void Dispose() => _inner.Dispose();
 
-  private static bool IsTransient(HttpRequestException exception)
-    => exception.StatusCode is null
-    || exception.StatusCode == HttpStatusCode.TooManyRequests
-    || (int)exception.StatusCode >= 500;
+  private static bool IsTransient(ClientResultException exception)
+    => exception.Status == 0 // no response received
+    || exception.Status == 408
+    || exception.Status == 429
+    || exception.Status >= 500;
 }

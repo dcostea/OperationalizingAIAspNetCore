@@ -1,6 +1,6 @@
 namespace RateLimiting;
 
-public sealed record ClientRateLimiterOptions(
+public sealed record RateLimiterOptions(
   int PermitLimit,
   TimeSpan Window,
   int QueueLimit);

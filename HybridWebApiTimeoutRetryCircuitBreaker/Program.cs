@@ -7,6 +7,7 @@ using Scalar.AspNetCore;
 using Serilog;
 using HybridWebApiTimeoutRetryCircuitBreaker;
 using HybridChatClientMiddleware;
+using System.ClientModel;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -15,20 +16,11 @@ builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configurati
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   FakeChatClient fakeChatClient = new(options);
 
   return fakeChatClient;
-});
-
-builder.Services.AddSingleton(serviceProvider =>
-{
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  ResilientChatClientOptions options = configuration.GetSection("ResilientChatClient")
-    .Get<ResilientChatClientOptions>() ?? throw new InvalidOperationException("ResilientChatClientOptions section is missing.");
-
-  return options;
 });
 
 // Pipeline order (outermost → innermost):
@@ -38,10 +30,14 @@ builder.Services.AddSingleton(serviceProvider =>
 // Hybrid approach: MEAI chat-client middleware composition, Polly strategies inside.
 // The breaker is ratio-based (Polly-native): it opens when FailureRatio of the calls
 // within SamplingDuration failed, once at least MinimumThroughput calls were observed.
+// ResiliencyOptions is only needed here, so it is read directly from configuration
+// instead of being registered as its own DI singleton.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  ResilientChatClientOptions options = services.GetRequiredService<ResilientChatClientOptions>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+  ResiliencyOptions options = configuration.GetSection("ResiliencyOptions")
+    .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
   Microsoft.Extensions.Logging.ILogger circuitBreakerLogger = loggerFactory.CreateLogger("Resilience.CircuitBreaker");
   Microsoft.Extensions.Logging.ILogger retryLogger = loggerFactory.CreateLogger("Resilience.Retry");
@@ -100,7 +96,7 @@ app.MapPost("/chat", async (
       detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }
-  catch (HttpRequestException exception)
+  catch (ClientResultException exception)
   {
     Log.Error("[RETRIES EXHAUSTED] Chat request failed - all retries exhausted, provider was called but kept failing: {Message}", exception.Message);
 

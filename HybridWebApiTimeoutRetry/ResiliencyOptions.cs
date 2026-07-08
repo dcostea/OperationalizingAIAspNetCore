@@ -1,6 +1,6 @@
 namespace HybridWebApiTimeoutRetry;
 
-public sealed record ResilientChatClientOptions(
+public sealed record ResiliencyOptions(
   TimeSpan AttemptTimeout,
   int MaxRetryAttempts,
   TimeSpan RetryBaseDelay);

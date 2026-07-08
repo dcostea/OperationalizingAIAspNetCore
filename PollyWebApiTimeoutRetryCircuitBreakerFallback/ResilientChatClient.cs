@@ -6,7 +6,7 @@ using Polly.Fallback;
 using Polly.Retry;
 using Polly.Timeout;
 using System.Collections.Concurrent;
-using System.Net;
+using System.ClientModel;
 
 namespace WebApiTimeoutRetryCircuitBreakerFallback;
 
@@ -23,7 +23,7 @@ namespace WebApiTimeoutRetryCircuitBreakerFallback;
 ///   Step 3 — Both failed:  Return a static degraded message as last resort.
 ///
 /// Because the Fallback is outermost, BrokenCircuitException, TimeoutRejectedException,
-/// and transient HttpRequestException never escape to the API layer — the Fallback absorbs them.
+/// and transient ClientResultException never escape to the API layer — the Fallback absorbs them.
 /// </summary>
 public sealed class ResilientChatClient : IChatClient
 {
@@ -69,7 +69,7 @@ public sealed class ResilientChatClient : IChatClient
     builder.AddFallback(new FallbackStrategyOptions<ChatResponse>
     {
       ShouldHandle = new PredicateBuilder<ChatResponse>()
-        .Handle<HttpRequestException>(IsTransient)
+        .Handle<ClientResultException>(IsTransient)
         .Handle<TimeoutRejectedException>()
         .Handle<BrokenCircuitException>(),
       FallbackAction = ExecuteFallbackAsync,
@@ -87,7 +87,7 @@ public sealed class ResilientChatClient : IChatClient
     builder.AddCircuitBreaker(new CircuitBreakerStrategyOptions<ChatResponse>
     {
       ShouldHandle = new PredicateBuilder<ChatResponse>()
-        .Handle<HttpRequestException>(IsTransient)
+        .Handle<ClientResultException>(IsTransient)
         .Handle<TimeoutRejectedException>(),
       FailureRatio = options.FailureRatio,
       SamplingDuration = options.SamplingDuration,
@@ -118,7 +118,7 @@ public sealed class ResilientChatClient : IChatClient
       builder.AddRetry(new RetryStrategyOptions<ChatResponse>
       {
         ShouldHandle = new PredicateBuilder<ChatResponse>()
-          .Handle<HttpRequestException>(IsTransient)
+          .Handle<ClientResultException>(IsTransient)
           .Handle<TimeoutRejectedException>(),
         MaxRetryAttempts = options.MaxRetryAttempts,
         Delay = options.RetryBaseDelay,
@@ -284,8 +284,9 @@ public sealed class ResilientChatClient : IChatClient
   private static string GetCacheKey(IEnumerable<ChatMessage> messages)
     => messages.LastOrDefault(m => m.Role == ChatRole.User)?.Text?.Trim() ?? string.Empty;
 
-  private static bool IsTransient(HttpRequestException exception)
-    => exception.StatusCode is null
-    || exception.StatusCode == HttpStatusCode.TooManyRequests
-    || (int)exception.StatusCode >= 500;
+  private static bool IsTransient(ClientResultException exception)
+    => exception.Status == 0 // no response received
+    || exception.Status == 408
+    || exception.Status == 429
+    || exception.Status >= 500;
 }

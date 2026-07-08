@@ -1,4 +1,4 @@
-using System.Net;
+using System.ClientModel;
 
 namespace ChatClientMiddleware;
 
@@ -14,6 +14,6 @@ internal static class TransientFaultClassifier
 {
   internal static bool IsTransient(Exception ex)
     => ex is TimeoutException
-    || ex is HttpRequestException { StatusCode: null or HttpStatusCode.TooManyRequests }
-    || ex is HttpRequestException http && (int)http.StatusCode! >= 500;
+    || ex is ClientResultException { Status: 0 or 408 or 429 } // 0 = no response received
+    || ex is ClientResultException client && client.Status >= 500;
 }

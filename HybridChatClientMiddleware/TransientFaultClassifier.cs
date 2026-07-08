@@ -1,9 +1,9 @@
-using System.Net;
+using System.ClientModel;
 
 namespace HybridChatClientMiddleware;
 
 /// <summary>
-/// Shared classification of <see cref="HttpRequestException"/> instances that represent
+/// Shared classification of <see cref="ClientResultException"/> instances that represent
 /// transient (retryable) provider faults, as opposed to permanent failures that should
 /// propagate immediately.
 ///
@@ -15,8 +15,9 @@ namespace HybridChatClientMiddleware;
 /// </summary>
 internal static class TransientFaultClassifier
 {
-  internal static bool IsTransient(HttpRequestException exception)
-    => exception.StatusCode is null
-    || exception.StatusCode == HttpStatusCode.TooManyRequests
-    || (int)exception.StatusCode >= 500;
+  internal static bool IsTransient(ClientResultException exception)
+    => exception.Status == 0 // no response received
+    || exception.Status == 408
+    || exception.Status == 429
+    || exception.Status >= 500;
 }

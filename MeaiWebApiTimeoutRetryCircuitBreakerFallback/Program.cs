@@ -90,7 +90,7 @@ app.MapPost("/chat", async (
   }
   catch (Exception exception) when (exception is not OperationCanceledException)
   {
-    // CircuitOpenException, TimeoutException, and transient HttpRequestException
+    // CircuitOpenException, TimeoutException, and transient ClientResultException
     // are all handled by the Fallback middleware and will NEVER reach this catch block.
     // Only non-transient errors (e.g. 400 Bad Request) or truly unexpected exceptions can arrive here.
     Log.Error("[UNHANDLED] Unexpected error escaped the resilience pipeline: {Message}", exception.Message);

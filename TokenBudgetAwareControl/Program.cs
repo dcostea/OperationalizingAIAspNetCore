@@ -1,4 +1,4 @@
-using System.Net;
+using System.ClientModel;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using ChatClientMiddleware;
@@ -16,8 +16,8 @@ builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configurati
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   FakeChatClient fakeChatClient = new(options);
 
   return fakeChatClient;
@@ -26,8 +26,8 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  ClientTokenBudgetOptions options = configuration.GetSection("ClientTokenBudget")
-    .Get<ClientTokenBudgetOptions>() ?? throw new InvalidOperationException("ClientTokenBudget section is missing.");
+  TokenBudgetOptions options = configuration.GetSection("TokenBudgetOptions")
+    .Get<TokenBudgetOptions>() ?? throw new InvalidOperationException("TokenBudgetOptions section is missing.");
 
   return options;
 });
@@ -40,7 +40,7 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  ClientTokenBudgetOptions options = services.GetRequiredService<ClientTokenBudgetOptions>();
+  TokenBudgetOptions options = services.GetRequiredService<TokenBudgetOptions>();
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
   Microsoft.Extensions.Logging.ILogger tokenBudgetLogger = loggerFactory.CreateLogger("Resilience.TokenBudget");
 
@@ -90,7 +90,7 @@ app.MapPost("/chat", async (
         ["retryAfterSeconds"] = retryAfterSeconds
       });
   }
-  catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
+  catch (ClientResultException exception) when (exception.Status == StatusCodes.Status429TooManyRequests)
   {
     Log.Error("[PROVIDER 429] Chat request reached the provider but was rejected - the local budget and the provider's quota are out of sync: {Message}", exception.Message);
 

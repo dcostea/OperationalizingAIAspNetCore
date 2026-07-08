@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using Scalar.AspNetCore;
 using Serilog;
+using System.ClientModel;
 using WebApiBasic;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -48,7 +49,7 @@ app.MapPost("/chat", async (
 
     return Results.Ok(new { answer = response.Text });
   }
-  catch (HttpRequestException exception)
+  catch (ClientResultException exception)
   {
     Log.Error("[PROVIDER ERROR] Chat request failed - no resilience strategies are configured: {Message}", exception.Message);
 
@@ -56,7 +57,7 @@ app.MapPost("/chat", async (
     return Results.Problem(
       title: "The request failed - no resilience strategies are configured.",
       detail: exception.Message,
-      statusCode: exception.StatusCode.HasValue ? (int)exception.StatusCode.Value : 500);
+      statusCode: exception.Status > 0 ? exception.Status : StatusCodes.Status500InternalServerError);
   }
 })
   .WithName("Chat")

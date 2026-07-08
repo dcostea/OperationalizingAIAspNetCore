@@ -6,6 +6,7 @@ using Scalar.AspNetCore;
 using Serilog;
 using HybridWebApiTimeout;
 using HybridChatClientMiddleware;
+using OpenAI;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -14,30 +15,25 @@ builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configurati
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClient")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClient section is missing.");
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   FakeChatClient fakeChatClient = new(options);
 
   return fakeChatClient;
-});
-
-builder.Services.AddSingleton(serviceProvider =>
-{
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  ResilientChatClientOptions options = configuration.GetSection("ResilientChatClient")
-    .Get<ResilientChatClientOptions>() ?? throw new InvalidOperationException("ResilientChatClientOptions section is missing.");
-
-  return options;
 });
 
 // Pipeline order (outermost → innermost):
 //   Timeout — bounds each individual provider call
 // Hybrid approach: the composition is MEAI chat-client middleware (the AI seam),
 // while the resilience semantics inside UseTimeout come from a Polly timeout strategy.
+// ResiliencyOptions is only needed here, so it is read directly from configuration
+// instead of being registered as its own DI singleton.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  ResilientChatClientOptions options = services.GetRequiredService<ResilientChatClientOptions>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+  ResiliencyOptions options = configuration.GetSection("ResiliencyOptions")
+    .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
   Microsoft.Extensions.Logging.ILogger timeoutLogger = loggerFactory.CreateLogger("Resilience.Timeout");
 
@@ -46,6 +42,24 @@ builder.Services.AddChatClient(services =>
       .UseTimeout(options.AttemptTimeout, timeoutLogger)
     .Build();
 });
+
+//////builder.Services.AddChatClient(services =>
+//////{
+//////  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+//////  string model = configuration["OpenAI:ModelId"] ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
+//////  string apiKey = configuration["OpenAI:ApiKey"] ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+
+//////  ResiliencyOptions options = configuration.GetSection("ResiliencyOptions")
+//////    .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
+//////  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
+//////  Microsoft.Extensions.Logging.ILogger timeoutLogger = loggerFactory.CreateLogger("Resilience.Timeout");
+
+//////  return new OpenAIClient(apiKey)
+//////    .GetChatClient(model)
+//////    .AsIChatClient().AsBuilder()
+//////      .UseTimeout(options.AttemptTimeout, timeoutLogger)
+//////    .Build();
+//////});
 
 builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
