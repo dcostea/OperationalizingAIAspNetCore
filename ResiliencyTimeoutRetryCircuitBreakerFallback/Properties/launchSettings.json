@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "ResiliencyTimeoutRetryCircuitBreakerFallback": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:49378;http://localhost:49379"
+    }
+  }
+}

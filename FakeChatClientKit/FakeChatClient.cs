@@ -24,6 +24,8 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   private int _estimatedCompletionTokens;
   private int _inFlight;
 
+  public FakeChatClientScenario Scenario => options.Scenario;
+
   public FakeChatClientStats GetStats() => new(
     TotalCalls: _totalCalls,
     SuccessfulCalls: _successfulCalls,
@@ -108,7 +110,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
           Interlocked.Increment(ref _requestRateLimitedCalls);
           throw CreateProviderException(
             statusCode: 429,
-            reasonPhrase: "Too Many Requests",
             message: $"Simulated provider request-rate 429 for request {requestNumber}. Too many requests were sent in the current {options.RequestEvaluationWindowSeconds}-second evaluation window.");
         }
         break;
@@ -121,7 +122,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
           int projectedEstimatedTokensInCurrentWindow = _estimatedTokensInCurrentWindow + totalEstimatedTokensForRequest;
           throw CreateProviderException(
             statusCode: 429,
-            reasonPhrase: "Too Many Requests",
             message: $"Simulated provider token-rate 429 for request {requestNumber}. The current request needed about {totalEstimatedTokensForRequest} tokens, the {options.EffectiveTokenEvaluationWindow.TotalSeconds:0}-second window already held about {_estimatedTokensInCurrentWindow} tokens, and the projected total {projectedEstimatedTokensInCurrentWindow} exceeded token limit {options.TokenLimit}.");
         }
         break;
@@ -140,7 +140,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         Interlocked.Increment(ref _transientServerErrorCalls);
         throw CreateProviderException(
           statusCode: 500,
-          reasonPhrase: "Internal Server Error",
           message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
 
       case FakeChatClientScenario.NonTransientError:
@@ -148,7 +147,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         Interlocked.Increment(ref _nonTransientErrorCalls);
         throw CreateProviderException(
           statusCode: 400,
-          reasonPhrase: "Bad Request",
           message: $"Simulated provider 400 Bad Request for request {requestNumber}.");
 
       case FakeChatClientScenario.IntermittentServerError:
@@ -160,7 +158,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
           Interlocked.Increment(ref _transientServerErrorCalls);
           throw CreateProviderException(
             statusCode: 500,
-            reasonPhrase: "Internal Server Error",
             message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
         }
         break;
@@ -172,7 +169,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
           Interlocked.Increment(ref _transientServerErrorCalls);
           throw CreateProviderException(
             statusCode: 500,
-            reasonPhrase: "Internal Server Error",
             message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
         }
         break;
@@ -184,8 +180,8 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   /// on a failed request, keeping the fake provider's failure shape realistic instead of relying
   /// on a transport-level exception the real client never surfaces to callers.
   /// </summary>
-  private static ClientResultException CreateProviderException(int statusCode, string reasonPhrase, string message) =>
-    new(message, new FakePipelineResponse(statusCode, reasonPhrase));
+  private static ClientResultException CreateProviderException(int statusCode, string message) =>
+    new FakeClientResultException(message, statusCode);
 
   private bool ShouldRateLimitRequest()
   {

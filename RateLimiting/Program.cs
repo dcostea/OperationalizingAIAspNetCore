@@ -1,7 +1,7 @@
 using System.ClientModel;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
-using ChatClientMiddleware;
+using ResiliencyMiddleware;
 using FakeChatClientKit;
 using RateLimiting;
 using Scalar.AspNetCore;
@@ -11,16 +11,13 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-// Downstream provider simulator — the thing we want to protect.
-// Scenario=RequestRateLimited makes it enforce its own request quota and return 429.
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
-  FakeChatClient fakeChatClient = new(options);
-
-  return fakeChatClient;
+  FakeChatClient client = new(options);
+  return client;
 });
 
 builder.Services.AddSingleton(serviceProvider =>
@@ -28,20 +25,18 @@ builder.Services.AddSingleton(serviceProvider =>
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   RateLimiterOptions options = configuration.GetSection("RateLimiterOptions")
     .Get<RateLimiterOptions>() ?? throw new InvalidOperationException("RateLimiterOptions section is missing.");
-
   return options;
 });
 
 // Pipeline (single strategy in this sample):
 //   RateLimiter — shapes outbound calls to match the provider's own quota, rejecting
-//                 locally BEFORE the provider is ever called once the local budget is spent.
+// locally BEFORE the provider is ever called once the local budget is spent.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
   RateLimiterOptions options = services.GetRequiredService<RateLimiterOptions>();
-  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
-  Microsoft.Extensions.Logging.ILogger rateLimiterLogger = loggerFactory.CreateLogger("Resilience.RateLimiter");
-
+  Microsoft.Extensions.Logging.ILogger rateLimiterLogger = services.GetRequiredService<ILoggerFactory>()
+    .CreateLogger("Resilience.RateLimiter");
   return innerChatClient
     .AsBuilder()
       .UseRateLimiter(options.PermitLimit, options.Window, options.QueueLimit, rateLimiterLogger)
@@ -60,6 +55,8 @@ app.MapPost("/chat", async (
   HttpContext httpContext,
   CancellationToken cancellationToken) =>
 {
+  Log.Information("[STARTUP] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+
   try
   {
     ChatResponse response = await chatClient.GetResponseAsync(request.Message,

@@ -1,18 +1,16 @@
 using System.ClientModel;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
-using ChatClientMiddleware;
 using FakeChatClientKit;
 using Scalar.AspNetCore;
 using Serilog;
 using TokenBudgetAwareControl;
+using ResiliencyMiddleware;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-// Downstream provider simulator — the thing we want to protect.
-// Scenario=TokenRateLimited makes it enforce its own tokens-per-minute quota and return 429.
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -34,16 +32,15 @@ builder.Services.AddSingleton(serviceProvider =>
 
 // Pipeline (single strategy in this sample):
 //   TokenBudget — estimates the token cost of each call and rejects locally BEFORE the
-//                 provider is ever called once the local per-window token budget is spent.
-//                 Providers often meter tokens per minute, not just requests per minute,
-//                 so a single large prompt can consume the same quota as many small ones.
+// provider is ever called once the local per-window token budget is spent.
+// Providers often meter tokens per minute, not just requests per minute,
+// so a single large prompt can consume the same quota as many small ones.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
   TokenBudgetOptions options = services.GetRequiredService<TokenBudgetOptions>();
-  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
-  Microsoft.Extensions.Logging.ILogger tokenBudgetLogger = loggerFactory.CreateLogger("Resilience.TokenBudget");
-
+  Microsoft.Extensions.Logging.ILogger tokenBudgetLogger = services.GetRequiredService<ILoggerFactory>()
+    .CreateLogger("Resilience.TokenBudget");
   return innerChatClient
     .AsBuilder()
       .UseTokenBudget(options.TokensPerWindow, options.Window, options.ReservedOutputTokens, options.QueueLimit, tokenBudgetLogger)
@@ -62,6 +59,8 @@ app.MapPost("/chat", async (
   HttpContext httpContext,
   CancellationToken cancellationToken) =>
 {
+  Log.Information("[STARTUP] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+
   try
   {
     ChatResponse response = await chatClient.GetResponseAsync(request.Message,
