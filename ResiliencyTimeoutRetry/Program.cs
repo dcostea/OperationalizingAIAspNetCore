@@ -56,15 +56,13 @@ app.MapPost("/chat", async (
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
-  Log.Information("[STARTUP] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
-
   try
   {
     ChatResponse response = await chatClient.GetResponseAsync(request.Message,
       cancellationToken: cancellationToken);
     Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
 
-    return Results.Ok(new { answer = response.Text });
+    return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (TimeoutRejectedException exception)
   {
@@ -79,7 +77,7 @@ app.MapPost("/chat", async (
   }
   catch (ClientResultException exception)
   {
-    Log.Error("[PROVIDER ERROR] Chat request failed: {Message}", exception.Message);
+    Log.Error("[ERROR] {Message}", exception.Message);
 
     return Results.Problem(
       title: "The request failed due to a provider error.",
@@ -94,5 +92,7 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
     Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
   .WithSummary("Read the fake provider's call statistics.");
+
+Log.Information("[START] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

@@ -21,14 +21,17 @@ builder.Services.AddChatClient(services =>
 
   return new OpenAIClient(apiKey)
     .GetChatClient(model)
-    .AsIChatClient().AsBuilder()
+    .AsIChatClient()
+    .AsBuilder()
     // middleware
     .Build();
 });
 
+builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
+app.MapOpenApi();
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
@@ -41,11 +44,11 @@ app.MapPost("/chat", async (
       cancellationToken: cancellationToken);
     Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
 
-    return Results.Ok(new { answer = response.Text });
+    return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (ClientResultException exception)
   {
-    Log.Error("[PROVIDER ERROR] Chat request failed - no resilience strategies are configured: {Message}", exception.Message);
+    Log.Error("[ERROR] {Message}", exception.Message);
 
     return Results.Problem(
       title: "The request failed - no resilience strategies are configured.",

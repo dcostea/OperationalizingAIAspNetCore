@@ -13,7 +13,7 @@ namespace ResiliencyMiddleware;
 /// once the per-window token budget is spent, so a handful of large prompts cannot silently
 /// exhaust a quota that request-count limiting alone would never notice.
 /// </summary>
-public static class TokenBudgetChatClientBuilderExtensions
+public static class TokenBudgetExtensions
 {
   /// <summary>
   /// Limits outbound calls to <paramref name="tokensPerWindow"/> estimated tokens per
@@ -75,7 +75,9 @@ public static class TokenBudgetChatClientBuilderExtensions
             retryAfter);
         }
 
-        return await innerClient.GetResponseAsync(messages, options, cancellationToken);
+        var response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
+
+        return response;
       },
       getStreamingResponseFunc: null);
   }

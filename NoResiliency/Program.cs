@@ -25,9 +25,11 @@ builder.Services.AddChatClient(services =>
   return client;
 });
 
+builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
+app.MapOpenApi();
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
@@ -35,21 +37,17 @@ app.MapPost("/chat", async (
   FakeChatClientOptions options,
   CancellationToken cancellationToken) =>
 {
-  Log.Information("[STARTUP] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClientOptions>().Scenario);
-
   try
   {
-    Log.Information("Scenario: {Scenario}", options.Scenario);
-
     ChatResponse response = await chatClient.GetResponseAsync(request.Message,
       cancellationToken: cancellationToken);
     Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
 
-    return Results.Ok(new { answer = response.Text });
+    return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (ClientResultException exception)
   {
-    Log.Error("[PROVIDER ERROR] Chat request failed - no resilience strategies are configured: {Message}", exception.Message);
+    Log.Error("[ERROR] {Message}", exception.Message);
 
     return Results.Problem(
       title: "The request failed - no resilience strategies are configured.",
@@ -59,5 +57,7 @@ app.MapPost("/chat", async (
 })
   .WithName("Chat")
   .WithSummary("Send a prompt to the unprotected IChatClient.");
+
+Log.Information("[START] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClientOptions>().Scenario);
 
 app.Run();

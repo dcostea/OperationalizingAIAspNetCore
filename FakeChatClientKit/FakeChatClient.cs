@@ -13,31 +13,19 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   private readonly Stopwatch _tokenWindowStopwatch = Stopwatch.StartNew();
 
   private int _totalCalls;
-  private int _successfulCalls;
-  private int _requestRateLimitedCalls;
-  private int _tokenRateLimitedCalls;
-  private int _transientServerErrorCalls;
-  private int _nonTransientErrorCalls;
   private int _requestsInCurrentWindow;
   private int _estimatedTokensInCurrentWindow;
-  private int _estimatedPromptTokens;
-  private int _estimatedCompletionTokens;
-  private int _inFlight;
+  private int _estimatedInputTokenCount;
+  private int _estimatedOutputTokenCount;
 
   public FakeChatClientScenario Scenario => options.Scenario;
 
   public FakeChatClientStats GetStats() => new(
     TotalCalls: _totalCalls,
-    SuccessfulCalls: _successfulCalls,
-    RequestRateLimitedCalls: _requestRateLimitedCalls,
-    TokenRateLimitedCalls: _tokenRateLimitedCalls,
-    TransientServerErrorCalls: _transientServerErrorCalls,
-    NonTransientErrorCalls: _nonTransientErrorCalls,
     RequestsInCurrentWindow: _requestsInCurrentWindow,
     EstimatedTokensInCurrentWindow: _estimatedTokensInCurrentWindow,
-    EstimatedPromptTokens: _estimatedPromptTokens,
-    EstimatedCompletionTokens: _estimatedCompletionTokens,
-    InFlight: _inFlight);
+    EstimatedInputTokenCount: _estimatedInputTokenCount,
+    EstimatedOutputTokenCount: _estimatedOutputTokenCount);
 
   public async Task<ChatResponse> GetResponseAsync(
     IEnumerable<ChatMessage> messages,
@@ -46,36 +34,66 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   {
     string userPrompt = messages.LastOrDefault(m => m.Role == ChatRole.User)?.Text ?? string.Empty;
     int requestNumber = Interlocked.Increment(ref _totalCalls);
-    Interlocked.Increment(ref _inFlight);
 
-    try
+    int estimatedInputTokenCount = EstimateTokens(userPrompt);
+    string answer = string.Format(options.ResponseTemplate, userPrompt, requestNumber);
+    int estimatedOutputTokenCount = EstimateTokens(answer);
+    int estimatedTotalTokenCount = estimatedInputTokenCount + estimatedOutputTokenCount;
+
+    await ApplyScenarioAsync(requestNumber, estimatedTotalTokenCount, cancellationToken);
+
+    ChatFinishReason finishReason = ChatFinishReason.Stop;
+
+    // Simulate the provider stopping early because it hit its max-output-tokens limit:
+    // the answer is cut short and the finish reason reflects the truncation instead of Stop.
+    if (options.Scenario == FakeChatClientScenario.TruncatedResponse)
     {
-      int estimatedPromptTokens = EstimateTokens(userPrompt);
-      string answer = string.Format(options.DefaultAssistantResponseTemplate, userPrompt, requestNumber);
-      int estimatedCompletionTokens = EstimateTokens(answer);
-      int totalEstimatedTokensForRequest = estimatedPromptTokens + estimatedCompletionTokens;
-
-      await ApplyScenarioAsync(requestNumber, totalEstimatedTokensForRequest, cancellationToken);
-
-      Interlocked.Add(ref _estimatedPromptTokens, estimatedPromptTokens);
-      Interlocked.Add(ref _estimatedCompletionTokens, estimatedCompletionTokens);
-      Interlocked.Increment(ref _successfulCalls);
-
-      return new ChatResponse(new ChatMessage(ChatRole.Assistant, answer));
+      answer = answer[..Math.Min(answer.Length, options.TruncatedResponseCharacterLimit)];
+      estimatedOutputTokenCount = EstimateTokens(answer);
+      estimatedTotalTokenCount = estimatedInputTokenCount + estimatedOutputTokenCount;
+      finishReason = ChatFinishReason.Length;
     }
-    finally
+
+    Interlocked.Add(ref _estimatedInputTokenCount, estimatedInputTokenCount);
+    Interlocked.Add(ref _estimatedOutputTokenCount, estimatedOutputTokenCount);
+
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer))
     {
-      Interlocked.Decrement(ref _inFlight);
-    }
+      FinishReason = finishReason,
+      Usage = new UsageDetails 
+      {
+        InputTokenCount = estimatedInputTokenCount, 
+        OutputTokenCount = estimatedOutputTokenCount,
+        TotalTokenCount = estimatedTotalTokenCount,
+      },
+    };
+
+    return response;
   }
 
   public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
     IEnumerable<ChatMessage> messages,
-    ChatOptions? options = null,
+    ChatOptions? chatOptions = null,
     [EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
-    ChatResponse response = await GetResponseAsync(messages, options, cancellationToken);
-    yield return new ChatResponseUpdate(ChatRole.Assistant, response.Text);
+    ChatResponse response = await GetResponseAsync(messages, chatOptions, cancellationToken);
+
+    string[] words = response.Text.Split([' ', ',', '.', '!', '?'], StringSplitOptions.None);
+    for (int i = 0; i < words.Length; i++)
+    {
+      string chunk = i == 0 ? words[i] : $" {words[i]}";
+      yield return new ChatResponseUpdate(ChatRole.Assistant, chunk);
+
+      if (options.StreamingChunkDelayMs > 0 && i < words.Length - 1)
+      {
+        await Task.Delay(TimeSpan.FromMilliseconds(options.StreamingChunkDelayMs), cancellationToken);
+      }
+    }
+
+    yield return new ChatResponseUpdate(ChatRole.Assistant, string.Empty)
+    {
+      FinishReason = response.FinishReason,
+    };
   }
 
   public object? GetService(Type serviceType, object? serviceKey = null) => null;
@@ -97,81 +115,81 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
     int totalEstimatedTokensForRequest,
     CancellationToken cancellationToken)
   {
+    await SimulateBaselineLatencyAsync(cancellationToken);
+
     switch (options.Scenario)
     {
+      // No special behavior, just return the default response after the baseline latency.
       case FakeChatClientScenario.None:
-        await SimulateBaselineLatencyAsync(cancellationToken);
         break;
 
-      case FakeChatClientScenario.RequestRateLimited:
-        await SimulateBaselineLatencyAsync(cancellationToken);
-        if (ShouldRateLimitRequest())
-        {
-          Interlocked.Increment(ref _requestRateLimitedCalls);
-          throw CreateProviderException(
-            statusCode: 429,
-            message: $"Simulated provider request-rate 429 for request {requestNumber}. Too many requests were sent in the current {options.RequestEvaluationWindowSeconds}-second evaluation window.");
-        }
-        break;
-
-      case FakeChatClientScenario.TokenRateLimited:
-        await SimulateBaselineLatencyAsync(cancellationToken);
-        if (ShouldRateLimitTokens(totalEstimatedTokensForRequest))
-        {
-          Interlocked.Increment(ref _tokenRateLimitedCalls);
-          int projectedEstimatedTokensInCurrentWindow = _estimatedTokensInCurrentWindow + totalEstimatedTokensForRequest;
-          throw CreateProviderException(
-            statusCode: 429,
-            message: $"Simulated provider token-rate 429 for request {requestNumber}. The current request needed about {totalEstimatedTokensForRequest} tokens, the {options.EffectiveTokenEvaluationWindow.TotalSeconds:0}-second window already held about {_estimatedTokensInCurrentWindow} tokens, and the projected total {projectedEstimatedTokensInCurrentWindow} exceeded token limit {options.TokenLimit}.");
-        }
-        break;
-
+      // Simulate a slow response that exceeds the timeout threshold of the caller, triggering
+      // a timeout exception.
       case FakeChatClientScenario.SlowResponse:
-        if (options.FailureProbability > 0 && Random.Shared.NextDouble() >= options.FailureProbability)
-        {
-          await SimulateBaselineLatencyAsync(cancellationToken);
-          return;
-        }
         await Task.Delay(TimeSpan.FromMilliseconds(options.SlowLatencyMs), cancellationToken);
         break;
 
-      case FakeChatClientScenario.TransientServerError:
-        await SimulateBaselineLatencyAsync(cancellationToken);
-        Interlocked.Increment(ref _transientServerErrorCalls);
-        throw CreateProviderException(
-          statusCode: 500,
-          message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
-
-      case FakeChatClientScenario.NonTransientError:
-        await SimulateBaselineLatencyAsync(cancellationToken);
-        Interlocked.Increment(ref _nonTransientErrorCalls);
-        throw CreateProviderException(
-          statusCode: 400,
-          message: $"Simulated provider 400 Bad Request for request {requestNumber}.");
-
-      case FakeChatClientScenario.IntermittentServerError:
-        await SimulateBaselineLatencyAsync(cancellationToken);
-        // Fails on most calls but succeeds every 4th one, so the circuit can eventually
-        // recover: CLOSED → OPEN → HALF-OPEN → CLOSED when the probe lands on a success.
-        if (requestNumber % 4 != 0)
-        {
-          Interlocked.Increment(ref _transientServerErrorCalls);
-          throw CreateProviderException(
-            statusCode: 500,
-            message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
-        }
-        break;
-
+      // Simulate a random server error that occurs with a certain probability, causing the request
+      // to fail with a 500 Internal Server Error.
       case FakeChatClientScenario.RandomServerError:
-        await SimulateBaselineLatencyAsync(cancellationToken);
-        if (Random.Shared.NextDouble() < options.FailureProbability)
+        if (Random.Shared.NextDouble() < options.Randomness)
         {
-          Interlocked.Increment(ref _transientServerErrorCalls);
           throw CreateProviderException(
-            statusCode: 500,
-            message: $"Simulated provider 500 Internal Server Error for request {requestNumber}.");
+            status: 500,
+            message: $"500 Internal Server Error using RANDOM SERVER ERROR for request {requestNumber}.");
         }
         break;
+
+      // Simulate a cyclic server error that fails on most calls but succeeds every
+      // CyclicInterval-th one, allowing the circuit to eventually recover.
+      case FakeChatClientScenario.CyclicServerError:
+        // Fails on most calls but succeeds every CyclicInterval-th one, so the circuit
+        // can eventually recover: CLOSED → OPEN → HALF-OPEN → CLOSED when the probe lands on a success.
+        if (requestNumber % options.CyclicInterval != 0)
+        {
+          throw CreateProviderException(
+            status: 500,
+            message: $"500 Internal Server Error using CYCLIC SERVER ERROR for request {requestNumber}.");
+        }
+        break;
+
+      // Simulate a request rate limit error that occurs when the number of requests in the current
+      // evaluation window exceeds the configured limit.
+      case FakeChatClientScenario.RequestRateLimited:
+        if (ShouldRateLimitRequest())
+        {
+          throw CreateProviderException(
+            status: 429,
+            message: $"429 Too Many Requests Error using REQUEST RATE LIMITED for request {requestNumber}. Too many requests were sent in the current {options.RequestEvaluationWindowSeconds}-second evaluation window.");
+        }
+        break;
+
+      // Simulate a token rate limit error that occurs when the total estimated tokens for the
+      // request exceed the configured token limit within the evaluation window.
+      case FakeChatClientScenario.TokenRateLimited:
+        if (ShouldRateLimitTokens(totalEstimatedTokensForRequest))
+        {
+          int projectedEstimatedTokensInCurrentWindow = _estimatedTokensInCurrentWindow + totalEstimatedTokensForRequest;
+          throw CreateProviderException(
+            status: 429,
+            message: $"429 Too Many Requests Error using TOKEN RATE LIMITED for request {requestNumber}. The current request needed about {totalEstimatedTokensForRequest} tokens, the {options.EffectiveTokenEvaluationWindow.TotalSeconds:0}-second window already held about {_estimatedTokensInCurrentWindow} tokens, and the projected total {projectedEstimatedTokensInCurrentWindow} exceeded token limit {options.TokenLimit}.");
+        }
+        break;
+
+      // Simulate a truncated response (FinishReason = Length). Unlike the other scenarios above,
+      // this is a successful HTTP call, so no exception is thrown here; GetResponseAsync applies
+      // the truncation and finish reason after this method returns.
+      case FakeChatClientScenario.TruncatedResponse:
+        break;
+
+      // Simulate a connection drop or network failure that occurs before receiving any HTTP response.
+      case FakeChatClientScenario.NoResponse:
+        // Simulate a connection drop or network failure that occurs before receiving any HTTP response.
+        // This represents scenarios like: connection reset, DNS failure, socket timeout at OS level.
+        // Status 0 per IsTransient: exception.Status == 0
+        throw CreateProviderException(
+          status: 0,
+          message: $"Simulated network failure using NO RESPONSE for request {requestNumber}. Connection was dropped or reset before receiving a response.");
     }
   }
 
@@ -180,8 +198,8 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   /// on a failed request, keeping the fake provider's failure shape realistic instead of relying
   /// on a transport-level exception the real client never surfaces to callers.
   /// </summary>
-  private static ClientResultException CreateProviderException(int statusCode, string message) =>
-    new FakeClientResultException(message, statusCode);
+  private static ClientResultException CreateProviderException(int status, string message) => 
+    new FakeClientResultException(message, status);
 
   private bool ShouldRateLimitRequest()
   {
@@ -195,8 +213,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 
       _requestsInCurrentWindow++;
 
-      int requestLimitForWindow = Math.Max(
-        1,
+      int requestLimitForWindow = Math.Max(1,
         (int)Math.Floor(options.RequestLimitPerMinute * (options.RequestEvaluationWindowSeconds / 60d)));
 
       return options.RequestLimitPerMinute > 0 && _requestsInCurrentWindow > requestLimitForWindow;
@@ -225,10 +242,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 
   private static int EstimateTokens(string text)
   {
-    if (string.IsNullOrWhiteSpace(text))
-    {
-      return 0;
-    }
+    if (string.IsNullOrWhiteSpace(text)) return 0;
 
     return Math.Max(1, text.Length / 4);
   }

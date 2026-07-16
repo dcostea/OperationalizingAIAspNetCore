@@ -9,7 +9,7 @@ namespace ResiliencyMiddleware;
 /// The pipeline is built ONCE when UseTimeout is called and captured by the middleware
 /// closure, so every request flows through the same strategy instance.
 /// </summary>
-public static class TimeoutChatClientBuilderExtensions
+public static class TimeoutExtensions
 {
   /// <summary>
   /// Bounds each individual primary-provider call to <paramref name="timeout"/> using
@@ -39,8 +39,11 @@ public static class TimeoutChatClientBuilderExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        return await pipeline.ExecuteAsync(token => 
-          new ValueTask<ChatResponse>(innerClient.GetResponseAsync(messages, options, token)), cancellationToken);
+        ChatResponse response = await pipeline.ExecuteAsync(
+          async token => await innerClient.GetResponseAsync(messages, options, token),
+          cancellationToken);
+
+        return response;
       },
       getStreamingResponseFunc: null);
   }

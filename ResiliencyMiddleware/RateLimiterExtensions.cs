@@ -12,7 +12,7 @@ namespace ResiliencyMiddleware;
 /// request that is guaranteed to be rejected downstream. Uses a fixed-window limiter, which
 /// mirrors the evaluation-window semantics of a typical requests-per-minute provider quota.
 /// </summary>
-public static class RateLimiterChatClientBuilderExtensions
+public static class RateLimiterExtensions
 {
   /// <summary>
   /// Limits outbound calls to <paramref name="permitLimit"/> per <paramref name="window"/>.
@@ -56,7 +56,9 @@ public static class RateLimiterChatClientBuilderExtensions
             retryAfter);
         }
 
-        return await innerClient.GetResponseAsync(messages, options, cancellationToken);
+        var response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
+
+        return response;
       },
       getStreamingResponseFunc: null);
   }

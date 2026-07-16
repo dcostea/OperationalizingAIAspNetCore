@@ -3,7 +3,7 @@
 # (Polly strategies running inside MEAI chat-client middleware)
 #
 # Default appsettings:
-#   FakeChatClient (primary):   Scenario=IntermittentServerError (fails on calls 1,2,3; succeeds on 4; ...)
+#   FakeChatClient (primary):   Scenario=CyclicServerError (fails on calls 1,2,3; succeeds on 4; ...)
 #   FakeChatClientSecondary:    Scenario=None (always succeeds, downgraded-model template)
 #   ResilientChatClient:        MaxRetryAttempts=2, AttemptTimeout=2s,
 #                               FailureRatio=0.5, SamplingDuration=10s, MinimumThroughput=3, BreakDuration=5s
@@ -30,7 +30,10 @@
 # the app with the secondary also forced to fail. See Demo 4 for exact restart commands.
 #
 # HOW TO RUN:
-#   1. Start the API:  cd ResiliencyTimeoutRetryCircuitBreakerFallback; dotnet run
+#   1. Start the API (pick one scenario below):
+#      - Default (CyclicServerError):   cd ResiliencyTimeoutRetryCircuitBreakerFallback; dotnet run
+#      - RequestTimeout variant:              $env:FakeChatClient__Scenario="RequestTimeout"; cd ResiliencyTimeoutRetryCircuitBreakerFallback; dotnet run
+#      - NoResponse variant:                  $env:FakeChatClient__Scenario="NoResponse"; cd ResiliencyTimeoutRetryCircuitBreakerFallback; dotnet run
 #   2. In a new terminal: cd ResiliencyTimeoutRetryCircuitBreakerFallback; ./stress.ps1
 
 $base = "https://localhost:49378"
@@ -87,14 +90,14 @@ function Show-Stats {
 #   primary.successfulCalls   == 0  (primary never succeeded)
 #   primary.transientServerErrorCalls > 0  (primary was called and failed)
 #   secondary.successfulCalls > 0   (secondary handled the fallback requests)
-Write-Host "`n=== DEMO 1: Fallback -> Tier 2 secondary model (Scenario=IntermittentServerError) ===" -ForegroundColor Cyan
+Write-Host "`n=== DEMO 1: Fallback -> Tier 2 secondary model (Scenario=CyclicServerError) ===" -ForegroundColor Cyan
 Invoke-Chat "Request 1 (primary retries exhausted -> circuit opens -> Tier 2 secondary answers)"
 Invoke-Chat "Request 2 (circuit OPEN -> fail-fast -> Tier 2 secondary answers again)"
 Show-Stats
 
 # —— Demo 2: Circuit recovery + Fallback Tier 1 (cache) ————————————————————————
 # After BreakDuration (5 s) the circuit goes HALF-OPEN and allows one probe.
-# IntermittentServerError succeeds every 4th provider call: if the probe lands on
+# CyclicServerError succeeds every 4th provider call: if the probe lands on
 # call #4 (or 8, 12, ...) the circuit closes and the primary response warms the cache.
 # The next primary failure then serves the CACHED response as Tier 1.
 #
@@ -150,7 +153,7 @@ Show-Stats
 #   primary.transientServerErrorCalls   > 0  (primary was called and failed every time)
 #   secondary.transientServerErrorCalls > 0  (secondary was called and failed too)
 #
-# Restart command: $env:FakeChatClient__Scenario="TransientServerError"; $env:FakeChatClientSecondary__Scenario="TransientServerError"; dotnet run
+# Restart command: $env:FakeChatClient__Scenario="RandomServerError"; $env:FakeChatClient__FailureProbability="1.0"; $env:FakeChatClientSecondary__Scenario="RandomServerError"; $env:FakeChatClientSecondary__FailureProbability="1.0"; dotnet run
 # Write-Host "`n=== DEMO 4: Fallback -> Tier 3 static degraded message ===" -ForegroundColor Magenta
 # Invoke-Chat "Request 1 (primary fails, cache empty, secondary fails too -> Tier 3 static message)"
 # Invoke-Chat "Request 2 (still failing everywhere -> Tier 3 again)"

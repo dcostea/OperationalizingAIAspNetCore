@@ -2,17 +2,32 @@
 # Teaches: per-attempt timeout inside the IChatClient pipeline (Polly timeout strategy
 # running inside MEAI chat-client middleware)
 #
-# Default appsettings:
-#   FakeChatClient:    Scenario=SlowResponse, FailureProbability=0.5, SlowLatencyMs=3000ms
-#   ResilientChatClient: AttemptTimeout=2s
+# SCENARIO MATRIX (configurable via appsettings.{scenario}.json or environment variables):
 #
-# SlowResponse with FailureProbability=0.5 means each call is independently decided:
-#   ~50% -> slow path (3 000 ms) -> the 2 s timeout fires -> 504 Gateway Timeout
-#   ~50% -> fast path (100 ms baseline) -> 200 OK
-# Run several requests and you will see a mix of both outcomes.
+# 1. SlowResponse (appsettings.json — default)
+#    Tests client-side latency timeout: FakeChatClient randomly sends slow responses
+#    that exceed the timeout window.
+#    - Run:      dotnet run
+#    - Behavior: ~50% of calls exceed 2s AttemptTimeout → 504 Gateway Timeout
+#    - Lesson:   Timeout bounds how long to wait for an answer
+#
+# 2. RequestTimeout (appsettings.RequestTimeout.json)
+#    Tests server-side timeout response: FakeChatClient responds with HTTP 408 (Request Timeout).
+#    - Run:      $env:FakeChatClient__Scenario="RequestTimeout"; dotnet run
+#    - Behavior: Every call returns 408 → 504 Gateway Timeout (server says "I timed out")
+#    - Lesson:   Distinguish server saying "I timed out" (408) vs. client timeout (slow latency)
+#
+# 3. NoResponse (appsettings.NoResponse.json)
+#    Tests network failure: FakeChatClient returns status 0 (no HTTP response).
+#    - Run:      $env:FakeChatClient__Scenario="NoResponse"; dotnet run
+#    - Behavior: Every call fails with status 0 → 504 Gateway Timeout (connection lost)
+#    - Lesson:   Timeout is also the circuit breaker for network failures
 #
 # HOW TO RUN:
-#   1. Start the API:  cd ResiliencyTimeout; dotnet run
+#   1. Start the API (pick one scenario below):
+#      - Default (SlowResponse):     cd ResiliencyTimeout; dotnet run
+#      - RequestTimeout variant:     $env:FakeChatClient__Scenario="RequestTimeout"; cd ResiliencyTimeout; dotnet run
+#      - NoResponse variant:         $env:FakeChatClient__Scenario="NoResponse"; cd ResiliencyTimeout; dotnet run
 #   2. In a new terminal: cd ResiliencyTimeout; ./stress.ps1
 
 $base = "https://localhost:49278"

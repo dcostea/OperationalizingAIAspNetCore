@@ -11,7 +11,7 @@ namespace ResiliencyMiddleware;
 /// Pure middleware function for IChatClient retry — Polly's retry strategy in a
 /// single-strategy pipeline, built once and captured by the middleware closure.
 /// </summary>
-public static class RetryChatClientBuilderExtensions
+public static class RetryExtensions
 {
   /// <summary>
   /// Retries transient faults with exponential back-off, up to
@@ -50,9 +50,11 @@ public static class RetryChatClientBuilderExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        return await pipeline.ExecuteAsync(
-          token => new ValueTask<ChatResponse>(innerClient.GetResponseAsync(messages, options, token)),
+        ChatResponse response = await pipeline.ExecuteAsync(
+          async token => await innerClient.GetResponseAsync(messages, options, token),
           cancellationToken);
+
+        return response;
       },
       getStreamingResponseFunc: null);
   }

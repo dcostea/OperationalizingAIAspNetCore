@@ -27,7 +27,7 @@ namespace ResiliencyMiddleware;
 /// (fallback results are produced by FallbackAction outside the callback), so no
 /// marker is needed to avoid caching degraded responses.
 /// </summary>
-public static class FallbackChatClientBuilderExtensions
+public static class FallbackExtensions
 {
   private sealed record CacheEntry(string ResponseText, DateTimeOffset CachedAt);
 

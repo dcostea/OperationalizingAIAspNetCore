@@ -1,4 +1,4 @@
-namespace TokenBudgetAwareControl;
+namespace TokenBudgetControl;
 
 public sealed record TokenBudgetOptions(
   int TokensPerWindow,

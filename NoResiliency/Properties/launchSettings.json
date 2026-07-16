@@ -1,13 +1,13 @@
-﻿{
+{
   "profiles": {
-    "TokenBudgetAwareControl": {
+    "NoResiliency": {
       "commandName": "Project",
       "launchBrowser": true,
       "launchUrl": "scalar",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
-      "applicationUrl": "https://localhost:49482;http://localhost:49483"
+      "applicationUrl": "https://localhost:49282;http://localhost:49283"
     }
   }
 }

@@ -72,22 +72,17 @@ app.MapPost("/chat", async (
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
-  Log.Information(
-    "[STARTUP] Fake provider scenarios - primary: {PrimaryScenario}, secondary: {SecondaryScenario}",
-    app.Services.GetRequiredService<FakeChatClient>().Scenario,
-    app.Services.GetRequiredKeyedService<FakeChatClient>("secondary").Scenario);
-
   try
   {
     ChatResponse response = await chatClient.GetResponseAsync(request.Message,
       cancellationToken: cancellationToken);
     Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
 
-    return Results.Ok(new { answer = response.Text });
+    return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (ClientResultException exception)
   {
-    Log.Error("[PROVIDER ERROR] Chat request failed: {Message}", exception.Message);
+    Log.Error("[ERROR] {Message}", exception.Message);
 
     return Results.Problem(
       title: "The request failed due to a provider error.",
@@ -96,7 +91,7 @@ app.MapPost("/chat", async (
   }
   catch (Exception exception)
   {
-    Log.Error("[UNEXPECTED ERROR] Chat request failed: {Message}", exception.Message);
+    Log.Error("[UNEXPECTED ERROR] {Message}", exception.Message);
     return Results.Problem(
       title: "The request failed due to an unexpected error.",
       detail: exception.Message,
@@ -116,5 +111,10 @@ app.MapGet("/stats", (
     }))
   .WithName("Stats")
   .WithSummary("Read call statistics for both providers.");
+
+Log.Information(
+  "[START] Fake provider scenarios - PRIMARY: {PrimaryScenario}, SECONDARY: {SecondaryScenario}",
+  app.Services.GetRequiredService<FakeChatClient>().Scenario,
+  app.Services.GetRequiredKeyedService<FakeChatClient>("secondary").Scenario);
 
 app.Run();

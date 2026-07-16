@@ -2,17 +2,36 @@
 # Teaches: Retry + per-attempt Timeout inside the IChatClient pipeline
 # (Polly retry + timeout strategies running inside MEAI chat-client middleware)
 #
-# Default appsettings:
-#   FakeChatClient:    Scenario=RandomServerError, FailureProbability=0.5
-#   ResilientChatClient: MaxRetryAttempts=2, RetryBaseDelay=300ms, AttemptTimeout=2s
+# SCENARIO MATRIX (configurable via appsettings.{scenario}.json or environment variables):
 #
-# Pipeline (outermost -> innermost): Retry -> Timeout -> FakeChatClient
+# 1. RandomServerError (appsettings.json — default)
+#    Tests transient server errors: FakeChatClient returns HTTP 500 with 50% probability.
+#    - Run:      dotnet run
+#    - Behavior: Up to 3 attempts per request (original + 2 retries); succeeds if any attempt succeeds
+#    - Lesson:   Retry absorbs transient faults; fallback after exhausting all retries
+#
+# 2. RequestTimeout (appsettings.RequestTimeout.json)
+#    Tests server-side timeout response: FakeChatClient responds with HTTP 408.
+#    - Run:      $env:FakeChatClient__Scenario="RequestTimeout"; dotnet run
+#    - Behavior: Every call returns 408 (transient) → retried up to 3 times → 502 if all fail
+#    - Lesson:   408 is transient, so retry catches it like a 500 error
+#
+# 3. NoResponse (appsettings.NoResponse.json)
+#    Tests network failure: FakeChatClient returns status 0 (no HTTP response).
+#    - Run:      $env:FakeChatClient__Scenario="NoResponse"; dotnet run
+#    - Behavior: Every call fails with status 0 (transient) → retried up to 3 times → 502 if all fail
+#    - Lesson:   Status 0 is transient, so retry catches network failures
+#
+# Pipeline (outermost → innermost): Retry → Timeout → FakeChatClient
 #   Retry  wraps the Timeout layer, so each timed-out attempt is retried too.
 #   Timeout bounds every individual provider call to 2 s.
-#   RandomServerError fails each provider call independently with 50% probability.
+#   RandomServerError(FailureProbability=1.0)/RequestTimeout/NoResponse fail each provider call, allowing retry to engage.
 #
 # HOW TO RUN:
-#   1. Start the API:  cd ResiliencyTimeoutRetry; dotnet run
+#   1. Start the API (pick one scenario below):
+#      - Default (RandomServerError):    cd ResiliencyTimeoutRetry; dotnet run
+#      - RequestTimeout variant:         $env:FakeChatClient__Scenario="RequestTimeout"; cd ResiliencyTimeoutRetry; dotnet run
+#      - NoResponse variant:             $env:FakeChatClient__Scenario="NoResponse"; cd ResiliencyTimeoutRetry; dotnet run
 #   2. In a new terminal: cd ResiliencyTimeoutRetry; ./stress.ps1
 
 $base = "https://localhost:49280"

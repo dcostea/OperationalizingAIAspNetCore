@@ -3,11 +3,11 @@ namespace FakeChatClientKit;
 public enum FakeChatClientScenario
 {
   None = 0,
-  RequestRateLimited = 1,
-  TokenRateLimited = 2,
-  SlowResponse = 3,
-  TransientServerError = 4,
-  NonTransientError = 5,
-  IntermittentServerError = 6,
-  RandomServerError = 7
+  SlowResponse = 1,
+  RandomServerError = 2,
+  CyclicServerError = 3,
+  RequestRateLimited = 4,
+  TokenRateLimited = 5,
+  NoResponse = 6,
+  TruncatedResponse = 7
 }

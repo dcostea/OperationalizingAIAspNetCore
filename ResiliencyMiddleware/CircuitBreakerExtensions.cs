@@ -16,7 +16,7 @@ namespace ResiliencyMiddleware;
 /// While the circuit is OPEN the pipeline throws <see cref="BrokenCircuitException"/>
 /// without invoking the inner client (fail-fast).
 /// </summary>
-public static class CircuitBreakerChatClientBuilderExtensions
+public static class CircuitBreakerExtensions
 {
   /// <summary>
   /// Fails fast when the provider is unhealthy: opens the circuit for
@@ -67,11 +67,12 @@ public static class CircuitBreakerChatClientBuilderExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        return await pipeline.ExecuteAsync(
-          token => new ValueTask<ChatResponse>(innerClient.GetResponseAsync(messages, options, token)),
+        ChatResponse response = await pipeline.ExecuteAsync(
+          async token => await innerClient.GetResponseAsync(messages, options, token),
           cancellationToken);
+
+        return response;
       },
       getStreamingResponseFunc: null);
-
   }
 }
