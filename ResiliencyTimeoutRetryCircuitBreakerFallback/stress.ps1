@@ -22,7 +22,7 @@
 # attempts, so a single failing request can already cross the threshold).
 #
 # /stats shows BOTH primary and secondary provider counters separately.
-# Watch secondary.successfulProviderCalls grow when the primary fails and Tier 2 activates.
+# Watch secondary.successfulCalls grow when the primary fails and Tier 2 activates.
 #
 # Demos 1-2 below run against the default appsettings and exercise Tier 2 and Tier 1.
 # Tier 3 is unreachable with the default config (secondary always succeeds), so it is
@@ -85,9 +85,9 @@ function Show-Stats {
 #   [FALLBACK: TIER 2]   Secondary provider succeeded — returning downgraded response. <- secondary takes over
 #
 # OBSERVE in /stats after this block:
-#   primary.successfulProviderCalls   == 0  (primary never succeeded)
-#   primary.failedProviderCalls        > 0  (primary was called and failed)
-#   secondary.successfulProviderCalls > 0   (secondary handled the fallback requests)
+#   primary.successfulCalls   == 0  (primary never succeeded)
+#   primary.failedCalls        > 0  (primary was called and failed)
+#   secondary.successfulCalls > 0   (secondary handled the fallback requests)
 Write-Host "`n=== DEMO 1: Fallback -> Tier 2 secondary model (Scenario=CyclicServerError) ===" -ForegroundColor Cyan
 Invoke-Chat "Request 1 (primary retries exhausted -> circuit opens -> Tier 2 secondary answers)"
 Invoke-Chat "Request 2 (circuit OPEN -> fail-fast -> Tier 2 secondary answers again)"
@@ -110,8 +110,8 @@ Show-Stats
 #   [FALLBACK: TIER 1]         Cache hit — returning cached response; age X.X s.
 #
 # OBSERVE in /stats:
-#   primary.successfulProviderCalls increased by 1 (the probe that closed the circuit)
-#   secondary.successfulProviderCalls unchanged   (Tier 2 was not needed this time)
+#   primary.successfulCalls increased by 1 (the probe that closed the circuit)
+#   secondary.successfulCalls unchanged   (Tier 2 was not needed this time)
 Write-Host "`n=== DEMO 2: Circuit recovery, then Tier 1 cached fallback ===" -ForegroundColor Cyan
 Write-Host "Waiting for break duration (5 s) to expire..." -ForegroundColor DarkGray
 Start-Sleep -Seconds 6
@@ -124,7 +124,7 @@ Show-Stats
 #
 # OBSERVE in this terminal:  "[200 OK]  answer: Fake answer to: ..." (primary template, no prefix)
 # OBSERVE in the app console: [OK] Chat request succeeded: ... (no [FALLBACK] lines at all)
-# OBSERVE in /stats:          primary.successfulProviderCalls grows; secondary.totalProviderCalls stays 0
+# OBSERVE in /stats:          primary.successfulCalls grows; secondary.totalCalls stays 0
 #
 # Restart command: $env:FakeChatClientOptions__Scenario="None"; dotnet run
 # Write-Host "`n=== DEMO 3: Happy path (Scenario=None) ===" -ForegroundColor Green
@@ -148,11 +148,12 @@ Show-Stats
 #   <- still [200 OK]: Tier 3 is the last-resort guarantee, never a crash
 #
 # OBSERVE in /stats:
-#   primary.failedProviderCalls   > 0  (primary was called and failed every time)
-#   secondary.failedProviderCalls > 0  (secondary was called and failed too)
+#   primary.failedCalls   > 0  (primary was called and failed every time)
+#   secondary.failedCalls > 0  (secondary was called and failed too)
 #
 # Restart command: $env:FakeChatClientOptions__Scenario="RandomServerError"; $env:FakeChatClientOptions__Randomness="1.0"; $env:FakeChatClientOptionsSecondary__Scenario="RandomServerError"; $env:FakeChatClientOptionsSecondary__Randomness="1.0"; dotnet run
 # Write-Host "`n=== DEMO 4: Fallback -> Tier 3 static degraded message ===" -ForegroundColor Magenta
 # Invoke-Chat "Request 1 (primary fails, cache empty, secondary fails too -> Tier 3 static message)"
 # Invoke-Chat "Request 2 (still failing everywhere -> Tier 3 again)"
 # Show-Stats
+

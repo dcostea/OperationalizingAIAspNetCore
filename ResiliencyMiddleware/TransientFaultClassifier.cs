@@ -15,14 +15,16 @@ namespace ResiliencyMiddleware;
 /// </summary>
 internal static class TransientFaultClassifier
 {
-  private const string OpenAiErrorCodeDataKey = "openai.error.code";
+  // Mirrors the OpenAI API error payload field `error.code`. Exception.Data is the
+  // transport used by this sample because ClientResultException has no error-code property.
+  private const string ErrorCodeDataKey = "error.code";
   private const string InsufficientQuotaErrorCode = "insufficient_quota";
 
   internal static bool IsTransient(ClientResultException exception)
   {
     if (exception.Status == 429
       && string.Equals(
-        exception.Data[OpenAiErrorCodeDataKey] as string,
+        exception.Data[ErrorCodeDataKey] as string,
         InsufficientQuotaErrorCode,
         StringComparison.Ordinal))
     {

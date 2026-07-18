@@ -5,10 +5,10 @@ Use a fresh PowerShell terminal for each block, or remove the listed environment
 ## Reading the logs
 
 - `[HTTP REQUEST 1]` identifies one incoming call to `/chat`.
-- `[Primary provider] Provider call 1` identifies one attempt against the primary provider.
+- The fake provider's `totalCalls` counter identifies attempts made against that client instance.
 - Retries create additional provider calls while remaining inside the same HTTP request.
 - The secondary provider has its own provider-call counter because it is a separate client instance.
-- `totalProviderCalls` can therefore be greater than the number of HTTP requests.
+- `totalCalls` can therefore be greater than the number of HTTP requests.
 
 ## Clip 1: operational differences and unprotected endpoints
 
@@ -86,7 +86,7 @@ cd ResiliencyTimeoutRetryCircuitBreaker
 ./stress.ps1 -Pattern CircuitBreaker
 ```
 
-The provider always fails, the breaker reaches minimum throughput and opens, and later requests return `503` without increasing `totalProviderCalls`.
+The provider always fails, the breaker reaches minimum throughput and opens, and later requests receive a local `503` without increasing the fake provider's `totalCalls`.
 
 ### Deterministic recovery sequence
 

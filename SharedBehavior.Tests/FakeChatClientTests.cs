@@ -1,6 +1,5 @@
 using FakeChatClientKit;
 using Microsoft.Extensions.AI;
-using System.ClientModel;
 using Xunit;
 
 namespace SharedBehavior.Tests;
@@ -10,7 +9,7 @@ public sealed class FakeChatClientTests
   [Fact]
   public async Task Response_ContainsOnlyAnswerContent()
   {
-    FakeChatClient client = new(new FakeChatClientOptions(ProviderName: "Primary provider"));
+    FakeChatClient client = new(new FakeChatClientOptions());
 
     ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
 
@@ -21,7 +20,6 @@ public sealed class FakeChatClientTests
   public async Task ProviderFailure_PreservesNumericStatusWithoutDuplicatingStatusInMessage()
   {
     FakeChatClient client = new(new FakeChatClientOptions(
-      ProviderName: "Primary provider",
       Scenario: FakeChatClientScenario.RandomServerError,
       Randomness: 1));
 
@@ -30,6 +28,7 @@ public sealed class FakeChatClientTests
 
     Assert.Equal(500, exception.Status);
     Assert.Null(exception.ErrorCode);
+    Assert.False(exception.Data.Contains(FakeClientResultException.ErrorCodeDataKey));
     Assert.DoesNotContain("500 Internal Server Error", exception.Message);
   }
 
@@ -47,6 +46,7 @@ public sealed class FakeChatClientTests
 
     Assert.Equal(429, exception.Status);
     Assert.Null(exception.ErrorCode);
+    Assert.False(exception.Data.Contains(FakeClientResultException.ErrorCodeDataKey));
     Assert.DoesNotContain("429 Too Many Requests", exception.Message);
 
     FakeChatClientStats stats = client.GetStats();
@@ -90,6 +90,7 @@ public sealed class FakeChatClientTests
 
     Assert.Equal(429, exception.Status);
     Assert.Null(exception.ErrorCode);
+    Assert.False(exception.Data.Contains(FakeClientResultException.ErrorCodeDataKey));
 
     FakeChatClientStats stats = client.GetStats();
     Assert.Equal(2, stats.TotalCalls);
@@ -118,21 +119,32 @@ public sealed class FakeChatClientTests
     Assert.Equal(429, exception.Status);
   }
 
-  [Theory]
-  [InlineData(FakeChatClientScenario.InsufficientQuota, 429, "insufficient_quota")]
-  [InlineData(FakeChatClientScenario.ServiceUnavailable, 503, null)]
-  public async Task ApiErrorScenario_ExposesOpenAiErrorMetadata(
-    FakeChatClientScenario scenario,
-    int status,
-    string? errorCode)
+  [Fact]
+  public async Task InsufficientQuota_ExposesOpenAiErrorPayloadCode()
   {
-    FakeChatClient client = new(new FakeChatClientOptions(Scenario: scenario));
+    FakeChatClient client = new(new FakeChatClientOptions(
+      Scenario: FakeChatClientScenario.InsufficientQuota));
 
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
       () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
 
-    Assert.Equal(status, exception.Status);
-    Assert.Equal(errorCode, exception.ErrorCode);
+    Assert.Equal(429, exception.Status);
+    Assert.Equal("insufficient_quota", exception.ErrorCode);
+    Assert.Equal("insufficient_quota", exception.Data[FakeClientResultException.ErrorCodeDataKey]);
+  }
+
+  [Fact]
+  public async Task ServiceUnavailable_DoesNotInventOpenAiErrorPayloadCode()
+  {
+    FakeChatClient client = new(new FakeChatClientOptions(
+      Scenario: FakeChatClientScenario.ServiceUnavailable));
+
+    FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+
+    Assert.Equal(503, exception.Status);
+    Assert.Null(exception.ErrorCode);
+    Assert.False(exception.Data.Contains(FakeClientResultException.ErrorCodeDataKey));
   }
 
   [Fact]

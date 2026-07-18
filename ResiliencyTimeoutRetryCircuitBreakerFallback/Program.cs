@@ -99,7 +99,7 @@ app.MapPost("/chat", async (
       exception.Message);
 
     return Results.Problem(
-      title: "The request failed due to a provider error.",
+      title: "The AI provider returned an error response.",
       detail: exception.Message,
       statusCode: statusCode);
   }

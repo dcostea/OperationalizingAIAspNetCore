@@ -56,19 +56,19 @@ dotnet run
 - Up to 3 provider calls per logical request (original + 2 retries)
 - With MaxRetryAttempts=2 and Randomness=0.5:
   - A request succeeds if ANY of the 3 attempts succeeds (probability ~87.5%)
-  - A request fails with 502 only if all 3 attempts return 500 (probability ~12.5%)
+	- A request returns the final provider 500 only if all 3 attempts fail (probability ~12.5%)
 - Exponential backoff: first retry delay 300ms, second 600ms
 
 **What You'll See**:
 ```
 --- Request 1 of 4 ---
-[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 1 succeeded]
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 2 of 4 ---
-[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 2 succeeded]
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 3 of 4 ---
-502  title: The request failed - all retries exhausted.
+500  title: The AI provider returned an error response.
 ```
 
 **App Logs**:
@@ -85,7 +85,7 @@ dotnet run
 ### 2. SlowResponse
 **Configuration**: `appsettings.SlowResponse.json`
 
-Simulates **server-side timeout**: FakeChatClient responds slowly, causing a timeout on every call.
+Simulates a slow provider call that causes the **local timeout strategy** to stop every attempt.
 
 **Run**:
 ```bash
@@ -96,18 +96,18 @@ dotnet run
 **Behavior**:
 - 100% failure rate (every call times out)
 - Timeout per attempt is 2s (2000ms). With 3 attempts, total request timeout is 6s.
-- All 3 attempts time out → [502 Bad Gateway]
+- All 3 attempts time out → the sample API returns [504 Gateway Timeout]
 
 **What You'll See**:
 ```
 --- Request 1 of 4 ---
-502  title: The request failed - all retries exhausted.
+504  title: The local timeout strategy stopped every provider attempt, exhausting all retries.
 
 --- Request 2 of 4 ---
-502  title: The request failed - all retries exhausted.
+504  title: The local timeout strategy stopped every provider attempt, exhausting all retries.
 
 --- Request 3 of 4 ---
-502  title: The request failed - all retries exhausted.
+504  title: The local timeout strategy stopped every provider attempt, exhausting all retries.
 ```
 
 **App Logs**:
@@ -124,7 +124,7 @@ dotnet run
 ### 3. ServiceUnavailable
 **Configuration override**: environment variable
 
-Simulates **network failure**: FakeChatClient returns status 0 (no HTTP response) on every call.
+Simulates the focused fake-provider **HTTP 503** unavailable response on every call.
 
 **Run**:
 ```bash
@@ -133,36 +133,36 @@ dotnet run
 ```
 
 **Behavior**:
-- 100% failure rate (every call fails with status 0)
-- Status 0 is transient per `IsTransient()`, so retry engages
-- All 3 attempts fail with status 0 → [502 Bad Gateway]
+- 100% failure rate (every provider call returns HTTP 503)
+- The classifier treats the sample's 503 as transient, so retry engages
+- All 3 attempts fail → the sample API preserves the final provider HTTP 503
 
 **What You'll See**:
 ```
 --- Request 1 of 4 ---
-502  title: The request failed - all retries exhausted.
+503  title: The AI provider returned an error response.
 
 --- Request 2 of 4 ---
-502  title: The request failed - all retries exhausted.
+503  title: The AI provider returned an error response.
 ```
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 in 300 ms — Network failure (status 0, transient)
-[RETRY] Attempt #2 in 600 ms — Network failure (status 0, transient)
-[RETRIES EXHAUSTED] all 3 attempts failed with status 0.
+[RETRY] [503 Service Unavailable] Scheduling retry #1 in 300 ms — ...
+[RETRY] [503 Service Unavailable] Scheduling retry #2 in 600 ms — ...
+[PRIMARY RETRIES EXHAUSTED] [503 Service Unavailable] ...
 ```
 
-**Lesson**: Network failures (status 0) are transient. Retrying gives the network a chance to recover. But if the network is down for 2+ seconds, retries won't help—you need fallback (Module 3).
+**Lesson**: This sample treats its focused provider-unavailable 503 as transient. Retry is bounded; persistent unavailability needs circuit breaker and fallback.
 
 ---
 
 ## Key Insights
 
-1. **Retry Amplifies Success**: For transient, recoverable faults (500, status 0), retry increases overall reliability.
+1. **Retry Amplifies Success**: For the sample's transient provider responses (429 rate limit, 500, and 503), bounded retry can increase reliability.
 2. **Exponential Backoff**: Delays grow (300ms, 600ms) to avoid thundering herd and give the provider time to recover.
 3. **Timeout + Retry**: Each attempt is bounded by a timeout. If one attempt takes >2s, the next one is retried.
-4. **All Transients Are Equal**: Per `IsTransient()`, 500 and 0 are treated identically by retry logic—there's no special case.
+4. **Classification Is Explicit**: The sample classifier handles temporary 429, 500, and 503 responses, while excluding 429 with `error.code=insufficient_quota`.
 
 ---
 
@@ -175,9 +175,9 @@ curl -sk https://localhost:49280/stats | jq .
 ```
 
 **Key fields**:
-- `totalProviderCalls` — Total provider calls across all logical requests (will be > # of logical requests due to retries)
-- `successfulProviderCalls` — Logical requests that eventually succeeded
-- `failedProviderCalls` — Total failed calls (502 responses)
+- `totalCalls` — Total fake-provider attempts across all logical requests
+- `successfulCalls` — Provider attempts that succeeded
+- `failedCalls` — Provider attempts that failed
 
 **Example**:
 - 4 logical requests (stress.ps1 sends 4)

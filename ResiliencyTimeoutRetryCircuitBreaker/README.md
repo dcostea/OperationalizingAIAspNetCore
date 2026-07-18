@@ -179,7 +179,7 @@ dotnet run
 ### 4. ServiceUnavailable
 **Configuration override**: environment variable
 
-Simulates **persistent network failure**: FakeChatClient returns status 0 on every call.
+Simulates persistent provider unavailability: FakeChatClient returns HTTP 503 on every call.
 
 **Run**:
 ```bash
@@ -188,35 +188,35 @@ dotnet run
 ```
 
 **Behavior**:
-- 100% failure rate (status 0 on every call)
-- Status 0 is transient, so retry tries all 3 attempts
+- 100% failure rate (HTTP 503 on every provider call)
+- The sample classifier treats 503 as transient, so retry tries all 3 attempts
 - After 3 failed calls with 100% failure ratio → breaker opens immediately
 - Subsequent requests get [503 Service Unavailable]
 
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-502  title: The request failed - all retries exhausted.
+503  title: The AI provider returned an error.
 
 --- Request 2 of 8 ---
-502  title: The request failed - all retries exhausted.
+503  title: The AI provider returned an error.
 
 --- Request 3 of 8 ---
-503  title: Service unavailable (circuit is open).
+503  title: The local circuit breaker rejected the request without calling the AI provider.
 
 --- Request 4 of 8 ---
-503  title: Service unavailable (circuit is open).
+503  title: The local circuit breaker rejected the request without calling the AI provider.
 ```
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 in 300 ms — Network failure (status 0)
-[RETRY] Attempt #2 in 600 ms — Network failure (status 0)
+[RETRY] [503 Service Unavailable] Scheduling retry #1 in 300 ms — ...
+[RETRY] [503 Service Unavailable] Scheduling retry #2 in 600 ms — ...
 [CIRCUIT] Ratio exceeded. Calls sampled: 3, Failure ratio: 100%. Opening circuit.
 [CIRCUIT] Circuit is open. Rejecting request without calling provider.
 ```
 
-**Lesson**: When the network is down, retries won't help. The circuit breaker fails fast and stops wasting latency on doomed attempts.
+**Lesson**: Persistent provider unavailability eventually opens the circuit. Local circuit rejections then fail fast without calling the provider.
 
 ---
 
@@ -264,7 +264,7 @@ dotnet run
 1. **Circuit Breaker Protects Your System**: Stops wasting resources once a provider is broken.
 2. **Ratio-Based vs. Count-Based**: This circuit uses a **ratio threshold** (Polly's default)—it opens when failures exceed 50% in the sampling window.
 3. **Half-Open Probes**: After BreakDuration (5s), the circuit tries one probe. If it succeeds, the circuit closes; if it fails again, it stays open.
-4. **Transient Detection**: The circuit breaker counts 500 and status 0 as failures equally. All are considered transient, but all trigger the breaker.
+4. **Transient Detection**: The sample circuit breaker counts temporary 429, 500, and 503 provider responses, while excluding 429 with `error.code=insufficient_quota`.
 
 ---
 
@@ -277,9 +277,9 @@ curl -sk https://localhost:49276/stats | jq .
 ```
 
 **Key fields**:
-- `totalProviderCalls` — Provider calls actually made (once breaker opens, this stops growing)
-- `successfulProviderCalls` — Requests that succeeded
-- `failedProviderCalls` — Currently processing calls
+- `totalCalls` — Fake-provider calls actually made (once the breaker opens, this stops growing)
+- `successfulCalls` — Provider calls that succeeded
+- `failedCalls` — Provider calls that failed
 
 ---
 

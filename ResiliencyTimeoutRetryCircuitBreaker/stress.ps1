@@ -16,11 +16,11 @@
 	 - Behavior: ~75% failure rate triggers breaker to open after 3+ samples
 	 - Lesson:   Circuit breaker fails fast when provider stays unhealthy
 
-	2. NoResponse
-	 FakeChatClient returns status 0 on every call (network failure).
-	 - Run:      $env:FakeChatClientOptions__Scenario="NoResponse"; dotnet run
-	 - Behavior: 100% failure rate (status 0 is transient) → rapid circuit open → 503
-	 - Lesson:   Network failures are transient; circuit breaker counts them as failures
+	2. ServiceUnavailable
+	 FakeChatClient returns the focused provider-unavailable HTTP 503 on every call.
+	 - Run:      $env:FakeChatClientOptions__Scenario="ServiceUnavailable"; dotnet run
+	 - Behavior: 100% failure rate (HTTP 503 is transient) → rapid circuit open → 503
+	 - Lesson:   Persistent provider unavailability contributes to the circuit-breaker failure ratio
 
   Pipeline (outermost → innermost): CircuitBreaker → Retry → Timeout → FakeChatClient
   Hybrid approach: MEAI chat-client middleware composition, Polly strategies inside.
@@ -31,7 +31,7 @@
   Pattern 1 - Retry
 	1 logical request → up to 3 provider calls (original + MaxRetryAttempts=2).
 	If a retry lands on call 4 (or 8, 12, ...) the circuit-breaker layer sees a success
-	and the logical request gets [200 OK]. Otherwise all 3 attempts fail → [502 Bad Gateway].
+	and the logical request gets [200 OK]. Otherwise all 3 attempts fail → [final provider error].
 
   Pattern 2 - Circuit Breaker
 	Burst of requests. With a 75% per-call failure rate the ratio threshold is crossed
@@ -44,7 +44,7 @@
 	1. Start the API (pick one scenario below):
 	   - Default (CyclicServerError):   cd ResiliencyTimeoutRetryCircuitBreaker; dotnet run
 	   - Always-failing provider:             $env:FakeChatClientOptions__Scenario="RandomServerError"; $env:FakeChatClientOptions__Randomness="1"; cd ResiliencyTimeoutRetryCircuitBreaker; dotnet run
-	   - NoResponse variant:                  $env:FakeChatClientOptions__Scenario="NoResponse"; cd ResiliencyTimeoutRetryCircuitBreaker; dotnet run
+	   - ServiceUnavailable variant:                  $env:FakeChatClientOptions__Scenario="ServiceUnavailable"; cd ResiliencyTimeoutRetryCircuitBreaker; dotnet run
 	2. In a new terminal: cd ResiliencyTimeoutRetryCircuitBreaker; ./stress.ps1
 
 .PARAMETER BaseUrl
@@ -111,7 +111,7 @@ return $status
 
 function Show-Stats
 {
-	try   { Invoke-RestMethod -Uri "$BaseUrl/stats" | Select-Object totalProviderCalls, successfulProviderCalls, failedProviderCalls | Format-List }
+	try   { Invoke-RestMethod -Uri "$BaseUrl/stats" | Select-Object totalCalls, successfulCalls, failedCalls | Format-List }
   catch { Write-Host "  /stats unavailable: $($_.Exception.Message)" -ForegroundColor DarkGray }
 }
 
@@ -122,7 +122,7 @@ if ($Pattern -in "All","Retry")
   Write-Host "══════════════════════════════════════════════════════" -ForegroundColor Magenta
   Write-Host "  PATTERN 1 — RETRY" -ForegroundColor Magenta
   Write-Host "  Scenario : CyclicServerError (fails on calls 1,2,3; succeeds on call 4; ...)" -ForegroundColor Magenta
-  Write-Host "  Expected : 1 logical request -> up to 3 provider calls -> [200 OK] or 502" -ForegroundColor Magenta
+  Write-Host "  Expected : 1 logical request -> up to 3 provider calls -> [200 OK] or the final provider status" -ForegroundColor Magenta
   Write-Host "══════════════════════════════════════════════════════" -ForegroundColor Magenta
   Send-Request "does retry work?"
 
@@ -130,7 +130,7 @@ if ($Pattern -in "All","Retry")
   Write-Host "  OBSERVE in the app console:" -ForegroundColor Cyan
   Write-Host "    [RETRY] Attempt #N...  <- Polly retry is firing" -ForegroundColor Cyan
   Write-Host "    [OK] or [RETRIES EXHAUSTED]       <- outcome after all attempts" -ForegroundColor Cyan
-  Write-Host "  OBSERVE in /stats (totalProviderCalls should be up to 3 for 1 logical request):" -ForegroundColor Cyan
+  Write-Host "  OBSERVE in /stats (totalCalls should be up to 3 for 1 logical request):" -ForegroundColor Cyan
   Show-Stats
 }
 
@@ -161,7 +161,7 @@ catch { [int]$_.Exception.Response.StatusCode }
 $label = switch ([int]$_.Name)
 {
   200 { "[200 OK]  (success — retry landed on a good slot)" }
-  502 { "[502 Bad Gateway]  (retries exhausted, circuit was closed)" }
+	500 { "[500 Internal Server Error]  (retries exhausted, circuit was closed)" }
   503 { "503 Unavailable  (circuit OPEN — provider was NOT called)" }
   default { "$($_.Name)" }
 }
@@ -172,7 +172,7 @@ Write-Host ("    {0,-4} x {1}" -f $_.Count, $label)
   Write-Host "  OBSERVE in the app console:" -ForegroundColor Cyan
   Write-Host "    [CIRCUIT STATE: OPEN] Opened for 5 s — failure threshold exceeded...  <- breaker tripped (ratio threshold crossed)" -ForegroundColor Cyan
   Write-Host "    [CIRCUIT OPEN] Chat request short-circuited...  <- fail-fast, no provider call" -ForegroundColor Cyan
-  Write-Host "  OBSERVE in /stats (totalProviderCalls << $Count once breaker shields the provider):" -ForegroundColor Cyan
+  Write-Host "  OBSERVE in /stats (totalCalls << $Count once breaker shields the provider):" -ForegroundColor Cyan
   Show-Stats
 
   Write-Host ""
@@ -208,8 +208,9 @@ if ($Pattern -in "All","Timeout")
   Write-Host "    [TIMEOUT] Provider attempt exceeded 00:00:02.  <- fires on every attempt" -ForegroundColor Cyan
   Write-Host "    [RETRY]   Attempt #N...      <- timeout is retried like a server error" -ForegroundColor Cyan
   Write-Host "    [TIMEOUT] Chat request timed out after exhausting all retry attempts" -ForegroundColor Cyan
-  Write-Host "  OBSERVE in /stats: totalProviderCalls == 3 per logical request (3 timeouts, 0 successes)" -ForegroundColor Cyan
+  Write-Host "  OBSERVE in /stats: totalCalls == 3 per logical request (3 timeouts, 0 successes)" -ForegroundColor Cyan
   Show-Stats
 }
 
 Write-Host ""
+

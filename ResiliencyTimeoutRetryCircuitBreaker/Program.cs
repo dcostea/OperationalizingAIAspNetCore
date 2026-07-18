@@ -87,19 +87,19 @@ app.MapPost("/chat", async (
     // If the probe succeeds (see "[CIRCUIT CLOSE]"), the circuit closes.
     // If the probe fails, the circuit re-opens immediately.
     return Results.Problem(
-      title: "The AI provider is temporarily unavailable because the circuit is open.",
+      title: "The local circuit breaker rejected the request without calling the AI provider.",
       detail: exception.Message,
       statusCode: StatusCodes.Status503ServiceUnavailable);
   }
   catch (TimeoutRejectedException exception)
   {
-    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] AI provider timed out after all configured attempts — {Message}",
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] Local timeout stopped all configured provider attempts — {Message}",
       httpRequestId, exception.Message);
 
     // The per-attempt timeout (Polly's TimeoutRejectedException) fired on the final attempt.
     // We surface it honestly as 504 Gateway Timeout.
     return Results.Problem(
-      title: "The AI provider timed out after all configured attempts.",
+      title: "The local timeout strategy stopped all configured provider attempts.",
       detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }

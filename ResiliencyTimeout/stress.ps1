@@ -11,16 +11,16 @@
 #    - Behavior: all calls exceed 2s AttemptTimeout → [504 Gateway Timeout]
 #    - Lesson:   Timeout bounds how long to wait for an answer
 #
-# 2. NoResponse (appsettings.NoResponse.json)
-#    Tests network failure: FakeChatClient returns status 0 (no HTTP response).
-#    - Run:      $env:FakeChatClientOptions__Scenario="NoResponse"; dotnet run
-#    - Behavior: Every call fails with status 0 → [504 Gateway Timeout] (connection lost)
-#    - Lesson:   Timeout is also the circuit breaker for network failures
+# 2. ServiceUnavailable (appsettings.ServiceUnavailable.json)
+#    Tests the focused fake-provider unavailable response: HTTP 503.
+#    - Run:      $env:FakeChatClientOptions__Scenario="ServiceUnavailable"; dotnet run
+#    - Behavior: Every call fails with HTTP 503 → [504 Gateway Timeout] (connection lost)
+#    - Lesson:   A provider response is distinct from the local timeout outcome
 #
 # HOW TO RUN:
 #   1. Start the API (pick one scenario below):
 #      - Default (SlowResponse):     cd ResiliencyTimeout; dotnet run
-#      - NoResponse variant:         $env:FakeChatClientOptions__Scenario="NoResponse"; cd ResiliencyTimeout; dotnet run
+#      - ServiceUnavailable variant:         $env:FakeChatClientOptions__Scenario="ServiceUnavailable"; cd ResiliencyTimeout; dotnet run
 #   2. In a new terminal: cd ResiliencyTimeout; ./stress.ps1
 
 $base = "https://localhost:49278"
@@ -66,9 +66,9 @@ function Show-Stats {
 #   [TIMEOUT] Chat request timed out: ...  <- endpoint caught TimeoutRejectedException
 #
 # OBSERVE in /stats after the demo:
-#   totalProviderCalls       == number of provider calls actually made (all calls hit the provider)
-#   successfulProviderCalls  == 0, no calls completed before the timeout
-#   failedProviderCalls      == total number of calls
+#   totalCalls       == number of provider calls actually made (all calls hit the provider)
+#   successfulCalls  == 0, no calls completed before the timeout
+#   failedCalls      == total number of calls
 Write-Host "`n=== DEMO: Timeout (Scenario=SlowResponse, all calls time out) ===" -ForegroundColor Cyan
 Write-Host "Sending 5 requests — expect all to return 504 due to timeout." -ForegroundColor DarkGray
 1..5 | ForEach-Object {
@@ -76,15 +76,16 @@ Write-Host "Sending 5 requests — expect all to return 504 due to timeout." -Fo
 }
 Show-Stats
 
-# —— Demo 2: NoResponse ———————————————————————————————————————————————————
-# Switch to NoResponse scenario: every request fails immediately with status 0,
-# simulating a network failure. Timeout is not reached.
+# —— Demo 2: ServiceUnavailable ———————————————————————————————————————————————————
+# Switch to ServiceUnavailable scenario: every request fails immediately with HTTP 503,
+# simulating provider unavailability. Timeout is not reached.
 #
 # OBSERVE in this terminal: "504  title: The request timed out..." for every request
 # OBSERVE in the app console: [TIMEOUT] Chat request timed out: ..., [OK] Chat request succeeded: ...
-# OBSERVE in /stats:          totalProviderCalls == failedProviderCalls, no successful calls
+# OBSERVE in /stats:          totalCalls == failedCalls, no successful calls
 #
-# Switch command: $env:FakeChatClientOptions__Scenario="NoResponse"; dotnet run
-# Write-Host "`n=== DEMO: NoResponse (Scenario=NoResponse) ===" -ForegroundColor Green
+# Switch command: $env:FakeChatClientOptions__Scenario="ServiceUnavailable"; dotnet run
+# Write-Host "`n=== DEMO: ServiceUnavailable (Scenario=ServiceUnavailable) ===" -ForegroundColor Green
 # Invoke-Chat "Request 1 (expect immediate failure)"
 # Invoke-Chat "Request 2 (expect immediate failure)"
+

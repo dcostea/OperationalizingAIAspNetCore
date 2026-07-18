@@ -78,3 +78,4 @@ Write-Host "Each request costs 10 estimated tokens; 1-5 succeed, 6-8 hit provide
   Invoke-Chat "Request $_ of 10" $fixedPrompt
 }
 Show-Stats
+

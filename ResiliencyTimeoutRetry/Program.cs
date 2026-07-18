@@ -79,7 +79,7 @@ app.MapPost("/chat", async (
     // All retry attempts were exhausted and every attempt timed out.
     // The per-attempt timeout (Polly's TimeoutRejectedException) fired on the final attempt.
     return Results.Problem(
-      title: "The request timed out waiting for the AI provider after exhausting all retry attempts.",
+      title: "The local timeout strategy stopped every provider attempt, exhausting all retries.",
       detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }
@@ -95,7 +95,7 @@ app.MapPost("/chat", async (
       exception.Message);
 
     return Results.Problem(
-      title: "The request failed due to a provider error.",
+      title: "The AI provider returned an error response.",
       detail: exception.Message,
       statusCode: statusCode);
   }

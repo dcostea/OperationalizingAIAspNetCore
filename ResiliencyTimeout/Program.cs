@@ -72,7 +72,7 @@ app.MapPost("/chat", async (
       httpRequestId, exception.Message);
 
     return Results.Problem(
-      title: "The request timed out waiting for the AI provider.",
+      title: "The local timeout strategy stopped the request while waiting for the AI provider.",
       detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }
@@ -88,7 +88,7 @@ app.MapPost("/chat", async (
       exception.Message);
 
     return Results.Problem(
-      title: "The request failed.",
+      title: "The AI provider returned an error response.",
       detail: exception.Message,
       statusCode: statusCode);
   }

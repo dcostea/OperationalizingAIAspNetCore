@@ -60,7 +60,7 @@ public static class FallbackExtensions
         {
           // [FALLBACK] = the mechanism: an exception escaped the inner pipeline.
           logger?.LogWarning(
-            $"[FALLBACK] Degradation started — {{ExceptionMessage}}",
+            $"[FALLBACK DEGRADATION] {{ExceptionMessage}}",
             args.Outcome.Exception?.Message ?? "unknown");
           return ValueTask.CompletedTask;
         },

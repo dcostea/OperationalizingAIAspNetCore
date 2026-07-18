@@ -1,7 +1,6 @@
 namespace FakeChatClientKit;
 
 public sealed record FakeChatClientOptions(
-  string ProviderName = "Fake provider",
   FakeChatClientScenario Scenario = FakeChatClientScenario.None,
   int LatencyMs = 0,
   // Delay applied only by the SlowResponse scenario. Kept distinct from LatencyMs so a
@@ -13,16 +12,18 @@ public sealed record FakeChatClientOptions(
   // through, so the circuit can eventually recover: CLOSED → OPEN → HALF-OPEN → CLOSED.
   int CyclicInterval = 4,
   int TokenLimit = 0,
+  // Optional configured window for the TokenRateLimited scenario. When omitted, the fake
+  // provider uses a one-minute window through EffectiveTokenEvaluationWindow.
   TimeSpan? TokenEvaluationWindow = null,
   double Randomness = 0.5,
   // Number of characters kept from the generated answer when TruncatedResponse simulates
   // the provider stopping early because it hit its max-output-tokens limit.
   int TruncatedResponseCharacterLimit = 20,
-  // Delay applied between each streamed chunk, to simulate tokens/words arriving incrementally
-  // instead of the whole response showing up at once.
+  // Used only by GetStreamingResponseAsync. It delays each streamed chunk to simulate
+  // tokens/words arriving incrementally instead of the whole response at once.
   int StreamingChunkDelayMs = 25)
 {
-  // TimeSpan.FromMinutes(1) is not a compile-time constant, so it cannot be a parameter
-  // default. Expose it as a computed fallback instead so the raw parameter can stay optional.
+  // Runtime token window after applying the fake provider's one-minute default.
+  // TimeSpan.FromMinutes(1) cannot be used as an optional constructor argument.
   public TimeSpan EffectiveTokenEvaluationWindow => TokenEvaluationWindow ?? TimeSpan.FromMinutes(1);
 }

@@ -99,8 +99,8 @@ dotnet run
 ```
 
 **Stats** (from `/stats` endpoint):
-- `primary.totalProviderCalls` — Calls made to primary before circuit opens
-- `secondary.successfulProviderCalls` — Fallback activations that hit secondary
+- `primary.totalCalls` — Calls made to primary before the circuit opens
+- `secondary.successfulCalls` — Secondary-provider calls that succeeded
 
 **Lesson**: Fallback tiers provide a graceful degradation path. Users get _something_, even when the primary fails.
 
@@ -108,7 +108,7 @@ dotnet run
 
 ### ServiceUnavailable (Primary Returns HTTP 503)
 
-**Primary**: Returns status 0 (network failure) on every call
+**Primary**: Returns the sample's HTTP 503 provider-unavailable response on every call
 **Secondary**: Succeeds with 50% probability
 
 **Run**:
@@ -118,7 +118,7 @@ dotnet run
 ```
 
 **Behavior**:
-- 100% failure rate from primary (status 0 is transient → all 3 retry attempts fail)
+- 100% failure rate from primary (the sample treats 503 as transient, so all 3 retry attempts run)
 - After 3 failed calls → primary circuit opens immediately
 - All subsequent requests trigger fallback without retry waste
 - Fallback cascade activates
@@ -138,7 +138,7 @@ dotnet run
 [200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: ... [secondary succeeded]
 ```
 
-**Lesson**: Network failures instantly trigger fallback. Waiting for retries and timeouts is wasteful—fallback detects the circuit open and redirects immediately.
+**Lesson**: Persistent provider unavailability opens the circuit. Once open, fallback handles local circuit rejections without calling the primary again.
 
 ---
 
@@ -160,21 +160,22 @@ curl -sk https://localhost:49378/stats | jq .
 ```
 
 **Look for**:
-- `secondary.successfulProviderCalls` — Count of Tier 2 activations
-- `failedProviderCalls` — Should reach 0 after all requests settle
+- `secondary.successfulCalls` — Secondary-provider calls that succeeded
+- `primary.failedCalls` and `secondary.failedCalls` — Failed calls for each fake provider
 
 **Example**:
 ```json
 {
   "primary": {
-	"totalProviderCalls": 8,
-	"successfulProviderCalls": 1,
+	"totalCalls": 8,
+	"successfulCalls": 1,
+	"failedCalls": 7
   },
   "secondary": {
-	"totalProviderCalls": 3,
-	"successfulProviderCalls": 2
-  },
-  "failedProviderCalls": 0
+	"totalCalls": 3,
+	"successfulCalls": 2,
+	"failedCalls": 1
+  }
 }
 ```
 

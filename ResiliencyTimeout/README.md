@@ -53,7 +53,7 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 5 ---
-504  title: The request timed out waiting for the AI provider.
+504  title: The local timeout strategy stopped the request while waiting for the AI provider.
 
 --- Request 2 of 5 ---
 504  title: The request timed out waiting for the AI provider.
@@ -69,7 +69,7 @@ dotnet run
 ### 2. ServiceUnavailable
 **Configuration override**: environment variable
 
-Simulates **network failure**: FakeChatClient returns status 0 (no HTTP response) on every call, representing dropped connections or DNS failures.
+Simulates the focused fake-provider **HTTP 503** unavailable response on every call.
 
 **Run**:
 ```bash
@@ -78,20 +78,20 @@ dotnet run
 ```
 
 **Behavior**:
-- Every call fails with status 0 (transient, per `IsTransient()` method)
-- Timeout layer handles it as a transient network failure
-- Result: [504 Gateway Timeout]
+- Every provider call returns HTTP 503
+- This project has no retry or circuit breaker, so the provider response is propagated
+- Result: [503 Service Unavailable]
 
 **What You'll See**:
 ```
 --- Request 1 of 5 ---
-504  title: The request timed out waiting for the AI provider.
+503  title: The AI provider returned an error response.
 
 --- Request 2 of 5 ---
-504  title: The request timed out waiting for the AI provider.
+503  title: The AI provider returned an error response.
 
 --- Request 3 of 5 ---
-504  title: The request timed out waiting for the AI provider.
+503  title: The AI provider returned an error response.
 ```
 
 **Lesson**: Timeout is your first circuit breaker for network failures. When the connection never establishes, timeout catches it.
@@ -110,13 +110,13 @@ By default, without any faulty simulation, the client should receive timely resp
 
 ```
 --- Request 1 of 5 ---
-[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 1 succeeded]
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 2 of 5 ---
-[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 2 succeeded]
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 3 of 5 ---
-[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 3 succeeded]
+[200 OK]  answer: Hello, what is the weather today?
 ```
 
 **Lesson**: When the provider is healthy and responds in a timely manner, requests succeed as expected.
@@ -126,7 +126,7 @@ By default, without any faulty simulation, the client should receive timely resp
 ## Key Insights
 
 1. **Timeout is Defensive**: Even if the provider is healthy, a timeout bounds worst-case latency.
-2. **Latency vs. API failure**: `SlowResponse` exercises the caller's timeout, while `ServiceUnavailable` is a documented transient OpenAI HTTP 503 response.
+2. **Latency vs. API failure**: `SlowResponse` exercises the local timeout strategy. `ServiceUnavailable` is a focused fake-provider HTTP 503 behavior, not a complete OpenAI error taxonomy.
 3. **Single Strategy Limitation**: A timeout alone can't distinguish between temporary glitches and systemic failures. Module 2 (Retry) and Module 3 (Circuit Breaker) add sophistication.
 
 ---
@@ -140,9 +140,9 @@ curl -sk https://localhost:49278/stats | jq .
 ```
 
 **Key fields**:
-- `totalProviderCalls` — Number of calls made to the provider
-- `successfulProviderCalls` — Calls that returned 200 within the timeout window
-- `failedProviderCalls` — Calls that failed, including those that timed out
+- `totalCalls` — Number of calls made to the fake provider
+- `successfulCalls` — Calls completed successfully
+- `failedCalls` — Calls that failed, including calls canceled by the local timeout
 
 Timed-out provider calls count as failed. Monitor these metrics to gauge the impact of the timeout strategy.
 
