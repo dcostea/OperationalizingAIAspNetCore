@@ -59,6 +59,13 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         estimatedTotalTokenCount = estimatedInputTokenCount + estimatedOutputTokenCount;
         finishReason = ChatFinishReason.Length;
       }
+      else if (options.Scenario == FakeChatClientScenario.ContentFilteredResponse)
+      {
+        answer = string.Empty;
+        estimatedOutputTokenCount = 0;
+        estimatedTotalTokenCount = estimatedInputTokenCount;
+        finishReason = ChatFinishReason.ContentFilter;
+      }
 
       Interlocked.Add(ref _estimatedInputTokenCount, estimatedInputTokenCount);
       Interlocked.Add(ref _estimatedOutputTokenCount, estimatedOutputTokenCount);
@@ -205,6 +212,11 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
       // this is a successful HTTP call, so no exception is thrown here; GetResponseAsync applies
       // the truncation and finish reason after this method returns.
       case FakeChatClientScenario.TruncatedResponse:
+        break;
+
+      // Simulate a successful response whose generated content was omitted by the provider's
+      // safety filters. This is not a transient API failure and should not be retried.
+      case FakeChatClientScenario.ContentFilteredResponse:
         break;
 
     }

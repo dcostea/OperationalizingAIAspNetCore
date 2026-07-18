@@ -5,7 +5,7 @@ using Microsoft.Extensions.AI;
 using Scalar.AspNetCore;
 using Serilog;
 using System.ClientModel;
-using ResiliencyWebApi;
+using NoResiliency;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 

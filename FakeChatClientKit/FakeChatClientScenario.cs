@@ -10,5 +10,6 @@ public enum FakeChatClientScenario
   TokenRateLimited = 5,
   TruncatedResponse = 6,
   InsufficientQuota = 7,
-  ServiceUnavailable = 8
+  ServiceUnavailable = 8,
+  ContentFilteredResponse = 9
 }

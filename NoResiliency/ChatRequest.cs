@@ -1,3 +1,3 @@
-namespace ResiliencyWebApi;
+namespace NoResiliency;
 
 public sealed record ChatRequest(string Message);

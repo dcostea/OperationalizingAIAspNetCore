@@ -147,4 +147,18 @@ public sealed class FakeChatClientTests
     Assert.Equal(ChatFinishReason.Length, response.FinishReason);
     Assert.Equal(5, response.Text.Length);
   }
+
+  [Fact]
+  public async Task ContentFilteredResponse_IsSuccessfulWithEmptyContent()
+  {
+    FakeChatClient client = new(new FakeChatClientOptions(
+      Scenario: FakeChatClientScenario.ContentFilteredResponse));
+
+    ChatResponse response = await client.GetResponseAsync(
+      [new(ChatRole.User, "filtered prompt")]);
+
+    Assert.Equal(ChatFinishReason.ContentFilter, response.FinishReason);
+    Assert.Empty(response.Text);
+    Assert.Equal(0, response.Usage?.OutputTokenCount);
+  }
 }

@@ -31,7 +31,7 @@ app.MapPost("/background", async (string message) =>
   ChatResponse response = await chatClient.GetResponseAsync(
     [new(ChatRole.User, message)], new() { AllowBackgroundResponses = true });
 
-  jobs[id] = new BackgroundJob(id, response.ContinuationToken) { Text = response.Text };
+  jobs[id] = new BackgroundJob(response.ContinuationToken) { Text = response.Text };
 
   return Results.Accepted($"/background/{id}", new { id });
 });
@@ -65,9 +65,8 @@ app.MapGet("/background/{id}", async (string id) =>
 app.Run();
 
 /// <summary>In-memory representation of a background job.</summary>
-class BackgroundJob(string id, ResponseContinuationToken? continuationToken)
+class BackgroundJob(ResponseContinuationToken? continuationToken)
 {
-  public string Id { get; } = id;
   public string? Text { get; set; }
   public int Attempts { get; set; }
   public ResponseContinuationToken? ContinuationToken { get; set; } = continuationToken;

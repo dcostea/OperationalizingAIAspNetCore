@@ -56,7 +56,7 @@ public static class RateLimiterExtensions
           throw new RateLimitRejectedException(rejectionMessage, retryAfter);
         }
 
-        var response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
+        ChatResponse response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
 
         return response;
       },
