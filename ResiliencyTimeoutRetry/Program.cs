@@ -60,20 +60,20 @@ app.MapPost("/chat", async (
 {
   int httpRequestId = Interlocked.Increment(ref httpRequestCount);
   Console.WriteLine("---");
-  Log.Information("[HTTP REQUEST #{HttpRequestId}] Prompt: {Prompt}", httpRequestId, request.Message);
+  Log.Information("[HTTP REQUEST #{HttpRequestId}] {Prompt}", httpRequestId, request.Message);
 
   try
   {
     ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] Chat response: {Answer}",
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] {Answer}",
       httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (TimeoutRejectedException exception)
   {
-    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] Timed out after retries — {Message}",
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] {Message}",
       httpRequestId, exception.Message);
 
     // All retry attempts were exhausted and every attempt timed out.
@@ -89,7 +89,7 @@ app.MapPost("/chat", async (
       ? exception.Status
       : StatusCodes.Status500InternalServerError;
     Log.Error(
-      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed after retries — {Message}",
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] {Message}",
       httpRequestId,
       $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
       exception.Message);

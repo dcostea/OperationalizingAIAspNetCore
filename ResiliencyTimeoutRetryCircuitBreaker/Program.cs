@@ -64,20 +64,20 @@ app.MapPost("/chat", async (
 {
   int httpRequestId = Interlocked.Increment(ref httpRequestCount);
   Console.WriteLine("---");
-  Log.Information("[HTTP REQUEST #{HttpRequestId}] Prompt: {Prompt}", httpRequestId, request.Message);
+  Log.Information("[HTTP REQUEST #{HttpRequestId}] {Prompt}", httpRequestId, request.Message);
 
   try
   {
     ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] Chat response: {Answer}",
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] {Answer}",
       httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (BrokenCircuitException exception)
   {
-    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [503 Service Unavailable] Rejected — {Message}",
+    Log.Warning("[HTTP RESPONSE #{HttpRequestId}] [503 Service Unavailable] {Message}",
       httpRequestId, exception.Message);
 
     // The circuit is OPEN: too many attempts failed, so the breaker now fails fast
@@ -87,19 +87,19 @@ app.MapPost("/chat", async (
     // If the probe succeeds (see "[CIRCUIT CLOSE]"), the circuit closes.
     // If the probe fails, the circuit re-opens immediately.
     return Results.Problem(
-      title: "The request was short-circuited - circuit is OPEN.",
+      title: "The AI provider is temporarily unavailable because the circuit is open.",
       detail: exception.Message,
       statusCode: StatusCodes.Status503ServiceUnavailable);
   }
   catch (TimeoutRejectedException exception)
   {
-    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] Timed out after retries — {Message}",
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] AI provider timed out after all configured attempts — {Message}",
       httpRequestId, exception.Message);
 
     // The per-attempt timeout (Polly's TimeoutRejectedException) fired on the final attempt.
     // We surface it honestly as 504 Gateway Timeout.
     return Results.Problem(
-      title: "The request timed out waiting for the AI provider after exhausting all retry attempts.",
+      title: "The AI provider timed out after all configured attempts.",
       detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }
@@ -109,13 +109,13 @@ app.MapPost("/chat", async (
       ? exception.Status
       : StatusCodes.Status500InternalServerError;
     Log.Error(
-      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed after retries — {Message}",
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] AI provider request failed — {Message}",
       httpRequestId,
       $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
       exception.Message);
 
     return Results.Problem(
-      title: "The request failed due to a provider error.",
+      title: "The AI provider returned an error.",
       detail: exception.Message,
       statusCode: statusCode);
   }

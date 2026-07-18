@@ -121,7 +121,10 @@ public static class FallbackExtensions
           cacheDescription);
         return Outcome.FromResult(new ChatResponse(new ChatMessage(
           ChatRole.Assistant,
-          $"[FALLBACK: TIER 1] {cacheDescription} {cached.ResponseText}")));
+          $"[FALLBACK: TIER 1] {cacheDescription} {cached.ResponseText}"))
+        {
+          FinishReason = ChatFinishReason.Stop,
+        });
       }
 
       logger?.LogWarning(
@@ -140,7 +143,10 @@ public static class FallbackExtensions
           secondaryDescription);
         return Outcome.FromResult(new ChatResponse(new ChatMessage(
           ChatRole.Assistant,
-          $"[FALLBACK: TIER 2] {secondaryDescription} {secondaryResponse.Text}")));
+          $"[FALLBACK: TIER 2] {secondaryDescription} [DOWNGRADED MODEL] '{secondaryResponse.Text}'"))
+        {
+          FinishReason = ChatFinishReason.Stop,
+        });
       }
       catch (Exception secondaryEx) when (secondaryEx is not OperationCanceledException)
       {
@@ -158,7 +164,10 @@ public static class FallbackExtensions
         staticDescription);
       return Outcome.FromResult(new ChatResponse(new ChatMessage(
         ChatRole.Assistant,
-        $"[FALLBACK: TIER 3] {staticDescription} {degradedMessage}")));
+        $"[FALLBACK: TIER 3] {staticDescription} {degradedMessage}"))
+      {
+        FinishReason = ChatFinishReason.Stop,
+      });
     }
   }
 }

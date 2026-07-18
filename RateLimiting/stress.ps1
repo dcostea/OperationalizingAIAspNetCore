@@ -1,15 +1,16 @@
 # stress.ps1 — RateLimiting demo script
 # Teaches: proactive client-side rate limiting inside the IChatClient pipeline
 #
-# Default appsettings:
-#   ClientRateLimiter: PermitLimit=5 requests per 10-second window, QueueLimit=0 (fail fast)
-#   FakeChatClient:    Scenario=RequestRateLimited, RequestLimitPerMinute=30 evaluated in
-#                      10-second windows -> the provider itself also accepts only 5 per window
+# Default appsettings deliberately misalign the limits for this teaching demo:
+#   RateLimiterOptions: PermitLimit=8 requests per 10-second window, QueueLimit=0 (fail fast)
+#   FakeChatClientOptions: Scenario=RequestRateLimited, RequestLimitPerMinute=30 evaluated in
+#                          10-second windows -> the provider accepts only 5 per window
 #
-# Because the two quotas are intentionally aligned, the UseRateLimiter middleware throttles
-# the client BEFORE the provider's own limit is ever reached:
-#   Requests 1-5  -> [200 OK]  (accepted locally, provider called and succeeds)
-#   Requests 6-8  -> 429     (rejected by the CLIENT middleware, provider never called)
+# This makes both independent 429 paths visible in one 10-request burst:
+#   Requests 1-5  -> [200 OK]       (accepted locally and by the provider)
+#   Requests 6-8  -> provider 429   (accepted locally, rejected by the provider)
+#   Requests 9-10 -> local 429      (rejected locally, provider never called)
+# In production, configure the local limit at or below the provider quota.
 #
 # For the cleanest numbers, restart the app before each burst so the window starts fresh.
 #
@@ -48,53 +49,30 @@ function Show-Stats {
   Invoke-RestMethod -Uri "$base/stats" -SkipCertificateCheck | Format-List
 }
 
-# —— Demo 1: client-side throttling protects the provider ————————————————————
-# A burst of 8 sequential requests inside one 10-second window.
-# The first 5 pass the client-side limiter and succeed; requests 6-8 are rejected
-# locally WITHOUT ever reaching the provider.
+# —— Demo: both independent rate limiters ————————————————————————————————————
+# A burst of 10 sequential requests inside one 10-second window.
 #
 # OBSERVE in this terminal:
 #   Requests 1-5: "[200 OK]  answer: ..."
-#   Requests 6-8: "429  title: The request was rejected by the client-side rate limiter..."
+#   Requests 6-8: "429  title: The AI provider rejected the request..."
+#   Requests 9-10: "429  title: The request was rejected by the client-side rate limiter..."
 #
 # OBSERVE in the app console (Serilog):
-#   [HTTP REQUEST N] Completed — ...  <- for each of the 5 accepted calls
-#   [HTTP REQUEST N] Rejected locally - the local budget is exhausted...
-#                                                <- for each of the 3 rejected calls
+#   Requests 6-8 are rejected by the provider after reaching FakeChatClient.
+#   Requests 9-10 are rejected locally before FakeChatClient is called.
 #
-# OBSERVE in /stats after the burst — this is the key point:
-#   totalProviderCalls              == 5  (provider was called exactly 5 times, never more)
-#   successfulProviderCalls         == 5
-#   requestRateLimitedCalls == 0  <- the provider's own quota was NEVER reached
-#                                    because the client middleware blocked requests 6-8
-Write-Host "`n=== DEMO 1: burst of 8 (client permits 5, aligned with the provider's own quota) ===" -ForegroundColor Cyan
-Write-Host "Requests 1-5 -> [200 OK]; requests 6-8 -> 429 from the CLIENT (provider not called)" -ForegroundColor DarkGray
-1..8 | ForEach-Object {
-  Invoke-Chat "Request $_ of 8"
+# OBSERVE in /stats after the burst:
+#   TotalCalls      == 8  (requests 9-10 never reached the provider)
+#   SuccessfulCalls == 5
+#   FailedCalls     == 3  (provider-side 429 responses)
+Write-Host "`n=== DEMO: burst of 10 with provider limit 5 and local limit 8 ===" -ForegroundColor Cyan
+Write-Host "Requests 1-5 -> 200; requests 6-8 -> provider 429; requests 9-10 -> local 429" -ForegroundColor DarkGray
+1..10 | ForEach-Object {
+  Invoke-Chat "Request $_ of 10"
 }
 Show-Stats
 
-# —— Demo 2: misaligned quotas expose the provider's own 429 ————————————————
-# Restart the app with a HIGHER client permit limit so it no longer shields the provider.
-# Now some requests pass the client limiter but still get rejected by the PROVIDER (429).
-#
-# OBSERVE in this terminal:
-#   Requests 1-8:  "[200 OK]" for most, then "429  title: The AI provider rejected the request..."
-#   (The first 5 are accepted by both; requests 6-8 pass the client but hit the provider limit)
-#
-# OBSERVE in the app console:
-#   [HTTP REQUEST N] [429 Too Many Requests] Rejected by provider — provider quota exhausted.
-#
-# OBSERVE in /stats:
-#   totalProviderCalls              == 8  (all 8 reached the provider)
-#   requestRateLimitedCalls  > 0  (provider returned 429 on the over-quota calls)
-#
-# Restart command: $env:ClientRateLimiter__PermitLimit="8"; dotnet run
-# Write-Host "`n=== DEMO 2: misaligned quotas (client allows 8, provider only accepts 5) ===" -ForegroundColor Yellow
-# 1..8 | ForEach-Object { Invoke-Chat "Request $_ of 8" }
-# Show-Stats
-
-# —— Demo 3: the window resets ————————————————————————————————————————————————
+# —— Optional: demonstrate that the window resets ————————————————————————————
 # Wait for the 10-second window to expire, then a single request succeeds again.
 # This proves the rate limiter is a sliding window, not a permanent block.
 #

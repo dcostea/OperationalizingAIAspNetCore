@@ -24,13 +24,13 @@ Providers often enforce tokens per minute, not just requests per minute. A singl
 
 ### Client-side `429`
 
-`UseTokenBudget` wraps the `IChatClient` pipeline and enforces a **200-token budget per 20-second window**. Every call is estimated as `(prompt characters / 4) + ReservedOutputTokens` before it is sent — the exact completion size is unknown until the provider responds, so a fixed reservation acts as a safety margin. If the estimate alone exceeds the *entire* budget, the request is rejected immediately without ever touching the limiter, since it could never fit even in a freshly reset window. Otherwise, the middleware acquires that many permits from the limiter and only calls the inner client if they were granted:
+`UseTokenBudget` wraps the `IChatClient` pipeline and enforces an **80-token budget per 20-second window**. Every call is estimated as `(prompt characters / 4) + ReservedOutputTokens` before it is sent — the exact completion size is unknown until the provider responds, so a fixed reservation acts as a safety margin. If the estimate alone exceeds the *entire* budget, the request is rejected immediately without ever touching the limiter, since it could never fit even in a freshly reset window. Otherwise, the middleware acquires that many permits from the limiter and only calls the inner client if they were granted:
 
 ```csharp
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  ClientTokenBudgetOptions options = services.GetRequiredService<ClientTokenBudgetOptions>();
+	TokenBudgetOptions options = services.GetRequiredService<TokenBudgetOptions>();
 
   return innerChatClient
 	.AsBuilder()
@@ -41,7 +41,14 @@ builder.Services.AddChatClient(services =>
 
 ### Provider `429`
 
-The fake provider independently enforces `TokenLimit=200` estimated tokens per **20-second window** (`TokenEvaluationWindow`). In this sample the client budget is deliberately aligned with the provider's own quota, so the provider is expected to **never** return a `429` — the client middleware always throttles first. If you deliberately misalign the two, you can still trigger a provider-side `429` and see both failure paths side by side.
+The fake provider independently enforces `TokenLimit=50` estimated tokens per **20-second window** (`TokenEvaluationWindow`). The default local budget is deliberately higher at 80 tokens so one burst exposes both failure paths. This mismatch is for demonstration only; in production, configure the local budget at or below the provider quota so excess token volume is rejected before it propagates downstream.
+
+The demo uses the readable 20-character prompt `Explain rate limits.`. Both naive estimators charge 10 tokens for it:
+
+- local middleware: `20 / 4` input tokens + `5` reserved output tokens = `10`
+- fake provider: `20 / 4` input tokens + `20 / 4` echoed output tokens = `10`
+
+Provider failures still consume local permits because the local middleware admitted and attempted those outbound calls.
 
 ## Configuration
 
@@ -49,18 +56,18 @@ All knobs live in `appsettings.json`:
 
 ```json
 {
-  "FakeChatClient": {
+	"FakeChatClientOptions": {
 	"Scenario": "TokenRateLimited",
 	"LatencyMs": 100,
 	"RequestLimitPerMinute": 30,
 	"RequestEvaluationWindowSeconds": 10,
-	"TokenLimit": 200,
+	"TokenLimit": 50,
 	"TokenEvaluationWindow": "00:00:20"
   },
-  "ClientTokenBudget": {
-	"TokensPerWindow": 200,
+	"TokenBudgetOptions": {
+	"TokensPerWindow": 80,
 	"Window": "00:00:20",
-	"ReservedOutputTokens": 32,
+	"ReservedOutputTokens": 5,
 	"QueueLimit": 0
   }
 }
@@ -92,25 +99,26 @@ curl -k https://localhost:49482/stats
 
 ## Run the demo
 
-For a repeatable demo, use `stress.ps1` from Developer PowerShell in Visual Studio:
+For a repeatable demo, restart the API and use `stress.ps1` from Developer PowerShell in Visual Studio:
 
 ```powershell
-.\TokenBudgetAwareControl\stress.ps1
+.\TokenBudgetControl\stress.ps1
 ```
 
-The script runs two demos:
+The script sends 10 fixed-size requests inside one 20-second window:
 
-- **Demo 1** — a burst of 8 short, equally-sized prompts. The first few pass the client-side token budget and succeed, the rest are rejected locally once the 200-token window is spent, without ever reaching the provider.
-- **Demo 2** — a single oversized prompt whose estimated cost alone exceeds the entire 200-token budget. It is rejected immediately, before the limiter is even consulted, because it could never fit even in a freshly reset window.
+- requests `1-5` -> `[200 OK]` (50 provider tokens consumed)
+- requests `6-8` -> `429` from the **provider** (accepted by the 80-token local budget, then rejected downstream)
+- requests `9-10` -> `429` from the **local** token budget (provider never called)
 
 ## What to observe
 
 - The app console logs make the source of every `429` explicit: `[HTTP REQUEST N] [200 OK] Completed`, `[HTTP REQUEST N] [429 Too Many Requests] Rejected locally` (client), and `[HTTP REQUEST N] [429 Too Many Requests] Rejected by provider` (downstream).
-- Client-side rejections tell you exactly how long to wait: the JSON body includes a `retryAfterSeconds` field, and the same value is echoed as a `Retry-After` HTTP header, both computed from the limiter's own lease metadata. It is `null` when the request could never fit the budget at all, even in a freshly reset window — waiting will not help, the prompt itself needs to shrink.
+- Client-side rejections include `retryAfterSeconds` in the JSON body and a `Retry-After` HTTP header based on the configured fixed window.
 - Short prompts pass more often than large prompts, because the limiter meters *estimated token cost*, not request count.
-- `/stats` proves the client middleware is doing its job: `TokenRateLimitedCalls` (the provider's own counter) stays at **0** because the provider never sees more estimated token volume than it would accept.
+- `/stats` shows `TotalCalls = 8`, `SuccessfulCalls = 5`, and `FailedCalls = 3`; requests 9-10 never reach the provider.
 
-For the cleanest classroom demo, restart the app (or wait for the 20-second window to reset) before each demo so the window starts fresh.
+For the cleanest classroom demo, restart the app (or wait for the 20-second window to reset) before the burst so the window starts fresh.
 
 ## Teaching angle
 
@@ -118,4 +126,4 @@ This sample is useful because it proves a key lesson clearly:
 
 - **request-count limiting is incomplete** — a single giant prompt can consume the same quota as many small ones, so protecting a provider means metering the thing it actually meters: tokens.
 - **admission control can act on a call's estimated size, not just its arrival rate** — the same `FixedWindowRateLimiter` used for request-count throttling in the `RateLimiting` sample can enforce a *token* budget instead, simply by acquiring a variable number of permits per call.
-- **oversized requests deserve a fast, clear rejection** — a request that could never fit the budget is rejected before it ever touches the limiter, rather than being queued or throwing an opaque limiter exception.
+- **local and provider budgets are independent safeguards** — this sample intentionally makes the local budget looser to expose both, while production settings should make it at least as strict as the provider quota.

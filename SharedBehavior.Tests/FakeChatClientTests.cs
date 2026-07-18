@@ -14,7 +14,7 @@ public sealed class FakeChatClientTests
 
     ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
 
-    Assert.Equal("'hello'", response.Text);
+    Assert.Equal("hello", response.Text);
   }
 
   [Fact]
@@ -39,8 +39,7 @@ public sealed class FakeChatClientTests
     FakeChatClient client = new(new FakeChatClientOptions(
       Scenario: FakeChatClientScenario.RequestRateLimited,
       RequestLimitPerMinute: 1,
-      RequestEvaluationWindowSeconds: 60,
-      ResponseTemplate: "{0}"));
+      RequestEvaluationWindowSeconds: 60));
 
     await client.GetResponseAsync([new(ChatRole.User, "hello")]);
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
@@ -60,13 +59,30 @@ public sealed class FakeChatClientTests
   }
 
   [Fact]
+  public async Task RequestRateLimited_WindowStartsWithFirstRequest()
+  {
+    FakeChatClient client = new(new FakeChatClientOptions(
+      Scenario: FakeChatClientScenario.RequestRateLimited,
+      RequestLimitPerMinute: 1,
+      RequestEvaluationWindowSeconds: 1));
+
+    await Task.Delay(TimeSpan.FromMilliseconds(750));
+    await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    await Task.Delay(TimeSpan.FromMilliseconds(400));
+
+    FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+
+    Assert.Equal(429, exception.Status);
+  }
+
+  [Fact]
   public async Task TokenRateLimited_DoesNotChargeRejectedRequestToTokenWindow()
   {
     FakeChatClient client = new(new FakeChatClientOptions(
       Scenario: FakeChatClientScenario.TokenRateLimited,
       TokenLimit: 4,
-      TokenEvaluationWindow: TimeSpan.FromMinutes(1),
-      ResponseTemplate: "{0}"));
+      TokenEvaluationWindow: TimeSpan.FromMinutes(1)));
 
     await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
@@ -82,6 +98,24 @@ public sealed class FakeChatClientTests
     Assert.Equal(4, stats.EstimatedTokensInCurrentWindow);
     Assert.Equal(2, stats.EstimatedInputTokenCount);
     Assert.Equal(2, stats.EstimatedOutputTokenCount);
+  }
+
+  [Fact]
+  public async Task TokenRateLimited_WindowStartsWithFirstRequest()
+  {
+    FakeChatClient client = new(new FakeChatClientOptions(
+      Scenario: FakeChatClientScenario.TokenRateLimited,
+      TokenLimit: 2,
+      TokenEvaluationWindow: TimeSpan.FromSeconds(1)));
+
+    await Task.Delay(TimeSpan.FromMilliseconds(750));
+    await client.GetResponseAsync([new(ChatRole.User, "1234")]);
+    await Task.Delay(TimeSpan.FromMilliseconds(400));
+
+    FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
+      () => client.GetResponseAsync([new(ChatRole.User, "1234")]));
+
+    Assert.Equal(429, exception.Status);
   }
 
   [Theory]

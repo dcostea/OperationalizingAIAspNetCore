@@ -37,7 +37,7 @@ public static class RetryExtensions
         BackoffType = DelayBackoffType.Exponential,
         OnRetry = args =>
         {
-          string cause = args.Outcome.Exception switch
+          string failureLabel = args.Outcome.Exception switch
           {
             ClientResultException exception => GetStatusLabel(exception.Status),
             TimeoutRejectedException => "504 Gateway Timeout",
@@ -45,8 +45,8 @@ public static class RetryExtensions
           };
 
           logger?.LogWarning(
-            $"[RETRY] [{{Cause}}] Scheduling attempt #{{Attempt}} in {{DelayMs}} ms — {{ExceptionMessage}}",
-            cause,
+            $"[RETRY] [{{FailureLabel}}] Scheduling retry #{{RetryNumber}} in {{DelayMs}} ms — {{ExceptionMessage}}",
+            failureLabel,
             args.AttemptNumber + 1,
             Math.Round(args.RetryDelay.TotalMilliseconds, 0),
             args.Outcome.Exception?.Message ?? "Unknown");
@@ -69,14 +69,14 @@ public static class RetryExtensions
         catch (ClientResultException exception) when (TransientFaultClassifier.IsTransient(exception))
         {
           logger?.LogError(
-            $"[RETRY EXHAUSTED] [{{Cause}}] {{Message}}",
+            $"[PRIMARY RETRIES EXHAUSTED] [{{Cause}}] {{Message}}",
             GetStatusLabel(exception.Status), exception.Message);
           throw;
         }
         catch (TimeoutRejectedException exception)
         {
           logger?.LogError(
-            $"[RETRY EXHAUSTED] [504 Gateway Timeout] {{Message}}",
+            $"[PRIMARY RETRIES EXHAUSTED] [504 Gateway Timeout] {{Message}}",
             exception.Message);
           throw;
         }
@@ -89,6 +89,7 @@ public static class RetryExtensions
     408 => "408 Request Timeout",
     429 => "429 Too Many Requests",
     500 => "500 Internal Server Error",
+    503 => "503 Service Unavailable",
     _ when status > 0 => status.ToString(),
     _ => "No Provider Response"
   };

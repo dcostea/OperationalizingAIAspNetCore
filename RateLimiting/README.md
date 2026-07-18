@@ -20,7 +20,7 @@ It uses `IChatClient` from `Microsoft.Extensions.AI`. The chat client behavior c
 
 ### Client-side `429`
 
-`UseRateLimiter` wraps the `IChatClient` pipeline and enforces **5 requests every 10 seconds**. Once the local budget is spent, the middleware throws `RateLimitRejectedException` **without ever calling the inner client** — the provider is not contacted. The pipeline is composed the same way as the other samples in this repository:
+`UseRateLimiter` wraps the `IChatClient` pipeline and enforces **8 requests every 10 seconds**. Once the local budget is spent, the middleware throws `RateLimitRejectedException` **without ever calling the inner client** — the provider is not contacted. The pipeline is composed the same way as the other samples in this repository:
 
 ```csharp
 builder.Services.AddChatClient(services =>
@@ -37,7 +37,7 @@ builder.Services.AddChatClient(services =>
 
 ### Provider `429`
 
-The fake provider independently enforces `RequestLimitPerMinute=30` evaluated in **10-second windows**, which works out to **5 requests per window**. In this sample the client budget is deliberately aligned with the provider's own quota, so the provider is expected to **never** return a `429` — the client middleware always throttles first. If you deliberately misalign the two (see `stress.ps1`), you can still trigger a provider-side `429` and see both failure paths side by side.
+The fake provider independently enforces `RequestLimitPerMinute=30` evaluated in **10-second windows**, which works out to **5 requests per window**. The default local limit is deliberately higher at 8 requests so one burst exposes both failure paths. This mismatch is for demonstration only; in production, configure the local limit at or below the provider quota so excess traffic is rejected before it propagates downstream.
 
 ## Configuration
 
@@ -45,14 +45,14 @@ All knobs live in `appsettings.json`:
 
 ```json
 {
-  "FakeChatClient": {
+	"FakeChatClientOptions": {
 	"Scenario": "RequestRateLimited",
 	"LatencyMs": 100,
 	"RequestLimitPerMinute": 30,
 	"RequestEvaluationWindowSeconds": 10
   },
-  "ClientRateLimiter": {
-	"PermitLimit": 5,
+	"RateLimiterOptions": {
+	"PermitLimit": 8,
 	"Window": "00:00:10",
 	"QueueLimit": 0
   }
@@ -91,16 +91,17 @@ For a repeatable demo, use `stress.ps1` from Developer PowerShell in Visual Stud
 .\RateLimiting\stress.ps1
 ```
 
-The script sends a burst of 8 sequential requests inside one 10-second window:
+The script sends a burst of 10 sequential requests inside one 10-second window:
 
 - requests `1-5` -> `[200 OK]` (accepted by the client middleware, provider called and succeeds)
-- requests `6-8` -> `429` (rejected by the **client** middleware, provider never called)
+- requests `6-8` -> `429` from the **provider** (accepted locally, then rejected downstream)
+- requests `9-10` -> `429` from the **client** middleware (provider never called)
 
 ## What to observe
 
 - The app console logs make the source of every `429` explicit: `[HTTP REQUEST N] [200 OK] Completed`, `[HTTP REQUEST N] [429 Too Many Requests] Rejected locally` (client), and `[HTTP REQUEST N] [429 Too Many Requests] Rejected by provider` (downstream).
-- Client-side rejections include a `Retry-After` header computed from the limiter's own lease metadata.
-- `/stats` proves the client middleware is doing its job: `RequestRateLimitedCalls` (the provider's own counter) stays at **0** because the provider never sees more traffic than it would accept.
+- Client-side rejections include a `Retry-After` header based on the configured fixed window.
+- `/stats` shows `TotalCalls = 8`, `SuccessfulCalls = 5`, and `FailedCalls = 3`; the two locally rejected requests never reach the provider.
 
 For the cleanest classroom demo, restart the app before each burst so the window starts fresh.
 
@@ -109,4 +110,4 @@ For the cleanest classroom demo, restart the app before each burst so the window
 This sample is useful because it proves a key lesson clearly:
 
 - **not all `429`s come from the same place** — a client-side limiter protects the provider from your app, while a provider-side quota protects the provider from everyone, and
-- **shaping outbound traffic to match a known provider quota avoids wasting calls that are guaranteed to fail** — the client middleware fails fast locally instead of paying the latency and cost of a round trip the provider was always going to reject.
+- **shaping outbound traffic at or below a known provider quota avoids wasting calls that are guaranteed to fail** — this demo intentionally violates that production rule so both rejection sources are observable in one run.

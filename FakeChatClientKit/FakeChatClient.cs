@@ -9,8 +9,8 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 {
   private readonly Lock _requestWindowLock = new();
   private readonly Lock _tokenWindowLock = new();
-  private readonly Stopwatch _requestWindowStopwatch = Stopwatch.StartNew();
-  private readonly Stopwatch _tokenWindowStopwatch = Stopwatch.StartNew();
+  private readonly Stopwatch _requestWindowStopwatch = new();
+  private readonly Stopwatch _tokenWindowStopwatch = new();
 
   private int _totalCalls;
   private int _successfulCalls;
@@ -42,7 +42,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
     try
     {
       int estimatedInputTokenCount = EstimateTokens(userPrompt);
-      string answer = string.Format(options.ResponseTemplate, userPrompt, providerCallNumber, options.ProviderName);
+      string answer = userPrompt;
       int estimatedOutputTokenCount = EstimateTokens(answer);
       int estimatedTotalTokenCount = estimatedInputTokenCount + estimatedOutputTokenCount;
 
@@ -149,7 +149,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         {
           throw CreateProviderException(
             status: 500,
-            message: "Error while processing request.");
+            message: "Error while processing random request.");
         }
         break;
 
@@ -162,7 +162,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         {
           throw CreateProviderException(
             status: 500,
-            message: "Error while processing request.");
+            message: "Error while processing cyclic request.");
         }
         break;
 
@@ -217,7 +217,11 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   {
     lock (_requestWindowLock)
     {
-      if (_requestWindowStopwatch.Elapsed >= TimeSpan.FromSeconds(options.RequestEvaluationWindowSeconds))
+      if (!_requestWindowStopwatch.IsRunning)
+      {
+        _requestWindowStopwatch.Start();
+      }
+      else if (_requestWindowStopwatch.Elapsed >= TimeSpan.FromSeconds(options.RequestEvaluationWindowSeconds))
       {
         _requestWindowStopwatch.Restart();
         _callsInCurrentRequestWindow = 0;
@@ -236,7 +240,11 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   {
     lock (_tokenWindowLock)
     {
-      if (_tokenWindowStopwatch.Elapsed >= options.EffectiveTokenEvaluationWindow)
+      if (!_tokenWindowStopwatch.IsRunning)
+      {
+        _tokenWindowStopwatch.Start();
+      }
+      else if (_tokenWindowStopwatch.Elapsed >= options.EffectiveTokenEvaluationWindow)
       {
         _tokenWindowStopwatch.Restart();
         _estimatedTokensInCurrentWindow = 0;

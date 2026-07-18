@@ -13,7 +13,7 @@ namespace SharedBehavior.Tests;
 public sealed class ResiliencyMiddlewareTests
 {
   [Fact]
-  public async Task Retry_LogUsesCoherentGrammarAndResetsAnsiColor()
+  public async Task Retry_LogUsesCoherentPlainTextMessage()
   {
     CapturingLogger logger = new();
     DelegateChatClient provider = new(callCount =>
@@ -28,15 +28,15 @@ public sealed class ResiliencyMiddlewareTests
 
     string message = Assert.Single(logger.Messages);
     Assert.Equal(LogLevel.Warning, Assert.Single(logger.Levels));
-    Assert.StartsWith("\u001b[32m[RETRY] [500 Internal Server Error]\u001b[0m", message);
-    Assert.Contains("Scheduling attempt #1 in 0 ms —", message);
+    Assert.StartsWith("[RETRY] [500 Internal Server Error]", message);
+    Assert.Contains("Scheduling retry #1 in 0 ms —", message);
     Assert.EndsWith("scenario: CYCLIC SERVER ERROR.", message);
   }
 
   [Fact]
   public async Task RateLimiter_RejectionDoesNotInvokeProvider()
   {
-    FakeChatClient provider = new(new FakeChatClientOptions(ResponseTemplate: "{0}"));
+    FakeChatClient provider = new(new FakeChatClientOptions());
     IChatClient client = provider.AsBuilder()
       .UseRateLimiter(permitLimit: 1, window: TimeSpan.FromMinutes(1))
       .Build();
@@ -55,7 +55,7 @@ public sealed class ResiliencyMiddlewareTests
   [Fact]
   public async Task TokenBudget_OversizedRequestDoesNotInvokeProvider()
   {
-    FakeChatClient provider = new(new FakeChatClientOptions(ResponseTemplate: "{0}"));
+    FakeChatClient provider = new(new FakeChatClientOptions());
     IChatClient client = provider.AsBuilder()
       .UseTokenBudget(tokensPerWindow: 4, window: TimeSpan.FromMinutes(1), reservedOutputTokens: 2)
       .Build();
@@ -73,7 +73,7 @@ public sealed class ResiliencyMiddlewareTests
   [Fact]
   public async Task TokenBudget_ExhaustedWindowIncludesRetryAfterWithoutInvokingProviderAgain()
   {
-    FakeChatClient provider = new(new FakeChatClientOptions(ResponseTemplate: "{0}"));
+    FakeChatClient provider = new(new FakeChatClientOptions());
     IChatClient client = provider.AsBuilder()
       .UseTokenBudget(
         tokensPerWindow: 4,
@@ -107,6 +107,22 @@ public sealed class ResiliencyMiddlewareTests
 
     Assert.Equal("recovered", response.Text);
     Assert.Equal(2, provider.CallCount);
+  }
+
+  [Fact]
+  public async Task Retry_ExhaustionLogIdentifiesPrimaryProviderFailure()
+  {
+    CapturingLogger logger = new();
+    DelegateChatClient provider = new(_ => throw new TestClientResultException("provider unavailable", 500));
+    IChatClient client = provider.AsBuilder()
+      .UseRetry(maxRetryAttempts: 1, retryBaseDelay: TimeSpan.Zero, logger)
+      .Build();
+
+    await Assert.ThrowsAnyAsync<ClientResultException>(
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+
+    Assert.Contains(logger.Messages, message =>
+      message.Contains("[PRIMARY RETRIES EXHAUSTED] [500 Internal Server Error]"));
   }
 
   [Theory]
@@ -227,7 +243,8 @@ public sealed class ResiliencyMiddlewareTests
 
     ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
 
-    Assert.Equal("[FALLBACK: TIER 2] Secondary provider response. secondary answer", response.Text);
+    Assert.Equal("[FALLBACK: TIER 2] Secondary provider response. [DOWNGRADED MODEL] 'secondary answer'", response.Text);
+    Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
     Assert.Equal(1, primary.CallCount);
     Assert.Equal(1, secondary.CallCount);
   }
@@ -252,6 +269,7 @@ public sealed class ResiliencyMiddlewareTests
     Assert.Equal("primary answer", primaryResponse.Text);
     Assert.StartsWith("[FALLBACK: TIER 1] Cached response (", cachedResponse.Text);
     Assert.EndsWith(" s old). primary answer", cachedResponse.Text);
+    Assert.Equal(ChatFinishReason.Stop, cachedResponse.FinishReason);
     Assert.Equal(0, secondary.CallCount);
   }
 
@@ -273,7 +291,7 @@ public sealed class ResiliencyMiddlewareTests
     ChatResponse fallbackResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
 
     Assert.Equal(ChatFinishReason.Length, truncatedResponse.FinishReason);
-    Assert.Equal("[FALLBACK: TIER 2] Secondary provider response. secondary answer", fallbackResponse.Text);
+    Assert.Equal("[FALLBACK: TIER 2] Secondary provider response. [DOWNGRADED MODEL] 'secondary answer'", fallbackResponse.Text);
     Assert.Equal(1, secondary.CallCount);
   }
 
@@ -290,6 +308,7 @@ public sealed class ResiliencyMiddlewareTests
     ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
 
     Assert.Equal("[FALLBACK: TIER 3] Static degraded response. static degraded message", response.Text);
+    Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
     Assert.Equal(1, primary.CallCount);
     Assert.Equal(1, secondary.CallCount);
     Assert.All(logger.Levels, level => Assert.Equal(LogLevel.Warning, level));
