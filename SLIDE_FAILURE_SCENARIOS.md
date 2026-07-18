@@ -21,7 +21,7 @@ The AI provider is functional but responding slowly. Think of it as the provider
 ```
 Your timeout setting:     2 seconds (AttemptTimeout: 00:00:02)
 Provider's actual response time: 3 seconds (SlowLatencyMs: 3000)
-Result:                   Request times out → 504 Gateway Timeout
+Result:                   Request times out → [504 Gateway Timeout]
 ```
 
 **Why It Matters**:
@@ -95,11 +95,11 @@ The AI provider returns **HTTP 500** (Internal Server Error) because something w
 
 **Configuration Example**:
 ```
-First attempt:  Returns 500 Internal Server Error
+First attempt:  Returns [500 Internal Server Error]
 Polly's IsTransient() check:  Yes, 500 is retryable
 Retry delay:    300ms (exponential: first retry = 300ms, second = 600ms)
 Attempt #2:     Usually succeeds (transient condition cleared)
-Result:         Your API returns 200 OK; user never sees the error
+Result:         Your API returns [200 OK]; user never sees the error
 ```
 
 **Why It Matters**:
@@ -134,8 +134,8 @@ The AI provider is **healthy and working**, but you've hit their **quota limits*
 **Configuration Example**:
 ```
 Your quota:     30 requests/minute (RequestLimitPerMinute: 30)
-Request #1–30:  All succeed (200 OK)
-Request #31:    429 Too Many Requests (quota exceeded)
+Request #1–30:  All succeed ([200 OK])
+Request #31:    [429 Too Many Requests] (quota exceeded)
 Provider's signal: "Wait 60 seconds, then quota resets"
 Next minute:    Quota resets; requests succeed again
 ```
@@ -217,14 +217,14 @@ The AI provider exhibits a **repeating failure pattern**: fails on requests 1, 2
 
 **Configuration Example** (the repeating pattern):
 ```
-Request 1:  500 Internal Server Error (fails)
-Request 2:  500 Internal Server Error (fails)
-Request 3:  500 Internal Server Error (fails)
-Request 4:  200 OK (succeeds by luck—hit the healthy instance)
-Request 5:  500 Internal Server Error (fails)
-Request 6:  500 Internal Server Error (fails)
-Request 7:  500 Internal Server Error (fails)
-Request 8:  200 OK (succeeds again)
+Request 1:  [500 Internal Server Error] (fails)
+Request 2:  [500 Internal Server Error] (fails)
+Request 3:  [500 Internal Server Error] (fails)
+Request 4:  [200 OK] (succeeds by luck—hit the healthy instance)
+Request 5:  [500 Internal Server Error] (fails)
+Request 6:  [500 Internal Server Error] (fails)
+Request 7:  [500 Internal Server Error] (fails)
+Request 8:  [200 OK] (succeeds again)
 Pattern:    ~75% failure rate. Persistent, not transient.
 ```
 
@@ -239,9 +239,9 @@ Pattern:    ~75% failure rate. Persistent, not transient.
 With MaxRetryAttempts=2, you try 3 times per logical request:
   Attempt 1: Hits bad instance → 500
   Attempt 2 (300ms later): Hits bad instance → 500
-  Attempt 3 (600ms later): Might hit good instance → 200 OK (lucky!)
+  Attempt 3 (600ms later): Might hit good instance → [200 OK] (lucky!)
 
-If unlucky, all 3 fail → Your API returns 502 Bad Gateway
+If unlucky, all 3 fail → Your API returns [502 Bad Gateway]
 
 With 100 concurrent users making this pattern:
   300 total provider calls per cycle
@@ -262,11 +262,11 @@ Attempt 1:  500 (fails)
 Attempt 2:  500 (fails)
 Attempt 3:  500 (fails)
 [Circuit Breaker detects 100% failure ratio over 3 calls → OPENS]
-Attempt 4:  503 Service Unavailable (circuit is open; fallback activates)
+Attempt 4:  [503 Service Unavailable] (circuit is open; fallback activates)
   ↓ Fallback Tier 1: Try to return cached response
   ↓ Fallback Tier 2: Call secondary, downgraded AI model
   ↓ Fallback Tier 3: Return static degraded message
-Result:     Your API returns 200 OK with degraded answer
+Result:     Your API returns [200 OK] with degraded answer
 
 [Meanwhile, ops get alerted and fix the provider's 3 down instances]
 5 minutes later, provider recovers
@@ -372,7 +372,7 @@ public enum FakeChatClientScenario
    Latency?    Status 0?    HTTP 4xx/5xx?   No Error
    (Slow)      (Network)     (App-Level)   (Success)
 		│            │            │          │
-   Scenario 1   Scenario 5      │          └─→ 200 OK
+   Scenario 1   Scenario 5      │          └─→ [200 OK]
    ┌────────┘        │      ┌────┴────┬──────┐
    │                 │      │         │      │
    │                 │    429?      408?   5xx?
@@ -395,7 +395,7 @@ public enum FakeChatClientScenario
 	  Fallback       │           Breaker
 					 │           Fallback
 					 │
-			  All paths → fallback tier for 200 OK
+			  All paths → fallback tier for [200 OK]
 ```
 
 ---
@@ -454,7 +454,7 @@ public enum FakeChatClientScenario
   1. **Module 1 (Timeout)**: Demonstrates protection against SlowResponse; shows why timeout alone is insufficient
   2. **Module 2 (Retry + Timeout)**: Demonstrates recovery from TransientServerError (RandomServerError, FailureProbability=1.0) and RequestTimeout
   3. **Module 3 (Circuit Breaker + Retry + Timeout)**: Demonstrates fail-fast on IntermittentServerError pattern
-  4. **Module 3b (Fallback + Full Stack)**: Demonstrates graceful degradation across all scenarios; user always gets 200 OK
+  4. **Module 3b (Fallback + Full Stack)**: Demonstrates graceful degradation across all scenarios; user always gets [200 OK]
 
 - **Key Insight for Students**: Not all failures are created equal. Transient faults (can retry) vs. persistent faults (need circuit breaker + fallback). Rate limits (not a failure, slow down). Network failures (most critical, need full stack).
 

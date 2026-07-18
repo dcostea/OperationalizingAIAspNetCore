@@ -37,8 +37,16 @@ public static class RetryExtensions
         BackoffType = DelayBackoffType.Exponential,
         OnRetry = args =>
         {
+          string cause = args.Outcome.Exception switch
+          {
+            ClientResultException exception => GetStatusLabel(exception.Status),
+            TimeoutRejectedException => "504 Gateway Timeout",
+            _ => "Provider Error"
+          };
+
           logger?.LogWarning(
-            "[RETRY] Attempt #{Attempt} scheduled. Delay: {DelayMs}ms. Reason: {ExceptionMessage}",
+            $"[RETRY] [{{Cause}}] Scheduling attempt #{{Attempt}} in {{DelayMs}} ms — {{ExceptionMessage}}",
+            cause,
             args.AttemptNumber + 1,
             Math.Round(args.RetryDelay.TotalMilliseconds, 0),
             args.Outcome.Exception?.Message ?? "Unknown");
@@ -50,12 +58,38 @@ public static class RetryExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        ChatResponse response = await pipeline.ExecuteAsync(
-          async token => await innerClient.GetResponseAsync(messages, options, token),
-          cancellationToken);
+        try
+        {
+          ChatResponse response = await pipeline.ExecuteAsync(
+            async token => await innerClient.GetResponseAsync(messages, options, token),
+            cancellationToken);
 
-        return response;
+          return response;
+        }
+        catch (ClientResultException exception) when (TransientFaultClassifier.IsTransient(exception))
+        {
+          logger?.LogError(
+            $"[RETRY EXHAUSTED] [{{Cause}}] {{Message}}",
+            GetStatusLabel(exception.Status), exception.Message);
+          throw;
+        }
+        catch (TimeoutRejectedException exception)
+        {
+          logger?.LogError(
+            $"[RETRY EXHAUSTED] [504 Gateway Timeout] {{Message}}",
+            exception.Message);
+          throw;
+        }
       },
       getStreamingResponseFunc: null);
   }
+
+  private static string GetStatusLabel(int status) => status switch
+  {
+    408 => "408 Request Timeout",
+    429 => "429 Too Many Requests",
+    500 => "500 Internal Server Error",
+    _ when status > 0 => status.ToString(),
+    _ => "No Provider Response"
+  };
 }

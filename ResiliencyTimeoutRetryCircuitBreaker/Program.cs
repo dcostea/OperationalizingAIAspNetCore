@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using FakeChatClientKit;
 using Polly.CircuitBreaker;
@@ -54,29 +55,36 @@ WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
+int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  int httpRequestId = Interlocked.Increment(ref httpRequestCount);
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST #{HttpRequestId}] Prompt: {Prompt}", httpRequestId, request.Message);
+
   try
   {
-    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
+    ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] Chat response: {Answer}",
+      httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (BrokenCircuitException exception)
   {
-    Log.Error("[CIRCUIT OPEN] Chat request short-circuited - circuit is OPEN, provider was NOT called (failing fast): {Message}", exception.Message);
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [503 Service Unavailable] Rejected — {Message}",
+      httpRequestId, exception.Message);
 
     // The circuit is OPEN: too many attempts failed, so the breaker now fails fast
     // without even calling the provider.
     //
     // After BreakDuration expires, the circuit transitions to HALF-OPEN and allows one probe request.
-    // If the probe succeeds (see "[CIRCUIT STATE: CLOSED]"), the circuit closes.
+    // If the probe succeeds (see "[CIRCUIT CLOSE]"), the circuit closes.
     // If the probe fails, the circuit re-opens immediately.
     return Results.Problem(
       title: "The request was short-circuited - circuit is OPEN.",
@@ -85,7 +93,8 @@ app.MapPost("/chat", async (
   }
   catch (TimeoutRejectedException exception)
   {
-    Log.Error("[TIMEOUT] Chat request timed out after exhausting all retry attempts: {Message}", exception.Message);
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] Timed out after retries — {Message}",
+      httpRequestId, exception.Message);
 
     // The per-attempt timeout (Polly's TimeoutRejectedException) fired on the final attempt.
     // We surface it honestly as 504 Gateway Timeout.
@@ -96,12 +105,19 @@ app.MapPost("/chat", async (
   }
   catch (ClientResultException exception)
   {
-    Log.Error("[ERROR] {Message}", exception.Message);
+    int statusCode = exception.Status > 0
+      ? exception.Status
+      : StatusCodes.Status500InternalServerError;
+    Log.Error(
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed after retries — {Message}",
+      httpRequestId,
+      $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
+      exception.Message);
 
     return Results.Problem(
       title: "The request failed due to a provider error.",
       detail: exception.Message,
-      statusCode: exception.Status > 0 ? exception.Status : StatusCodes.Status500InternalServerError);
+      statusCode: statusCode);
   }
 })
   .WithName("Chat")
@@ -112,6 +128,6 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
   .WithName("Stats")
   .WithSummary("Read the fake provider's call statistics.");
 
-Log.Information("[START] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+Log.Information("[STARTUP] Primary provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

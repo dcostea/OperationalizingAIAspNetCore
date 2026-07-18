@@ -2,7 +2,9 @@ namespace FakeChatClientKit;
 
 public sealed record FakeChatClientStats(
   int TotalCalls,
-  int RequestsInCurrentWindow, 
+  int SuccessfulCalls,
+  int FailedCalls,
+  int CallsInCurrentRequestWindow, 
   int EstimatedTokensInCurrentWindow, 
   int EstimatedInputTokenCount, 
   int EstimatedOutputTokenCount);

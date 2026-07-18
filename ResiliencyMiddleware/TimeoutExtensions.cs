@@ -24,13 +24,16 @@ public static class TimeoutExtensions
     TimeSpan timeout, 
     ILogger? logger = null)
   {
+    string timeoutMessage = $"Provider attempt timed out after {timeout.TotalSeconds:0.###} s.";
     ResiliencePipeline<ChatResponse> pipeline = new ResiliencePipelineBuilder<ChatResponse>()
       .AddTimeout(new TimeoutStrategyOptions
       {
         Timeout = timeout,
         OnTimeout = args =>
         {
-          logger?.LogError("[TIMEOUT] Timeout fired after {Timeout}.", args.Timeout);
+          logger?.LogWarning(
+            $"[TIMEOUT] [504 Gateway Timeout] {{Message}}",
+            timeoutMessage);
           return ValueTask.CompletedTask;
         }
       })
@@ -39,11 +42,18 @@ public static class TimeoutExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        ChatResponse response = await pipeline.ExecuteAsync(
-          async token => await innerClient.GetResponseAsync(messages, options, token),
-          cancellationToken);
+        try
+        {
+          ChatResponse response = await pipeline.ExecuteAsync(
+            async token => await innerClient.GetResponseAsync(messages, options, token),
+            cancellationToken);
 
-        return response;
+          return response;
+        }
+        catch (TimeoutRejectedException exception)
+        {
+          throw new TimeoutRejectedException(timeoutMessage, exception);
+        }
       },
       getStreamingResponseFunc: null);
   }

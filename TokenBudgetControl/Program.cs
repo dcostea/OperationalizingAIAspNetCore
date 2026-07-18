@@ -1,5 +1,6 @@
 using System.ClientModel;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using FakeChatClientKit;
 using Scalar.AspNetCore;
@@ -43,7 +44,12 @@ builder.Services.AddChatClient(services =>
     .CreateLogger("Resilience.TokenBudget");
   return innerChatClient
     .AsBuilder()
-      .UseTokenBudget(options.TokensPerWindow, options.Window, options.ReservedOutputTokens, options.QueueLimit, tokenBudgetLogger)
+      .UseTokenBudget(
+        options.TokensPerWindow,
+        options.Window,
+        options.ReservedOutputTokens,
+        options.QueueLimit,
+        tokenBudgetLogger)
     .Build();
 });
 
@@ -52,6 +58,7 @@ WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
+int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
@@ -59,17 +66,25 @@ app.MapPost("/chat", async (
   HttpContext httpContext,
   CancellationToken cancellationToken) =>
 {
+  int httpRequestId = Interlocked.Increment(ref httpRequestCount);
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST #{HttpRequestId}] Prompt: {Prompt}", httpRequestId, request.Message);
+
   try
   {
-    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
+    ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] Chat response: {Answer}",
+      httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (RateLimitRejectedException exception)
   {
-    Log.Warning("[TOKEN BUDGET] Chat request rejected locally - the local token budget is exhausted and the provider was NOT called: {Message}", exception.Message);
+    Log.Warning(
+      "[HTTP RESPONSE #{HttpRequestId}] [429 Too Many Requests] Rejected locally — {Message}",
+      httpRequestId,
+      exception.Message);
 
     int? retryAfterSeconds = null;
     if (exception.RetryAfter is TimeSpan retryAfter)
@@ -89,12 +104,31 @@ app.MapPost("/chat", async (
   }
   catch (ClientResultException exception) when (exception.Status == StatusCodes.Status429TooManyRequests)
   {
-    Log.Error("[PROVIDER 429] Chat request reached the provider but was rejected - the local budget and the provider's quota are out of sync: {Message}", exception.Message);
+    Log.Error(
+      "[HTTP RESPONSE #{HttpRequestId}] [429 Too Many Requests] Rejected by provider — {Message}",
+      httpRequestId,
+      exception.Message);
 
     return Results.Problem(
       title: "The AI provider rejected the request - provider quota exhausted.",
       detail: exception.Message,
       statusCode: StatusCodes.Status429TooManyRequests);
+  }
+  catch (ClientResultException exception)
+  {
+    int statusCode = exception.Status > 0
+      ? exception.Status
+      : StatusCodes.Status500InternalServerError;
+    Log.Error(
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Provider failed — {Message}",
+      httpRequestId,
+      $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
+      exception.Message);
+
+    return Results.Problem(
+      title: "The AI provider call failed.",
+      detail: exception.Message,
+      statusCode: statusCode);
   }
 })
   .WithName("Chat")
@@ -103,8 +137,8 @@ app.MapPost("/chat", async (
 app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
     Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
-  .WithSummary("Read the fake provider's call statistics.");
+  .WithSummary("Compare HTTP requests with provider calls to verify local token admission control.");
 
-Log.Information("[START] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+Log.Information("[STARTUP] Primary provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

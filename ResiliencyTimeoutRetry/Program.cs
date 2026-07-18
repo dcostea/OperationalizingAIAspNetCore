@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using FakeChatClientKit;
 using Polly.Timeout;
@@ -50,23 +51,30 @@ WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
+int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  int httpRequestId = Interlocked.Increment(ref httpRequestCount);
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST #{HttpRequestId}] Prompt: {Prompt}", httpRequestId, request.Message);
+
   try
   {
-    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
+    ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] Chat response: {Answer}",
+      httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (TimeoutRejectedException exception)
   {
-    Log.Error("[TIMEOUT] Chat request timed out after exhausting all retry attempts: {Message}", exception.Message);
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] Timed out after retries — {Message}",
+      httpRequestId, exception.Message);
 
     // All retry attempts were exhausted and every attempt timed out.
     // The per-attempt timeout (Polly's TimeoutRejectedException) fired on the final attempt.
@@ -77,12 +85,19 @@ app.MapPost("/chat", async (
   }
   catch (ClientResultException exception)
   {
-    Log.Error("[ERROR] {Message}", exception.Message);
+    int statusCode = exception.Status > 0
+      ? exception.Status
+      : StatusCodes.Status500InternalServerError;
+    Log.Error(
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed after retries — {Message}",
+      httpRequestId,
+      $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
+      exception.Message);
 
     return Results.Problem(
       title: "The request failed due to a provider error.",
       detail: exception.Message,
-      statusCode: exception.Status > 0 ? exception.Status : StatusCodes.Status500InternalServerError);
+      statusCode: statusCode);
   }
 })
   .WithName("Chat")
@@ -93,6 +108,6 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
   .WithName("Stats")
   .WithSummary("Read the fake provider's call statistics.");
 
-Log.Information("[START] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+Log.Information("[STARTUP] Primary provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

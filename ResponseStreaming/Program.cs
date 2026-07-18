@@ -6,8 +6,10 @@ using System.Runtime.CompilerServices;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-string model = builder.Configuration["OpenAI:ModelId"]!;
-string apiKey = builder.Configuration["OpenAI:ApiKey"]!;
+string model = builder.Configuration["OpenAI:ModelId"]
+  ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
+string apiKey = builder.Configuration["OpenAI:ApiKey"]
+  ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
 
 AIAgent motorsAgent = new OpenAIClient(apiKey)
   .GetChatClient(model)

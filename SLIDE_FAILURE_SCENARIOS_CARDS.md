@@ -34,17 +34,17 @@ Provider working but response exceeds timeout threshold.
 
 ---
 
-## CARD 2: RequestTimeout
-**Enum**: `RequestTimeout = 9`  
+## CARD 2: ServiceUnavailable
+**Enum**: `ServiceUnavailable = 8`  
 **Color**: 🟢 Green (Transient)
 
 **SIMULATES:**
-Provider's internal timeout fires; returns HTTP 408.
+OpenAI engine overload; returns HTTP 503.
 
 **FIXES:**
-• Identify provider-side timeout signals (408 responses)
-• Distinguish 408 from slow latency patterns
-• Retry downstream resource recovery opportunities
+• Identify temporary provider-capacity failures
+• Retry after a brief wait
+• Trigger circuit-breaker and fallback strategies
 
 ---
 
@@ -67,7 +67,7 @@ Temporary HTTP 500 that clears within seconds.
 **Color**: 🟡 Yellow (Not a Failure)
 
 **SIMULATES:**
-Quota exceeded; provider returns HTTP 429.
+Request or token rate limit reached; provider returns HTTP 429.
 
 **FIXES:**
 • Distinguish quota signals from failures
@@ -76,17 +76,17 @@ Quota exceeded; provider returns HTTP 429.
 
 ---
 
-## CARD 5: NoResponse
-**Enum**: `NoResponse = 8`  
-**Color**: 🟢 Green (Transient)
+## CARD 5: InsufficientQuota
+**Enum**: `InsufficientQuota = 7`  
+**Color**: 🔴 Red (Non-transient)
 
 **SIMULATES:**
-Network connection fails; no HTTP response (status 0).
+Credits or maximum monthly spend exhausted; provider returns HTTP 429.
 
 **FIXES:**
-• Detect network-level failures before HTTP
-• Protect against infrastructure outages
-• Trigger full resilience stack (timeout, retry, fallback)
+• Distinguish quota exhaustion from rate limiting
+• Avoid retries that cannot recover
+• Correct billing or usage limits
 
 ---
 
@@ -112,10 +112,10 @@ Repeating failure pattern (75% fail rate, persistent).
 - **🔴 Red (Scenario 6 only)**: Persistent pattern—looks transient but isn't; circuit breaker + fallback are non-negotiable
 
 ### Key Teaching Points
-1. **Scenario 1 vs. 2**: Don't confuse slow latency (your timeout) with 408 (their timeout)
+1. **Scenario 1 vs. 2**: Don't confuse slow latency with a documented 503 overload response
 2. **Scenario 3**: The "retry sweet spot"—this is what exponential backoff is designed for
 3. **Scenario 4**: Not a failure; it's a signal. Respect it by backing off or upgrading
-4. **Scenario 5**: Most critical—beyond provider's control. Needs full resilience stack
+4. **Scenario 5**: A 429 can be permanent quota exhaustion; do not retry it like rate limiting
 5. **Scenario 6**: The cascading failure risk. Why circuits breaker + fallback exist
 
 ### How to Present
@@ -133,10 +133,10 @@ After presenting cards, show the live demos:
 
 ```
 Card 1 (SlowResponse):           Module 1 → stress.ps1
-Card 2 (RequestTimeout):         Module 1 → stress.ps1 + env var override
+Card 2 (ServiceUnavailable):     Module 2 → stress.ps1 + env var override
 Card 3 (TransientServerError, RandomServerError FailureProbability=1.0):   Module 2 → stress.ps1
 Card 4 (RequestRateLimited):     Module 2 → (observe /stats for 429 rejections)
-Card 5 (NoResponse):             Module 3 → stress.ps1 + env var override
+Card 5 (InsufficientQuota):      Module 2 → verify no retry occurs
 Card 6 (IntermittentServerError):Module 3b → stress.ps1 (observe circuit open + fallback tiers)
 ```
 
@@ -182,13 +182,13 @@ Card 6 (IntermittentServerError):Module 3b → stress.ps1 (observe circuit open 
 >
 > Card 1: SlowResponse—the provider is working but slow. Your timeout catches it.
 >
-> Card 2: RequestTimeout—the provider's **own** timeout fires. HTTP 408. Treat it differently from latency.
+> Card 2: ServiceUnavailable—the OpenAI engine is overloaded. HTTP 503 is transient, so retry briefly and protect the dependency with a circuit breaker.
 >
 > Card 3: TransientServerError (RandomServerError with FailureProbability=1.0)—the 'happy path' transient. HTTP 500 that clears in milliseconds. This is what retry is designed for.
 >
 > Card 4: RequestRateLimited—not a failure, it's a signal. The provider is saying 'you've exceeded quota.' Respect it.
 >
-> Card 5: NoResponse—network fails. No HTTP response at all (status 0). This is the most critical scenario because it's infrastructure-level.
+> Card 5: InsufficientQuota—HTTP 429 has a different meaning here: billing or usage capacity is exhausted, so retries cannot recover.
 >
 > Card 6: IntermittentServerError—this looks like Card 3, but it's a persistent pattern. 75% of requests fail in a repeating cycle. Why circuit breaker and fallback matter: retry makes this worse (amplification). Fail fast, degrade gracefully.
 >

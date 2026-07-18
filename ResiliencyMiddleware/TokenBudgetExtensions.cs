@@ -49,12 +49,14 @@ public static class TokenBudgetExtensions
 
         if (estimatedTokens > tokensPerWindow)
         {
-          logger?.LogWarning(
-            "[TOKEN BUDGET] Request needs an estimated {EstimatedTokens} tokens, which exceeds the entire {TokensPerWindow}-token budget. Rejecting WITHOUT calling the provider.",
-            estimatedTokens, tokensPerWindow);
+          string rejectionMessage =
+            $"Token estimate {estimatedTokens} exceeds the {tokensPerWindow}-token window budget.";
 
-          throw new RateLimitRejectedException(
-            $"Estimated {estimatedTokens} tokens exceeds the entire per-window budget of {tokensPerWindow} tokens. This request could never fit, even in a freshly reset window.");
+          logger?.LogWarning(
+            $"[TOKEN BUDGET] [429 Too Many Requests] {{Message}}",
+            rejectionMessage);
+
+          throw new RateLimitRejectedException(rejectionMessage);
         }
 
         using RateLimitLease lease = await rateLimiter.AcquireAsync(estimatedTokens, cancellationToken);
@@ -65,14 +67,14 @@ public static class TokenBudgetExtensions
           // is a simple, always-correct worst-case retry-after estimate for this sample.
           TimeSpan retryAfter = window;
           int retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
+          string rejectionMessage =
+            $"Token budget exhausted: {estimatedTokens} estimated, {tokensPerWindow} per {window.TotalSeconds:0} s. Retry in ~{retryAfterSeconds} s.";
 
           logger?.LogWarning(
-            "[TOKEN BUDGET] Local budget exhausted: request needs an estimated {EstimatedTokens} tokens out of {TokensPerWindow} per {WindowSeconds}s. Retry after approximately {RetryAfterSeconds} second(s). Rejecting WITHOUT calling the provider.",
-            estimatedTokens, tokensPerWindow, window.TotalSeconds, retryAfterSeconds);
+            $"[TOKEN BUDGET] [429 Too Many Requests] {{Message}}",
+            rejectionMessage);
 
-          throw new RateLimitRejectedException(
-            $"Client-side token budget exceeded: estimated {estimatedTokens} tokens but the current {window.TotalSeconds:0}-second budget of {tokensPerWindow} tokens is exhausted. Retry after approximately {retryAfterSeconds} second(s).",
-            retryAfter);
+          throw new RateLimitRejectedException(rejectionMessage, retryAfter);
         }
 
         var response = await innerClient.GetResponseAsync(messages, options, cancellationToken);

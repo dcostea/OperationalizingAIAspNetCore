@@ -8,7 +8,7 @@
 #
 # Because the two quotas are intentionally aligned, the UseRateLimiter middleware throttles
 # the client BEFORE the provider's own limit is ever reached:
-#   Requests 1-5  -> 200 OK  (accepted locally, provider called and succeeds)
+#   Requests 1-5  -> [200 OK]  (accepted locally, provider called and succeeds)
 #   Requests 6-8  -> 429     (rejected by the CLIENT middleware, provider never called)
 #
 # For the cleanest numbers, restart the app before each burst so the window starts fresh.
@@ -34,12 +34,12 @@ function Invoke-Chat {
   try {
 $r = Invoke-RestMethod -Uri "$base/chat" -Method Post `
  -ContentType "application/json" -Body $chatBody -SkipCertificateCheck
-Write-Host "200 OK  answer: $($r.answer)" -ForegroundColor Green
+Write-Host "[200 OK]  answer: $($r.answer)" -ForegroundColor Green
   }
   catch {
 $code = $_.Exception.Response?.StatusCode.value__ ?? "ERR"
 $body = $_.ErrorDetails.Message | ConvertFrom-Json -ErrorAction SilentlyContinue
-Write-Host "$code  title: $($body.title)" -ForegroundColor Yellow
+Write-Host "[$code]  title: $($body.title)" -ForegroundColor Yellow
   }
 }
 
@@ -54,21 +54,21 @@ function Show-Stats {
 # locally WITHOUT ever reaching the provider.
 #
 # OBSERVE in this terminal:
-#   Requests 1-5: "200 OK  answer: ..."
+#   Requests 1-5: "[200 OK]  answer: ..."
 #   Requests 6-8: "429  title: The request was rejected by the client-side rate limiter..."
 #
 # OBSERVE in the app console (Serilog):
-#   [OK]           Chat request succeeded: ...  <- for each of the 5 accepted calls
-#   [RATE LIMITER] Chat request rejected locally - the local budget is exhausted...
+#   [HTTP REQUEST N] Completed — ...  <- for each of the 5 accepted calls
+#   [HTTP REQUEST N] Rejected locally - the local budget is exhausted...
 #                                                <- for each of the 3 rejected calls
 #
 # OBSERVE in /stats after the burst — this is the key point:
-#   totalCalls              == 5  (provider was called exactly 5 times, never more)
-#   successfulCalls         == 5
+#   totalProviderCalls              == 5  (provider was called exactly 5 times, never more)
+#   successfulProviderCalls         == 5
 #   requestRateLimitedCalls == 0  <- the provider's own quota was NEVER reached
 #                                    because the client middleware blocked requests 6-8
 Write-Host "`n=== DEMO 1: burst of 8 (client permits 5, aligned with the provider's own quota) ===" -ForegroundColor Cyan
-Write-Host "Requests 1-5 -> 200 OK; requests 6-8 -> 429 from the CLIENT (provider not called)" -ForegroundColor DarkGray
+Write-Host "Requests 1-5 -> [200 OK]; requests 6-8 -> 429 from the CLIENT (provider not called)" -ForegroundColor DarkGray
 1..8 | ForEach-Object {
   Invoke-Chat "Request $_ of 8"
 }
@@ -79,14 +79,14 @@ Show-Stats
 # Now some requests pass the client limiter but still get rejected by the PROVIDER (429).
 #
 # OBSERVE in this terminal:
-#   Requests 1-8:  "200 OK" for most, then "429  title: The AI provider rejected the request..."
+#   Requests 1-8:  "[200 OK]" for most, then "429  title: The AI provider rejected the request..."
 #   (The first 5 are accepted by both; requests 6-8 pass the client but hit the provider limit)
 #
 # OBSERVE in the app console:
-#   [PROVIDER 429] Chat request reached the provider but was rejected...
+#   [HTTP REQUEST N] [429 Too Many Requests] Rejected by provider — provider quota exhausted.
 #
 # OBSERVE in /stats:
-#   totalCalls              == 8  (all 8 reached the provider)
+#   totalProviderCalls              == 8  (all 8 reached the provider)
 #   requestRateLimitedCalls  > 0  (provider returned 429 on the over-quota calls)
 #
 # Restart command: $env:ClientRateLimiter__PermitLimit="8"; dotnet run
@@ -98,8 +98,8 @@ Show-Stats
 # Wait for the 10-second window to expire, then a single request succeeds again.
 # This proves the rate limiter is a sliding window, not a permanent block.
 #
-# OBSERVE in this terminal: "200 OK  answer: ..." after the sleep
-# OBSERVE in /stats: requestsInCurrentWindow reset to 1 (new window started)
+# OBSERVE in this terminal: "[200 OK]  answer: ..." after the sleep
+# OBSERVE in /stats: providerCallsInCurrentRequestWindow reset to 1 (new window started)
 #
 # Write-Host "`n=== DEMO 3: after the window resets ===" -ForegroundColor Green
 # Start-Sleep -Seconds 10

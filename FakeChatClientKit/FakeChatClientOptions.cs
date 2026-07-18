@@ -1,6 +1,7 @@
 namespace FakeChatClientKit;
 
 public sealed record FakeChatClientOptions(
+  string ProviderName = "Fake provider",
   FakeChatClientScenario Scenario = FakeChatClientScenario.None,
   int LatencyMs = 0,
   // Delay applied only by the SlowResponse scenario. Kept distinct from LatencyMs so a
@@ -14,7 +15,7 @@ public sealed record FakeChatClientOptions(
   int TokenLimit = 0,
   TimeSpan? TokenEvaluationWindow = null,
   double Randomness = 0.5,
-  string ResponseTemplate = "[FAKE ANSWER] '{0}' [Request {1} was accepted]",
+  string ResponseTemplate = "'{0}'",
   // Number of characters kept from the generated answer when TruncatedResponse simulates
   // the provider stopping early because it hit its max-output-tokens limit.
   int TruncatedResponseCharacterLimit = 20,

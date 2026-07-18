@@ -45,7 +45,7 @@ public static class FallbackExtensions
     ILogger? logger = null)
   {
     // Inline last-known-good cache: prompt → (response text, timestamp).
-    // Written on every successful primary call; read as Tier 1 degradation.
+    // Written only for complete primary responses; read as Tier 1 degradation.
     // In production, prefer IMemoryCache with a sliding TTL and a size limit.
     ConcurrentDictionary<string, CacheEntry> responseCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -60,7 +60,7 @@ public static class FallbackExtensions
         {
           // [FALLBACK] = the mechanism: an exception escaped the inner pipeline.
           logger?.LogWarning(
-            "[FALLBACK] Triggered by: {ExceptionMessage} — starting degradation cascade",
+            $"[FALLBACK] Degradation started — {{ExceptionMessage}}",
             args.Outcome.Exception?.Message ?? "unknown");
           return ValueTask.CompletedTask;
         },
@@ -76,10 +76,13 @@ public static class FallbackExtensions
           ChatResponse response = await innerClient.GetResponseAsync(
             messages, options, resilienceContext.CancellationToken);
 
-          // Keep the cache warm on every successful primary response. Only genuine
-          // primary successes reach this line — fallback results never pass through
-          // the execute callback.
-          responseCache[GetCacheKey(messages)] = new CacheEntry(response.Text, DateTimeOffset.UtcNow);
+          // Only a normal model completion is last-known-good. Truncated or otherwise
+          // incomplete responses must not displace a complete cached answer.
+          if (response.FinishReason == ChatFinishReason.Stop)
+          {
+            string prompt = messages.LastOrDefault(m => m.Role == ChatRole.User)?.Text?.Trim() ?? string.Empty;
+            responseCache[prompt] = new CacheEntry(response.Text, DateTimeOffset.UtcNow);
+          }
 
           return response;
         }
@@ -104,48 +107,58 @@ public static class FallbackExtensions
     {
       IEnumerable<ChatMessage> messages = args.Context.Properties.GetValue(MessagesKey, []);
       ChatOptions? chatOptions = args.Context.Properties.GetValue(ChatOptionsKey, null);
-      string userPrompt = GetCacheKey(messages);
+      string userPrompt = messages.LastOrDefault(m => m.Role == ChatRole.User)?.Text?.Trim() ?? string.Empty;
 
       // --- Tier 1: Cached last-known-good response --------------------------------
       if (responseCache.TryGetValue(userPrompt, out CacheEntry? cached))
       {
         TimeSpan age = DateTimeOffset.UtcNow - cached.CachedAt;
+        string cacheDescription = $"Cached response ({age.TotalSeconds:F1} s old).";
 
         // [FALLBACK: TIER 1] = the quality result: caller receives a cached, possibly stale response.
         logger?.LogWarning(
-          "[FALLBACK: TIER 1] Cache hit — serving cached last-known-good response ({AgeSeconds:F1}s old)",
-          age.TotalSeconds);
-        return Outcome.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
-          $"[CACHED {age.TotalSeconds:F1}s ago] {cached.ResponseText}")));
+          $"[FALLBACK: TIER 1] {{Message}}",
+          cacheDescription);
+        return Outcome.FromResult(new ChatResponse(new ChatMessage(
+          ChatRole.Assistant,
+          $"[FALLBACK: TIER 1] {cacheDescription} {cached.ResponseText}")));
       }
 
       logger?.LogWarning(
-        "[FALLBACK: TIER 1] Cache miss — no cached response available for this prompt (send a different prompt to exercise Tier 2/3)");
+        $"[FALLBACK: TIER 1] Cache miss — trying secondary provider.");
 
       // --- Tier 2: Secondary (downgraded) model ----------------------------------
       try
       {
         ChatResponse secondaryResponse = await secondary.GetResponseAsync(
           messages, chatOptions, args.Context.CancellationToken);
+        const string secondaryDescription = "Secondary provider response.";
 
         // [FALLBACK: TIER 2] = the quality result: caller receives a downgraded-model response.
-        logger?.LogWarning("[FALLBACK: TIER 2] Secondary model responded — caller receives downgraded response");
-        return Outcome.FromResult(secondaryResponse);
+        logger?.LogWarning(
+          $"[FALLBACK: TIER 2] {{Message}}",
+          secondaryDescription);
+        return Outcome.FromResult(new ChatResponse(new ChatMessage(
+          ChatRole.Assistant,
+          $"[FALLBACK: TIER 2] {secondaryDescription} {secondaryResponse.Text}")));
       }
       catch (Exception secondaryEx) when (secondaryEx is not OperationCanceledException)
       {
         // [FALLBACK: TIER 2] = the mechanism: secondary model failed too — cascade continues to Tier 3.
-        logger?.LogError("[FALLBACK: TIER 2] Secondary model failed: {Exception} — falling through to Tier 3",
+        logger?.LogWarning(
+          $"[FALLBACK: TIER 2] Secondary failed — using static response; {{Message}}",
           secondaryEx.Message);
       }
 
       // --- Tier 3: Static degraded message ---------------------------------------
       // [FALLBACK: TIER 3] = the quality result: caller receives a static degraded message.
-      logger?.LogError("[FALLBACK: TIER 3] All options exhausted — returning static degraded message");
-      return Outcome.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, degradedMessage)));
+      const string staticDescription = "Static degraded response.";
+      logger?.LogWarning(
+        $"[FALLBACK: TIER 3] {{Message}}",
+        staticDescription);
+      return Outcome.FromResult(new ChatResponse(new ChatMessage(
+        ChatRole.Assistant,
+        $"[FALLBACK: TIER 3] {staticDescription} {degradedMessage}")));
     }
   }
-
-  private static string GetCacheKey(IEnumerable<ChatMessage> messages)
-    => messages.LastOrDefault(m => m.Role == ChatRole.User)?.Text?.Trim() ?? string.Empty;
 }

@@ -46,14 +46,14 @@ public static class RateLimiterExtensions
           // is a simple, always-correct worst-case retry-after estimate for this sample.
           TimeSpan retryAfter = window;
           int retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
+          string rejectionMessage =
+            $"Rate limit reached: {permitLimit} requests per {window.TotalSeconds:0} s. Retry in ~{retryAfterSeconds} s.";
 
           logger?.LogWarning(
-            "[RATE LIMITER] Local budget exhausted ({PermitLimit} per {WindowSeconds}s). Retry after approximately {RetryAfterSeconds} second(s). Rejecting WITHOUT calling the provider.",
-            permitLimit, window.TotalSeconds, retryAfterSeconds);
+            $"[RATE LIMITER] [429 Too Many Requests] {{Message}}",
+            rejectionMessage);
 
-          throw new RateLimitRejectedException(
-            $"Client-side rate limit exceeded: {permitLimit} requests per {window.TotalSeconds:0}s. Retry after approximately {retryAfterSeconds} second(s).",
-            retryAfter);
+          throw new RateLimitRejectedException(rejectionMessage, retryAfter);
         }
 
         var response = await innerClient.GetResponseAsync(messages, options, cancellationToken);

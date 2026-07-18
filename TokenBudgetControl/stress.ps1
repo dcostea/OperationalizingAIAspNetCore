@@ -33,14 +33,14 @@ function Invoke-Chat {
   try {
 $r = Invoke-RestMethod -Uri "$base/chat" -Method Post `
  -ContentType "application/json" -Body $body -SkipCertificateCheck
-Write-Host "200 OK  answer: $($r.answer)" -ForegroundColor Green
+Write-Host "[200 OK]  answer: $($r.answer)" -ForegroundColor Green
   }
   catch {
 $code = $_.Exception.Response?.StatusCode.value__ ?? "ERR"
 $errBody = $_.ErrorDetails.Message | ConvertFrom-Json -ErrorAction SilentlyContinue
 $retryAfter = $errBody.retryAfterSeconds
 $retryAfterText = $retryAfter ? "retry after ~${retryAfter}s" : "no retry-after (request could never fit the budget)"
-Write-Host "$code  title: $($errBody.title)  ($retryAfterText)" -ForegroundColor Yellow
+Write-Host "[$code]  title: $($errBody.title)  ($retryAfterText)" -ForegroundColor Yellow
   }
 }
 
@@ -55,18 +55,18 @@ function Show-Stats {
 # 200-token budget / 42 cost per call -> ~4 calls fit before the budget is exhausted
 #
 # OBSERVE in this terminal:
-#   Requests 1-4:  "200 OK  answer: ..."     <- within budget, provider called
+#   Requests 1-4:  "[200 OK]  answer: ..."     <- within budget, provider called
 #   Requests 5-8:  "429  title: The request was rejected by the client-side token budget..."
 #                  "(retry after ~Xs)"        <- X seconds until the 20-second window resets
 #
 # OBSERVE in the app console (Serilog):
-#   [OK]           Chat request succeeded: ...           <- accepted calls
-#   [TOKEN BUDGET] Chat request rejected locally - the local token budget is exhausted...
+#   [HTTP REQUEST N] Completed — ...           <- accepted calls
+#   [HTTP REQUEST N] Rejected locally by the token budget - the local token budget is exhausted...
 #                                                        <- rejected calls, provider NOT called
 #
 # OBSERVE in /stats after the burst — the key point:
-#   totalCalls            ~= 4  (provider was called at most 4 times)
-#   successfulCalls       ~= 4
+#   totalProviderCalls            ~= 4  (provider was called at most 4 times)
+#   successfulProviderCalls       ~= 4
 #   tokenRateLimitedCalls == 0  <- the provider's own token quota was NEVER reached
 #                                   because the client middleware blocked the over-budget calls
 $shortPrompt = "Explain throughput limits in one paragraph"
@@ -92,10 +92,10 @@ Show-Stats
 #
 # OBSERVE in the app console:
 #   [TOKEN BUDGET] Request needs an estimated 212 tokens, which exceeds the entire
-#                  200-token budget. Rejecting WITHOUT calling the provider.
+#                  200-token budget. Rejected locally — provider not called.
 #
 # OBSERVE in /stats:
-#   totalCalls unchanged from Demo 1  (the oversized request never reached the provider)
+#   totalProviderCalls unchanged from Demo 1  (the oversized request never reached the provider)
 #
 # Restart the app (or wait 20 s) before running so Demo 1 does not skew the window.
 $longPrompt = "This is a very long prompt used to demonstrate token-budget admission control. " * 10
@@ -107,8 +107,8 @@ Show-Stats
 # —— Demo 3: the window resets ————————————————————————————————————————————————
 # Wait for the 20-second window to expire, then a short request succeeds again.
 #
-# OBSERVE in this terminal: "200 OK  answer: ..." after the sleep
-# OBSERVE in /stats: estimatedTokensInCurrentWindow resets, successfulCalls increments again
+# OBSERVE in this terminal: "[200 OK]  answer: ..." after the sleep
+# OBSERVE in /stats: estimatedProviderTokensInCurrentWindow resets, successfulProviderCalls increments again
 #
 # Write-Host "`n=== DEMO 3: after the window resets ===" -ForegroundColor Green
 # Start-Sleep -Seconds 20

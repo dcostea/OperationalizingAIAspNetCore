@@ -47,18 +47,20 @@ public static class CircuitBreakerExtensions
         OnOpened = args =>
         {
           logger?.LogWarning(
-            "[CIRCUIT STATE: OPEN] Circuit opened for {BreakDuration}s — too many failures detected",
+            $"[CIRCUIT OPEN] Failure threshold exceeded — retry in {{BreakDuration}} s.",
             args.BreakDuration.TotalSeconds);
           return ValueTask.CompletedTask;
         },
         OnHalfOpened = _ =>
         {
-          logger?.LogWarning("[CIRCUIT STATE: HALF-OPEN] Sending one probe request to test provider health...");
+          logger?.LogWarning(
+            $"[CIRCUIT HALF-OPEN] Testing provider health with one probe.");
           return ValueTask.CompletedTask;
         },
         OnClosed = _ =>
         {
-          logger?.LogInformation("[CIRCUIT STATE: CLOSED] Circuit closed — provider is healthy again");
+          logger?.LogInformation(
+            $"[CIRCUIT CLOSE] Probe succeeded — provider calls resumed.");
           return ValueTask.CompletedTask;
         }
       })
@@ -67,11 +69,22 @@ public static class CircuitBreakerExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        ChatResponse response = await pipeline.ExecuteAsync(
-          async token => await innerClient.GetResponseAsync(messages, options, token),
-          cancellationToken);
+        try
+        {
+          ChatResponse response = await pipeline.ExecuteAsync(
+            async token => await innerClient.GetResponseAsync(messages, options, token),
+            cancellationToken);
 
-        return response;
+          return response;
+        }
+        catch (BrokenCircuitException exception)
+        {
+          const string rejectionMessage = "Circuit open: provider calls are paused. Retry later.";
+          logger?.LogWarning(
+            $"[CIRCUIT OPEN] [503 Service Unavailable] {{Message}}",
+            rejectionMessage);
+          throw new BrokenCircuitException(rejectionMessage, exception);
+        }
       },
       getStreamingResponseFunc: null);
   }

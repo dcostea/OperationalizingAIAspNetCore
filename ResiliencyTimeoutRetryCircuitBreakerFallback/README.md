@@ -6,7 +6,7 @@ Demonstrates **graceful degradation**: fallback + circuit breaker + retry + time
 
 - **Pattern**: Fallback → Circuit Breaker → Retry → Timeout
 - **Scenario**: Tests how to keep serving users even when the primary AI provider fails
-- **Learning**: Fallback ensures the caller always gets a 200 OK response, trading answer quality for availability
+- **Learning**: Fallback ensures the caller always gets a [200 OK] response, trading answer quality for availability
 
 ## Architecture
 
@@ -31,7 +31,7 @@ The fallback policy **catches all exceptions** from the primary pipeline and:
 2. **Tier 2**: Calls a secondary (downgraded) AI model via a separate chat client
 3. **Tier 3**: Returns a static degraded-service message
 
-Result: **The caller always receives 200 OK**, with varying answer quality.
+Result: **The caller always receives [200 OK]**, with varying answer quality.
 
 ## Running the Demo
 
@@ -57,7 +57,7 @@ The fake provider can simulate three transient failure scenarios. Switch between
 ### 1. CyclicServerError + RandomServerError (Default)
 **Configuration**: `appsettings.json`
 
-**Primary**: Fails on calls 1, 2, 3; succeeds on call 4 (pattern: `requestNumber % 4 != 0`)
+**Primary**: Fails on calls 1, 2, 3; succeeds on call 4 (pattern: `providerCallNumber % 4 != 0`)
 **Secondary**: Succeeds with 50% probability (100% with default `Scenario=None`)
 
 **Run**:
@@ -68,102 +68,52 @@ dotnet run
 **Behavior**:
 - Primary circuit breaker opens when >50% of calls fail in last 10s with ≥3 samples
 - Once open, fallback activates:
-  - Tier 1: Returns cached response (if available from previous success)
+  - Tier 1: Logs a cache hit and returns the cached response (if available from previous success)
   - Tier 2: Calls secondary provider (succeeds ~50% probability)
   - Tier 3: Returns static degraded message if secondary also fails
-- **Result**: ALL requests return 200 OK (no 500, 502, or 503 errors)
+- **Result**: ALL requests return [200 OK] (no 500, 502, or 503 errors)
 
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-200 OK  answer: Fake answer to: 'Hello, what is ...'. Request 1 was accepted.
+[200 OK]  answer: 'Hello, what is ...'
 
 --- Request 2 of 8 ---
-200 OK  [DEGRADED] Fallback to secondary. Fake answer to: 'Hello, what is ...'. Request 2 handled by secondary.
+[200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: 'Hello, what is ...'. Request 2 handled by secondary.
 
 --- Request 3 of 8 ---
-200 OK  [DEGRADED] Fallback to secondary. Fake answer to: 'Hello, what is ...'. Request 3 handled by secondary.
+[200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: 'Hello, what is ...'. Request 3 handled by secondary.
 
 --- Request 4 of 8 ---
-200 OK  answer: Fake answer to: 'Hello, what is ...'. Request 4 was accepted. [primary recovered]
+[200 OK]  answer: 'Hello, what is ...' [primary recovered]
 ```
 
 **App Logs**:
 ```
 [CIRCUIT] Ratio exceeded. Opening circuit.
 [FALLBACK] Primary circuit open. Tier 1 (cache) miss. Trying Tier 2 (secondary).
+[FALLBACK: TIER 1] Cache hit — returning cached response; age 3.1 s.
 [OK] Fallback to secondary succeeded. Answer: [DEGRADED MODEL] ...
 [FALLBACK] Primary circuit recovering. Next request will probe.
 [OK] Primary recovered. Returned to Tier 0 (primary).
 ```
 
 **Stats** (from `/stats` endpoint):
-- `primary.totalCalls` — Calls made to primary before circuit opens
-- `primary.circuitBreakerRejections` — Requests blocked by open circuit
-- `secondary.successfulCalls` — Fallback activations that hit secondary
+- `primary.totalProviderCalls` — Calls made to primary before circuit opens
+- `secondary.successfulProviderCalls` — Fallback activations that hit secondary
 
 **Lesson**: Fallback tiers provide a graceful degradation path. Users get _something_, even when the primary fails.
 
 ---
 
-### 2. RequestTimeout (Primary Returns 408)
-**Configuration**: `appsettings.RequestTimeout.json`
-
-**Primary**: Returns 408 Request Timeout on every call
-**Secondary**: Succeeds with 50% probability
-
-**Run**:
-```bash
-$env:FakeChatClient__Scenario="RequestTimeout"
-dotnet run
-```
-
-**Behavior**:
-- 100% failure rate from primary (408 is transient → retry tries 3 times per request)
-- After 3 failed calls with 100% failure ratio → primary circuit opens immediately
-- All subsequent requests immediately trigger fallback (no retry waste)
-- Fallback cascade:
-  - Tier 1: Cached response (if available)
-  - Tier 2: Secondary provider (50% success)
-  - Tier 3: Static message if all tiers fail
-
-**What You'll See**:
-```
---- Request 1 of 8 ---
-200 OK  answer: Fake answer to: ... [primary succeeded on first try if lucky with retries]
-
---- Request 2 of 8 ---
-200 OK  [DEGRADED] Fallback to secondary. Fake answer to: ...
-
---- Request 3 of 8 ---
-200 OK  [DEGRADED] Fallback to secondary. Fake answer to: ...
-
---- Request 4 of 8 ---
-200 OK  The AI service is temporarily unavailable. Please try again later. [static Tier 3]
-```
-
-**App Logs**:
-```
-[RETRY] Attempt #1 scheduled. Delay: 300ms. Reason: 408 Request Timeout
-[RETRY] Attempt #2 scheduled. Delay: 600ms. Reason: 408 Request Timeout
-[CIRCUIT] Ratio exceeded. Calls sampled: 3, Failure ratio: 100%. Opening circuit.
-[FALLBACK] Primary circuit open. Trying Tier 2 (secondary).
-[FALLBACK] Secondary also failed. Returning Tier 3 (static message).
-```
-
-**Lesson**: A service that deterministically returns 408 is in trouble. Fallback immediately shifts to secondary without wasting retries.
-
----
-
-### 3. NoResponse (Primary Returns Status 0)
-**Configuration**: `appsettings.NoResponse.json`
+### ServiceUnavailable (Primary Returns HTTP 503)
 
 **Primary**: Returns status 0 (network failure) on every call
 **Secondary**: Succeeds with 50% probability
 
 **Run**:
 ```bash
-$env:FakeChatClient__Scenario="NoResponse"
+$env:FakeChatClientOptions__Scenario="ServiceUnavailable"
 dotnet run
 ```
 
@@ -176,16 +126,16 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-200 OK  answer: Fake answer to: ... [if retries land on a success]
+[200 OK]  answer: Fake answer to: ... [if retries land on a success]
 
 --- Request 2 of 8 ---
-200 OK  [DEGRADED] Fallback to secondary. Fake answer to: ...
+[200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: ...
 
 --- Request 3 of 8 ---
-200 OK  The AI service is temporarily unavailable. Please try again later. [secondary failed]
+[200 OK]  The AI service is temporarily unavailable. Please try again later. [secondary failed]
 
 --- Request 4 of 8 ---
-200 OK  [DEGRADED] Fallback to secondary. Fake answer to: ... [secondary succeeded]
+[200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: ... [secondary succeeded]
 ```
 
 **Lesson**: Network failures instantly trigger fallback. Waiting for retries and timeouts is wasteful—fallback detects the circuit open and redirects immediately.
@@ -210,23 +160,21 @@ curl -sk https://localhost:49378/stats | jq .
 ```
 
 **Look for**:
-- `primary.totalCalls` vs. `primary.circuitBreakerRejections` — Once circuit opens, totalCalls plateaus, rejections grow
-- `secondary.successfulCalls` — Count of Tier 2 activations
-- `inFlight` — Should reach 0 after all requests settle
+- `secondary.successfulProviderCalls` — Count of Tier 2 activations
+- `failedProviderCalls` — Should reach 0 after all requests settle
 
 **Example**:
 ```json
 {
   "primary": {
-	"totalCalls": 8,
-	"successfulCalls": 1,
-	"circuitBreakerRejections": 4
+	"totalProviderCalls": 8,
+	"successfulProviderCalls": 1,
   },
   "secondary": {
-	"totalCalls": 3,
-	"successfulCalls": 2
+	"totalProviderCalls": 3,
+	"successfulProviderCalls": 2
   },
-  "inFlight": 0
+  "failedProviderCalls": 0
 }
 ```
 
@@ -258,4 +206,3 @@ Example:
 Primary: GPT-4 (fast, accurate, expensive)
 Secondary: GPT-3.5 or Llama (cheaper, slightly slower, good enough)
 Tier 3: "I'm experiencing high load. Here's a sample response: ..."
-```

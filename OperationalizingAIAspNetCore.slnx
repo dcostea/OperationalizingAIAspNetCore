@@ -35,5 +35,6 @@
   <Folder Name="/Shared/">
     <Project Path="FakeChatClientKit/FakeChatClientKit.csproj" />
     <Project Path="ResiliencyMiddleware/ResiliencyMiddleware.csproj" Id="077656f8-d9d3-fe76-dd35-aa88b6986a2f" />
+    <Project Path="SharedBehavior.Tests/SharedBehavior.Tests.csproj" />
   </Folder>
 </Solution>

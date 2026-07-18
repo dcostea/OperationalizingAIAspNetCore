@@ -35,12 +35,12 @@ cd ResiliencyTimeout
 
 ## Scenario Matrix
 
-The fake provider can simulate three transient failure modes. Switch between them to see how the timeout strategy handles different types of failures:
+The fake provider can simulate two failure modes and one success mode. Switch between them to see how the timeout strategy handles different types of responses:
 
 ### 1. SlowResponse (Default)
 **Configuration**: `appsettings.json`
 
-Simulates **client-side latency**: FakeChatClient randomly sends slow responses that exceed the timeout window.
+Simulates **client-side latency**: FakeChatClient responds with a [504 Gateway Timeout] due to exceeding the 2-second timeout window.
 
 **Run**:
 ```bash
@@ -48,41 +48,39 @@ dotnet run
 ```
 
 **Behavior**:
-- ~50% of requests exceed the 2s timeout → 504 Gateway Timeout
-- ~50% of requests complete within timeout → 200 OK
-- Mix of successes and failures on each run
+- Every request exceeds the 2s timeout → [504 Gateway Timeout]
 
 **What You'll See**:
 ```
 --- Request 1 of 5 ---
-200 OK  answer: Fake answer to: 'Hello, what is the weather today?'. Request 1 was accepted.
+504  title: The request timed out waiting for the AI provider.
 
 --- Request 2 of 5 ---
 504  title: The request timed out waiting for the AI provider.
 
 --- Request 3 of 5 ---
-200 OK  answer: Fake answer to: 'Hello, what is the weather today?'. Request 3 was accepted.
+504  title: The request timed out waiting for the AI provider.
 ```
 
 **Lesson**: Timeout bounds how long to wait for an answer. When the client doesn't hear back within the window, it gives up.
 
 ---
 
-### 2. RequestTimeout
-**Configuration**: `appsettings.RequestTimeout.json`
+### 2. ServiceUnavailable
+**Configuration override**: environment variable
 
-Simulates **server-side timeout response**: FakeChatClient responds with HTTP 408 (Request Timeout) on every call.
+Simulates **network failure**: FakeChatClient returns status 0 (no HTTP response) on every call, representing dropped connections or DNS failures.
 
 **Run**:
 ```bash
-$env:FakeChatClient__Scenario="RequestTimeout"
+$env:FakeChatClientOptions__Scenario="ServiceUnavailable"
 dotnet run
 ```
 
 **Behavior**:
-- Every call returns 408 (transient, per `IsTransient()` method)
-- Timeout layer treats it as a transient fault
-- Result: 504 Gateway Timeout (timeout strategy doesn't distinguish 408 from other transients)
+- Every call fails with status 0 (transient, per `IsTransient()` method)
+- Timeout layer handles it as a transient network failure
+- Result: [504 Gateway Timeout]
 
 **What You'll See**:
 ```
@@ -93,35 +91,6 @@ dotnet run
 504  title: The request timed out waiting for the AI provider.
 
 --- Request 3 of 5 ---
-504  title: The request timed out waiting for the AI provider.
-```
-
-**Lesson**: Distinguish server saying "I timed out" (408) from client timeout (slow latency). Both are transient, but they're different failure modes.
-
----
-
-### 3. NoResponse
-**Configuration**: `appsettings.NoResponse.json`
-
-Simulates **network failure**: FakeChatClient returns status 0 (no HTTP response) on every call, representing dropped connections or DNS failures.
-
-**Run**:
-```bash
-$env:FakeChatClient__Scenario="NoResponse"
-dotnet run
-```
-
-**Behavior**:
-- Every call fails with status 0 (transient, per `IsTransient()` method)
-- Timeout layer handles it as a transient network failure
-- Result: 504 Gateway Timeout
-
-**What You'll See**:
-```
---- Request 1 of 5 ---
-504  title: The request timed out waiting for the AI provider.
-
---- Request 2 of 5 ---
 504  title: The request timed out waiting for the AI provider.
 ```
 
@@ -129,10 +98,35 @@ dotnet run
 
 ---
 
+### 3. None (Successful Requests)
+**Configuration**: N/A
+
+By default, without any faulty simulation, the client should receive timely responses.
+
+**Expected Behavior**:
+- All requests complete successfully within the timeout window → [200 OK]
+
+**What You'll See**:
+
+```
+--- Request 1 of 5 ---
+[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 1 succeeded]
+
+--- Request 2 of 5 ---
+[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 2 succeeded]
+
+--- Request 3 of 5 ---
+[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 3 succeeded]
+```
+
+**Lesson**: When the provider is healthy and responds in a timely manner, requests succeed as expected.
+
+---
+
 ## Key Insights
 
 1. **Timeout is Defensive**: Even if the provider is healthy, a timeout bounds worst-case latency.
-2. **Transient vs. Deterministic**: All three scenarios (SlowResponse 50%, RequestTimeout 100%, NoResponse 100%) are transient per `IsTransient()`, but they have different characteristics.
+2. **Latency vs. API failure**: `SlowResponse` exercises the caller's timeout, while `ServiceUnavailable` is a documented transient OpenAI HTTP 503 response.
 3. **Single Strategy Limitation**: A timeout alone can't distinguish between temporary glitches and systemic failures. Module 2 (Retry) and Module 3 (Circuit Breaker) add sophistication.
 
 ---
@@ -146,9 +140,11 @@ curl -sk https://localhost:49278/stats | jq .
 ```
 
 **Key fields**:
-- `totalCalls` — Number of calls made to the provider
-- `successfulCalls` — Calls that returned 200 within the timeout window
-- `inFlight` — Calls currently being processed (should be 0 after test finishes)
+- `totalProviderCalls` — Number of calls made to the provider
+- `successfulProviderCalls` — Calls that returned 200 within the timeout window
+- `failedProviderCalls` — Calls that failed, including those that timed out
+
+Timed-out provider calls count as failed. Monitor these metrics to gauge the impact of the timeout strategy.
 
 ---
 

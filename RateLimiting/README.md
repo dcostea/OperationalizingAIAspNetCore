@@ -93,12 +93,12 @@ For a repeatable demo, use `stress.ps1` from Developer PowerShell in Visual Stud
 
 The script sends a burst of 8 sequential requests inside one 10-second window:
 
-- requests `1-5` -> `200 OK` (accepted by the client middleware, provider called and succeeds)
+- requests `1-5` -> `[200 OK]` (accepted by the client middleware, provider called and succeeds)
 - requests `6-8` -> `429` (rejected by the **client** middleware, provider never called)
 
 ## What to observe
 
-- The app console logs make the source of every `429` explicit: `[OK]`, `[RATE LIMITER]` (client), and `[PROVIDER 429]` (downstream).
+- The app console logs make the source of every `429` explicit: `[HTTP REQUEST N] [200 OK] Completed`, `[HTTP REQUEST N] [429 Too Many Requests] Rejected locally` (client), and `[HTTP REQUEST N] [429 Too Many Requests] Rejected by provider` (downstream).
 - Client-side rejections include a `Retry-After` header computed from the limiter's own lease metadata.
 - `/stats` proves the client middleware is doing its job: `RequestRateLimitedCalls` (the provider's own counter) stays at **0** because the provider never sees more traffic than it would accept.
 

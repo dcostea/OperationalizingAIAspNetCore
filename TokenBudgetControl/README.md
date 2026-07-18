@@ -105,7 +105,7 @@ The script runs two demos:
 
 ## What to observe
 
-- The app console logs make the source of every `429` explicit: `[OK]`, `[TOKEN BUDGET]` (client), and `[PROVIDER 429]` (downstream).
+- The app console logs make the source of every `429` explicit: `[HTTP REQUEST N] [200 OK] Completed`, `[HTTP REQUEST N] [429 Too Many Requests] Rejected locally` (client), and `[HTTP REQUEST N] [429 Too Many Requests] Rejected by provider` (downstream).
 - Client-side rejections tell you exactly how long to wait: the JSON body includes a `retryAfterSeconds` field, and the same value is echoed as a `Retry-After` HTTP header, both computed from the limiter's own lease metadata. It is `null` when the request could never fit the budget at all, even in a freshly reset window — waiting will not help, the prompt itself needs to shrink.
 - Short prompts pass more often than large prompts, because the limiter meters *estimated token cost*, not request count.
 - `/stats` proves the client middleware is doing its job: `TokenRateLimitedCalls` (the provider's own counter) stays at **0** because the provider never sees more estimated token volume than it would accept.

@@ -54,7 +54,7 @@ dotnet run
 
 **Behavior**:
 - Up to 3 provider calls per logical request (original + 2 retries)
-- With MaxRetryAttempts=2 and FailureProbability=0.5:
+- With MaxRetryAttempts=2 and Randomness=0.5:
   - A request succeeds if ANY of the 3 attempts succeeds (probability ~87.5%)
   - A request fails with 502 only if all 3 attempts return 500 (probability ~12.5%)
 - Exponential backoff: first retry delay 300ms, second 600ms
@@ -62,10 +62,10 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 4 ---
-200 OK  answer: Fake answer to: 'Hello, what is the weather today?'. Request 1 was accepted.
+[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 1 succeeded]
 
 --- Request 2 of 4 ---
-200 OK  answer: Fake answer to: 'Hello, what is the weather today?'. Request 2 was accepted.
+[200 OK]  answer: [Primary provider] 'Hello, what is the weather today?' [Provider call 2 succeeded]
 
 --- Request 3 of 4 ---
 502  title: The request failed - all retries exhausted.
@@ -73,8 +73,8 @@ dotnet run
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 scheduled. Delay: 300ms. Reason: Transient failure
-[RETRY] Attempt #2 scheduled. Delay: 600ms. Reason: Transient failure
+[RETRY] Attempt #1 in 300 ms — Transient failure
+[RETRY] Attempt #2 in 600 ms — Transient failure
 [RETRIES EXHAUSTED] Chat request failed after 3 total attempts.
 ```
 
@@ -82,22 +82,21 @@ dotnet run
 
 ---
 
-### 2. RequestTimeout
-**Configuration**: `appsettings.RequestTimeout.json`
+### 2. SlowResponse
+**Configuration**: `appsettings.SlowResponse.json`
 
-Simulates **server-side timeout**: FakeChatClient responds with HTTP 408 (Request Timeout) on every call.
+Simulates **server-side timeout**: FakeChatClient responds slowly, causing a timeout on every call.
 
 **Run**:
 ```bash
-$env:FakeChatClient__Scenario="RequestTimeout"
+$env:FakeChatClientOptions__Scenario="SlowResponse"
 dotnet run
 ```
 
 **Behavior**:
-- 100% failure rate (every call returns 408)
-- 408 is transient per `IsTransient()`, so retry engages
-- All 3 attempts return 408 → 502 Bad Gateway
-- No exponential backoff needed; all attempts fail immediately
+- 100% failure rate (every call times out)
+- Timeout per attempt is 2s (2000ms). With 3 attempts, total request timeout is 6s.
+- All 3 attempts time out → [502 Bad Gateway]
 
 **What You'll See**:
 ```
@@ -113,30 +112,30 @@ dotnet run
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 scheduled. Delay: 300ms. Reason: 408 Request Timeout (transient)
-[RETRY] Attempt #2 scheduled. Delay: 600ms. Reason: 408 Request Timeout (transient)
-[RETRIES EXHAUSTED] all 3 attempts returned 408.
+[RETRY] Attempt #1 in 300 ms — Transient failure
+[RETRY] Attempt #2 in 600 ms — Transient failure
+[RETRIES EXHAUSTED] all 3 attempts timed out.
 ```
 
-**Lesson**: 408 is transient. Retry treats it the same as 500. But if the server is persistently timing out, retries won't help—you need circuit breaker (Module 3).
+**Lesson**: Server took too long to respond. Retry won't help if the server is persistently slow—you need circuit breaker (Module 3).
 
 ---
 
-### 3. NoResponse
-**Configuration**: `appsettings.NoResponse.json`
+### 3. ServiceUnavailable
+**Configuration override**: environment variable
 
 Simulates **network failure**: FakeChatClient returns status 0 (no HTTP response) on every call.
 
 **Run**:
 ```bash
-$env:FakeChatClient__Scenario="NoResponse"
+$env:FakeChatClientOptions__Scenario="ServiceUnavailable"
 dotnet run
 ```
 
 **Behavior**:
 - 100% failure rate (every call fails with status 0)
 - Status 0 is transient per `IsTransient()`, so retry engages
-- All 3 attempts fail with status 0 → 502 Bad Gateway
+- All 3 attempts fail with status 0 → [502 Bad Gateway]
 
 **What You'll See**:
 ```
@@ -149,8 +148,8 @@ dotnet run
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 scheduled. Delay: 300ms. Reason: Network failure (status 0, transient)
-[RETRY] Attempt #2 scheduled. Delay: 600ms. Reason: Network failure (status 0, transient)
+[RETRY] Attempt #1 in 300 ms — Network failure (status 0, transient)
+[RETRY] Attempt #2 in 600 ms — Network failure (status 0, transient)
 [RETRIES EXHAUSTED] all 3 attempts failed with status 0.
 ```
 
@@ -160,10 +159,10 @@ dotnet run
 
 ## Key Insights
 
-1. **Retry Amplifies Success**: For transient, recoverable faults (500, 408, status 0), retry increases overall reliability.
+1. **Retry Amplifies Success**: For transient, recoverable faults (500, status 0), retry increases overall reliability.
 2. **Exponential Backoff**: Delays grow (300ms, 600ms) to avoid thundering herd and give the provider time to recover.
 3. **Timeout + Retry**: Each attempt is bounded by a timeout. If one attempt takes >2s, the next one is retried.
-4. **All Transients Are Equal**: Per `IsTransient()`, 500, 408, and 0 are treated identically by retry logic—there's no special case.
+4. **All Transients Are Equal**: Per `IsTransient()`, 500 and 0 are treated identically by retry logic—there's no special case.
 
 ---
 
@@ -176,10 +175,9 @@ curl -sk https://localhost:49280/stats | jq .
 ```
 
 **Key fields**:
-- `totalCalls` — Total provider calls across all logical requests (will be > # of logical requests due to retries)
-- `successfulCalls` — Logical requests that eventually succeeded
-- `transientServerErrorCalls` — Individual 500 responses
-- `inFlight` — Currently processing calls
+- `totalProviderCalls` — Total provider calls across all logical requests (will be > # of logical requests due to retries)
+- `successfulProviderCalls` — Logical requests that eventually succeeded
+- `failedProviderCalls` — Total failed calls (502 responses)
 
 **Example**:
 - 4 logical requests (stress.ps1 sends 4)

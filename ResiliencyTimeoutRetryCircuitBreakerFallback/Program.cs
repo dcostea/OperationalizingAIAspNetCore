@@ -1,6 +1,7 @@
 using FakeChatClientKit;
 using ResiliencyMiddleware;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using ResiliencyTimeoutRetryCircuitBreakerFallback;
 using Scalar.AspNetCore;
@@ -66,32 +67,46 @@ WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
+int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  int httpRequestId = Interlocked.Increment(ref httpRequestCount);
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST #{HttpRequestId}] Prompt: {Prompt}", httpRequestId, request.Message);
+
   try
   {
-    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
+    ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] Chat response: {Answer}",
+      httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (ClientResultException exception)
   {
-    Log.Error("[ERROR] {Message}", exception.Message);
+    int statusCode = exception.Status > 0
+      ? exception.Status
+      : StatusCodes.Status500InternalServerError;
+    Log.Error(
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed — {Message}",
+      httpRequestId,
+      $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
+      exception.Message);
 
     return Results.Problem(
       title: "The request failed due to a provider error.",
       detail: exception.Message,
-      statusCode: exception.Status > 0 ? exception.Status : StatusCodes.Status500InternalServerError);
+      statusCode: statusCode);
   }
   catch (Exception exception)
   {
-    Log.Error("[UNEXPECTED ERROR] {Message}", exception.Message);
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [500 Internal Server Error] Unexpected failure — {Message}",
+      httpRequestId, exception.Message);
     return Results.Problem(
       title: "The request failed due to an unexpected error.",
       detail: exception.Message,
@@ -113,7 +128,7 @@ app.MapGet("/stats", (
   .WithSummary("Read call statistics for both providers.");
 
 Log.Information(
-  "[START] Fake provider scenarios - PRIMARY: {PrimaryScenario}, SECONDARY: {SecondaryScenario}",
+  "[STARTUP] Provider scenarios — primary: {PrimaryScenario}; secondary: {SecondaryScenario}",
   app.Services.GetRequiredService<FakeChatClient>().Scenario,
   app.Services.GetRequiredKeyedService<FakeChatClient>("secondary").Scenario);
 

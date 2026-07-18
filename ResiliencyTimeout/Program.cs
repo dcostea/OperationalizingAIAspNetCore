@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using FakeChatClientKit;
 using Polly.Timeout;
@@ -40,37 +41,35 @@ builder.Services.AddChatClient(services =>
     .Build();
 });
 
-/*
-For teaching the Timeout pattern specifically, use SlowResponse.
-Why:
-•	The Timeout pattern (e.g., Microsoft.Extensions.Http.Resilience's AddTimeout / Polly's TimeoutStrategy) is a client-side mechanism: the client gives up waiting after a configured duration because the server is taking too long to respond. SlowResponse simulates exactly this — the server is slow (Task.Delay(options.SlowLatencyMs)), and it's up to the client's timeout policy to cut the call short before that delay completes. This lets you demonstrate the client-side TimeoutException/OperationCanceledException firing when SlowLatencyMs exceeds your configured timeout threshold.
-•	RequestTimeout simulates a server-side 408 response — the server already decided it couldn't process the request in time and explicitly told you so via a status code. This is better suited for teaching the Retry pattern (since HTTP 408 is transient per IsTransient: exception.Status == 408) or a Circuit Breaker, not the Timeout pattern itself — there's no client-side waiting/cancellation involved; the exception is thrown immediately.
-In short: | Scenario | What it simulates | Best pattern to teach | |---|---|---| | SlowResponse | Client waits too long for a response | Timeout | | RequestTimeout | Server explicitly signals it couldn't finish in time (408) | Retry (transient fault handling) |
-If you want to demonstrate both together (a realistic resilience pipeline), you could show SlowResponse triggering a client Timeout strategy, which then triggers a Retry strategy — while RequestTimeout shows retry-on-transient-408 without needing a timeout at all. 
- */
-
 builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
+int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
   [FromBody] ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  int httpRequestId = Interlocked.Increment(ref httpRequestCount);
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST #{HttpRequestId}] Prompt: {Prompt}", httpRequestId, request.Message);
+
   try
   {
-    ChatResponse response = await chatClient.GetResponseAsync(request.Message,
+    ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[OK] Chat request succeeded: {Answer}", response.Text);
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] Chat response: {Answer}",
+      httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (TimeoutRejectedException exception)
   {
-    Log.Error("[TIMEOUT] Chat request timed out: {Message}", exception.Message);
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] Timed out — {Message}",
+      httpRequestId, exception.Message);
 
     return Results.Problem(
       title: "The request timed out waiting for the AI provider.",
@@ -79,12 +78,19 @@ app.MapPost("/chat", async (
   }
   catch (ClientResultException exception)
   {
-    Log.Error("[ERROR] {Message}", exception.Message);
+    int statusCode = exception.Status > 0
+      ? exception.Status
+      : StatusCodes.Status500InternalServerError;
+    Log.Error(
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed — {Message}",
+      httpRequestId,
+      $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
+      exception.Message);
 
     return Results.Problem(
       title: "The request failed.",
       detail: exception.Message,
-      statusCode: exception.Status > 0 ? exception.Status : StatusCodes.Status500InternalServerError);
+      statusCode: statusCode);
   }
 })
   .WithName("Chat")
@@ -94,6 +100,6 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) => Results.Ok(fakeChatClien
   .WithName("Stats")
   .WithSummary("Read the fake provider's call statistics.");
 
-Log.Information("[START] Fake provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+Log.Information("[STARTUP] Primary provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

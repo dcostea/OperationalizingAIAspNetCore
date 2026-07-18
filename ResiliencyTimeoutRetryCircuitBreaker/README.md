@@ -20,7 +20,7 @@ IChatClient
 
 **Pipeline**: CircuitBreaker (outermost) → Retry → Timeout → Provider (innermost)
 
-The circuit breaker wraps the retry layer. When the overall failure ratio exceeds a threshold, the breaker **opens** and immediately returns 503 Service Unavailable without calling the provider.
+The circuit breaker wraps the retry layer. When the overall failure ratio exceeds a threshold, the breaker **opens** and immediately returns [503 Service Unavailable] without calling the provider.
 
 ## Running the Demo
 
@@ -30,7 +30,7 @@ cd ResiliencyTimeoutRetryCircuitBreaker
 dotnet run
 ```
 
-The API starts listening on `https://localhost:49282`.
+The API starts listening on `https://localhost:49276`.
 
 ### Running the Stress Test
 In a separate terminal:
@@ -41,7 +41,7 @@ cd ResiliencyTimeoutRetryCircuitBreaker
 
 ## Scenario Matrix
 
-The fake provider can simulate three transient failure modes. Switch between them to see how the circuit breaker protects against sustained failures:
+The fake provider can simulate five transient failure modes. Switch between them to see how the circuit breaker protects against sustained failures:
 
 ### 1. CyclicServerError (Default)
 **Configuration**: `appsettings.json`
@@ -67,7 +67,7 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-200 OK  answer: Fake answer (call 4 succeeded, retry helped)
+[200 OK]  answer: Fake answer (call 4 succeeded, retry helped)
 
 --- Request 2 of 8 ---
 502  title: The request failed - all retries exhausted.
@@ -93,61 +93,97 @@ dotnet run
 
 ---
 
-### 2. RequestTimeout
-**Configuration**: `appsettings.RequestTimeout.json`
+### 2. RandomServerError
+**Configuration**: `appsettings.RandomServerError.json`
 
-Simulates **deterministic server-side timeout**: FakeChatClient returns HTTP 408 on every call.
+Simulates **random 500 errors**: FakeChatClient returns HTTP 500 with 50% probability, 200 otherwise.
 
 **Run**:
 ```bash
-$env:FakeChatClient__Scenario="RequestTimeout"
+$env:FakeChatClientOptions__Scenario="RandomServerError"
 dotnet run
 ```
 
 **Behavior**:
-- 100% failure rate (408 on every call)
-- 408 is transient, so retry tries all 3 attempts per logical request
-- After 3 failed calls with 100% failure ratio → breaker opens immediately
-- Subsequent requests get 503 Service Unavailable without retry
+- Varies: ~0-50% failure rate depending on randomness
+- Circuit breaker opens if failures exceed 50% in sampling window
+- Expected failed call pattern: 1-2-3, 1-2, or 1 (depending on randomness)
+- Subsequent requests get [503 Service Unavailable] if circuit is open
 
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-502  title: The request failed - all retries exhausted.
+[200 OK]  answer: Fake answer (call succeeded, retry helped)
 
 --- Request 2 of 8 ---
 502  title: The request failed - all retries exhausted.
 
 --- Request 3 of 8 ---
-502  title: The request failed - all retries exhausted.
-
---- Request 4 of 8 ---
 503  title: Service unavailable (circuit is open).
 
---- Request 5 of 8 ---
+--- Request 4 of 8 ---
 503  title: Service unavailable (circuit is open).
 ```
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 scheduled. Delay: 300ms. Reason: 408 Request Timeout
-[RETRY] Attempt #2 scheduled. Delay: 600ms. Reason: 408 Request Timeout
-[CIRCUIT] Ratio exceeded. Calls sampled: 3, Failure ratio: 100%. Opening circuit.
+[CIRCUIT] Ratio exceeded. Calls sampled: 3, Failure ratio: 67%. Opening circuit.
 [CIRCUIT] Circuit is open. Rejecting request without calling provider.
 ```
 
-**Lesson**: A service that consistently returns 408 is unhealthy. The circuit breaker detects this and protects your system from waste.
+**Lesson**: The circuit breaker quickly opens on sustained random failures, protecting the system from slow recovery patterns.
 
 ---
 
-### 3. NoResponse
-**Configuration**: `appsettings.NoResponse.json`
+### 3. SlowResponse
+**Configuration**: `appsettings.SlowResponse.json`
+
+Simulates **slow server response**: FakeChatClient takes 2 seconds and then returns HTTP 200.
+
+**Run**:
+```bash
+$env:FakeChatClientOptions__Scenario="SlowResponse"
+dotnet run
+```
+
+**Behavior**:
+- 100% success rate (HTTP 200), but with high latency (2 seconds)
+- After one slow response, the breaker opens if delay exceeds timeout
+- Subsequent requests get [503 Service Unavailable] if circuit is open
+
+**What You'll See**:
+```
+--- Request 1 of 8 ---
+[200 OK]  answer: Fake answer (call succeeded)
+
+--- Request 2 of 8 ---
+[200 OK]  answer: Fake answer (call succeeded)
+
+--- Request 3 of 8 ---
+503  title: Service unavailable (circuit is open).
+
+--- Request 4 of 8 ---
+503  title: Service unavailable (circuit is open).
+```
+
+**App Logs**:
+```
+[Timeout] Request timed out.
+[CIRCUIT] Circuit is open. Rejecting request without calling provider.
+```
+
+**Lesson**: The circuit breaker also protects against slow but successful responses that can exhaust resources.
+
+---
+
+### 4. ServiceUnavailable
+**Configuration override**: environment variable
 
 Simulates **persistent network failure**: FakeChatClient returns status 0 on every call.
 
 **Run**:
 ```bash
-$env:FakeChatClient__Scenario="NoResponse"
+$env:FakeChatClientOptions__Scenario="ServiceUnavailable"
 dotnet run
 ```
 
@@ -155,7 +191,7 @@ dotnet run
 - 100% failure rate (status 0 on every call)
 - Status 0 is transient, so retry tries all 3 attempts
 - After 3 failed calls with 100% failure ratio → breaker opens immediately
-- Subsequent requests get 503 Service Unavailable
+- Subsequent requests get [503 Service Unavailable]
 
 **What You'll See**:
 ```
@@ -174,8 +210,8 @@ dotnet run
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 scheduled. Delay: 300ms. Reason: Network failure (status 0)
-[RETRY] Attempt #2 scheduled. Delay: 600ms. Reason: Network failure (status 0)
+[RETRY] Attempt #1 in 300 ms — Network failure (status 0)
+[RETRY] Attempt #2 in 600 ms — Network failure (status 0)
 [CIRCUIT] Ratio exceeded. Calls sampled: 3, Failure ratio: 100%. Opening circuit.
 [CIRCUIT] Circuit is open. Rejecting request without calling provider.
 ```
@@ -184,12 +220,51 @@ dotnet run
 
 ---
 
+### 5. None
+**Configuration**: `appsettings.None.json`
+
+Simulates **healthy provider**: FakeChatClient always succeeds immediately with HTTP 200.
+
+**Run**:
+```bash
+$env:FakeChatClientOptions__Scenario="None"
+dotnet run
+```
+
+**Behavior**:
+- 100% success rate (HTTP 200)
+- Circuit breaker remains closed
+
+**What You'll See**:
+```
+--- Request 1 of 8 ---
+[200 OK]  answer: Fake answer (call succeeded)
+
+--- Request 2 of 8 ---
+[200 OK]  answer: Fake answer (call succeeded)
+
+--- Request 3 of 8 ---
+[200 OK]  answer: Fake answer (call succeeded).
+
+--- Request 4 of 8 ---
+[200 OK]  answer: Fake answer (call succeeded).
+```
+
+**App Logs**:
+```
+[CIRCUIT] Circuit state changed: Open -> Closed
+```
+
+**Lesson**: In a healthy state, the circuit remains closed, and all requests succeed.
+
+---
+
 ## Key Insights
 
 1. **Circuit Breaker Protects Your System**: Stops wasting resources once a provider is broken.
 2. **Ratio-Based vs. Count-Based**: This circuit uses a **ratio threshold** (Polly's default)—it opens when failures exceed 50% in the sampling window.
 3. **Half-Open Probes**: After BreakDuration (5s), the circuit tries one probe. If it succeeds, the circuit closes; if it fails again, it stays open.
-4. **Transient Detection**: The circuit breaker counts 500, 408, and status 0 as failures equally. All are considered transient, but all trigger the breaker.
+4. **Transient Detection**: The circuit breaker counts 500 and status 0 as failures equally. All are considered transient, but all trigger the breaker.
 
 ---
 
@@ -198,14 +273,13 @@ dotnet run
 After running the stress test, check the `/stats` endpoint:
 
 ```bash
-curl -sk https://localhost:49282/stats | jq .
+curl -sk https://localhost:49276/stats | jq .
 ```
 
 **Key fields**:
-- `totalCalls` — Provider calls actually made (once breaker opens, this stops growing)
-- `successfulCalls` — Requests that succeeded
-- `circuitBreakerRejections` — Requests rejected by open circuit
-- `inFlight` — Currently processing calls
+- `totalProviderCalls` — Provider calls actually made (once breaker opens, this stops growing)
+- `successfulProviderCalls` — Requests that succeeded
+- `failedProviderCalls` — Currently processing calls
 
 ---
 
