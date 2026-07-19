@@ -100,6 +100,6 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) => Results.Ok(fakeChatClien
   .WithName("Stats")
   .WithSummary("Read the fake provider's call statistics.");
 
-Log.Information("[STARTUP] Primary provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

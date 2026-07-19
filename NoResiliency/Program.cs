@@ -71,6 +71,6 @@ app.MapPost("/chat", async (
   .WithName("Chat")
   .WithSummary("Send a prompt to the unprotected IChatClient.");
 
-Log.Information("[STARTUP] Primary provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClientOptions>().Scenario);
+Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClientOptions>().Scenario);
 
 app.Run();

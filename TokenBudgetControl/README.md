@@ -5,7 +5,7 @@ This sample is a complete **.NET 10 ASP.NET Core Web API** that demonstrates **t
 1. **Client** — a `UseTokenBudget` middleware in the `IChatClient` pipeline estimates the token cost of every call and throttles outbound calls *before* the provider is ever invoked.
 2. **Provider** — the fake downstream provider still enforces its own tokens-per-minute quota and returns `429` from *inside* the call, in case the two quotas ever drift out of sync.
 
-It uses `IChatClient` from `Microsoft.Extensions.AI`. The chat client behavior comes from the reusable `FakeChatClientKit`, and the token-budget strategy comes from the shared `ChatClientMiddleware` project — the same pattern used by the Timeout/Retry/CircuitBreaker/RateLimiting samples in this repository, so the sample works without a real LLM provider.
+It uses `IChatClient` from `Microsoft.Extensions.AI`. The chat client behavior comes from the reusable `FakeChatClientKit`, and the token-budget strategy comes from the shared `ResiliencyMiddleware` project — the same pattern used by the Timeout/Retry/CircuitBreaker/RateLimiting samples in this repository, so the sample works without a real LLM provider.
 
 ## Why token-aware, not just request-aware
 
@@ -14,7 +14,7 @@ Providers often enforce tokens per minute, not just requests per minute. A singl
 ## What is included
 
 - `FakeChatClient` configured for the `TokenRateLimited` scenario via `appsettings.json`
-- `ChatClientMiddleware.UseTokenBudget(...)` — a pure `IChatClient` middleware backed by `System.Threading.RateLimiting.FixedWindowRateLimiter`, where each call acquires a number of permits equal to its *estimated token cost* instead of a flat `1`
+- `TokenBudgetExtensions.UseTokenBudget(...)` — a pure `IChatClient` middleware backed by `System.Threading.RateLimiting.FixedWindowRateLimiter`, where each call acquires a number of permits equal to its *estimated token cost* instead of a flat `1`
 - `RateLimitRejectedException` — thrown when the local token budget is exhausted, so the provider is never called
 - one `POST /chat` endpoint
 - `GET /stats` endpoint for the provider counters
@@ -30,7 +30,7 @@ Providers often enforce tokens per minute, not just requests per minute. A singl
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-	TokenBudgetOptions options = services.GetRequiredService<TokenBudgetOptions>();
+  TokenBudgetOptions options = services.GetRequiredService<TokenBudgetOptions>();
 
   return innerChatClient
 	.AsBuilder()
@@ -56,7 +56,7 @@ All knobs live in `appsettings.json`:
 
 ```json
 {
-	"FakeChatClientOptions": {
+  "FakeChatClientOptions": {
 	"Scenario": "TokenRateLimited",
 	"LatencyMs": 100,
 	"RequestLimitPerMinute": 30,
@@ -64,7 +64,7 @@ All knobs live in `appsettings.json`:
 	"TokenLimit": 50,
 	"TokenEvaluationWindow": "00:00:20"
   },
-	"TokenBudgetOptions": {
+  "TokenBudgetOptions": {
 	"TokensPerWindow": 80,
 	"Window": "00:00:20",
 	"ReservedOutputTokens": 5,

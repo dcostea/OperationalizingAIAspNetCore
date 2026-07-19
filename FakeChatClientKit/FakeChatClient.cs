@@ -41,8 +41,10 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 
     try
     {
-      int estimatedInputTokenCount = EstimateTokens(userPrompt);
+      // Echo the prompt to provide a deterministic baseline response that scenarios can modify.
       string answer = userPrompt;
+
+      int estimatedInputTokenCount = EstimateTokens(userPrompt);
       int estimatedOutputTokenCount = EstimateTokens(answer);
       int estimatedTotalTokenCount = estimatedInputTokenCount + estimatedOutputTokenCount;
 
@@ -118,17 +120,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 
   public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
-  public void Dispose()
-  {
-  }
-
-  private async Task SimulateBaselineLatencyAsync(CancellationToken cancellationToken)
-  {
-    if (options.LatencyMs > 0)
-    {
-      await Task.Delay(TimeSpan.FromMilliseconds(options.LatencyMs), cancellationToken);
-    }
-  }
+  public void Dispose() { }
 
   private async Task ApplyScenarioAsync(
     int providerCallNumber,
@@ -197,12 +189,14 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         }
         break;
 
+      // Simulate an insufficient quota error that occurs when the user has exceeded their current quota.
       case FakeChatClientScenario.InsufficientQuota:
         throw CreateProviderException(
           status: 429,
           message: "You exceeded your current quota. Please check your plan and billing details.",
           errorCode: "insufficient_quota");
 
+      // Simulate a service unavailable error that occurs when the provider is overloaded and cannot process the request.
       case FakeChatClientScenario.ServiceUnavailable:
         throw CreateProviderException(
           status: 503,
@@ -218,7 +212,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
       // safety filters. This is not a transient API failure and should not be retried.
       case FakeChatClientScenario.ContentFilteredResponse:
         break;
-
     }
   }
 
@@ -269,6 +262,14 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 
       _estimatedTokensInCurrentWindow += totalEstimatedTokensForRequest;
       return false;
+    }
+  }
+
+  private async Task SimulateBaselineLatencyAsync(CancellationToken cancellationToken)
+  {
+    if (options.LatencyMs > 0)
+    {
+      await Task.Delay(TimeSpan.FromMilliseconds(options.LatencyMs), cancellationToken);
     }
   }
 

@@ -13,8 +13,8 @@ Demonstrates **retry + timeout** resilience strategies using Polly inside MEAI c
 ```
 IChatClient
   └─ UseRetry (Polly RetryPolicy)
-	  └─ UseTimeout (Polly TimeoutPolicy)
-		  └─ FakeChatClient (provider)
+	└─ UseTimeout (Polly TimeoutPolicy)
+	  └─ FakeChatClient (provider)
 ```
 
 **Pipeline**: Retry (outermost) → Timeout → Provider (innermost)
@@ -73,9 +73,9 @@ dotnet run
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 in 300 ms — Transient failure
-[RETRY] Attempt #2 in 600 ms — Transient failure
-[RETRIES EXHAUSTED] Chat request failed after 3 total attempts.
+[RETRY] [500 Internal Server Error] Scheduling retry #1 in 300 ms — Error while processing random request.
+[RETRY] [500 Internal Server Error] Scheduling retry #2 in 600 ms — Error while processing random request.
+[PRIMARY RETRIES EXHAUSTED] [500 Internal Server Error] Error while processing random request.
 ```
 
 **Lesson**: Retry amplifies success probability. Even with 50% per-attempt failure, 3 attempts give ~87.5% success.
@@ -83,7 +83,7 @@ dotnet run
 ---
 
 ### 2. SlowResponse
-**Configuration**: `appsettings.SlowResponse.json`
+**Configuration override**: environment variable
 
 Simulates a slow provider call that causes the **local timeout strategy** to stop every attempt.
 
@@ -112,12 +112,15 @@ dotnet run
 
 **App Logs**:
 ```
-[RETRY] Attempt #1 in 300 ms — Transient failure
-[RETRY] Attempt #2 in 600 ms — Transient failure
-[RETRIES EXHAUSTED] all 3 attempts timed out.
+[TIMEOUT] [504 Gateway Timeout] Provider attempt timed out after 2 s.
+[RETRY] [504 Gateway Timeout] Scheduling retry #1 in 300 ms — Provider attempt timed out after 2 s.
+[TIMEOUT] [504 Gateway Timeout] Provider attempt timed out after 2 s.
+[RETRY] [504 Gateway Timeout] Scheduling retry #2 in 600 ms — Provider attempt timed out after 2 s.
+[TIMEOUT] [504 Gateway Timeout] Provider attempt timed out after 2 s.
+[PRIMARY RETRIES EXHAUSTED] [504 Gateway Timeout] Provider attempt timed out after 2 s.
 ```
 
-**Lesson**: Server took too long to respond. Retry won't help if the server is persistently slow—you need circuit breaker (Module 3).
+**Lesson**: Server took too long to respond. Retry won't help if the server is persistently slow—you need the circuit breaker added in `ResiliencyTimeoutRetryCircuitBreaker`.
 
 ---
 
@@ -148,9 +151,9 @@ dotnet run
 
 **App Logs**:
 ```
-[RETRY] [503 Service Unavailable] Scheduling retry #1 in 300 ms — ...
-[RETRY] [503 Service Unavailable] Scheduling retry #2 in 600 ms — ...
-[PRIMARY RETRIES EXHAUSTED] [503 Service Unavailable] ...
+[RETRY] [503 Service Unavailable] Scheduling retry #1 in 300 ms — The engine is currently overloaded. Please try again later.
+[RETRY] [503 Service Unavailable] Scheduling retry #2 in 600 ms — The engine is currently overloaded. Please try again later.
+[PRIMARY RETRIES EXHAUSTED] [503 Service Unavailable] The engine is currently overloaded. Please try again later.
 ```
 
 **Lesson**: This sample treats its focused provider-unavailable 503 as transient. Retry is bounded; persistent unavailability needs circuit breaker and fallback.

@@ -135,18 +135,28 @@ public static class FallbackExtensions
       {
         ChatResponse secondaryResponse = await secondary.GetResponseAsync(
           messages, chatOptions, args.Context.CancellationToken);
-        const string secondaryDescription = "Secondary provider response.";
 
-        // [FALLBACK: TIER 2] = the quality result: caller receives a downgraded-model response.
-        logger?.LogWarning(
-          $"[FALLBACK: TIER 2] {{Message}}",
-          secondaryDescription);
-        return Outcome.FromResult(new ChatResponse(new ChatMessage(
-          ChatRole.Assistant,
-          $"[FALLBACK: TIER 2] {secondaryDescription} [DOWNGRADED MODEL] '{secondaryResponse.Text}'"))
+        if (secondaryResponse.FinishReason != ChatFinishReason.Stop)
         {
-          FinishReason = ChatFinishReason.Stop,
-        });
+          logger?.LogWarning(
+            $"[FALLBACK: TIER 2] Secondary response was incomplete (finish reason: {{FinishReason}}) — using static response.",
+            secondaryResponse.FinishReason?.ToString() ?? "unknown");
+        }
+        else
+        {
+          const string secondaryDescription = "Secondary provider response.";
+
+          // [FALLBACK: TIER 2] = the quality result: caller receives a downgraded-model response.
+          logger?.LogWarning(
+            $"[FALLBACK: TIER 2] {{Message}}",
+            secondaryDescription);
+          return Outcome.FromResult(new ChatResponse(new ChatMessage(
+            ChatRole.Assistant,
+            $"[FALLBACK: TIER 2] {secondaryDescription} [DOWNGRADED MODEL] '{secondaryResponse.Text}'"))
+          {
+            FinishReason = ChatFinishReason.Stop,
+          });
+        }
       }
       catch (Exception secondaryEx) when (secondaryEx is not OperationCanceledException)
       {

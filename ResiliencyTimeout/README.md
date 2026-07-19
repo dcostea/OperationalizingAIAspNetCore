@@ -56,10 +56,10 @@ dotnet run
 504  title: The local timeout strategy stopped the request while waiting for the AI provider.
 
 --- Request 2 of 5 ---
-504  title: The request timed out waiting for the AI provider.
+504  title: The local timeout strategy stopped the request while waiting for the AI provider.
 
 --- Request 3 of 5 ---
-504  title: The request timed out waiting for the AI provider.
+504  title: The local timeout strategy stopped the request while waiting for the AI provider.
 ```
 
 **Lesson**: Timeout bounds how long to wait for an answer. When the client doesn't hear back within the window, it gives up.
@@ -127,7 +127,7 @@ By default, without any faulty simulation, the client should receive timely resp
 
 1. **Timeout is Defensive**: Even if the provider is healthy, a timeout bounds worst-case latency.
 2. **Latency vs. API failure**: `SlowResponse` exercises the local timeout strategy. `ServiceUnavailable` is a focused fake-provider HTTP 503 behavior, not a complete OpenAI error taxonomy.
-3. **Single Strategy Limitation**: A timeout alone can't distinguish between temporary glitches and systemic failures. Module 2 (Retry) and Module 3 (Circuit Breaker) add sophistication.
+3. **Single Strategy Limitation**: A timeout alone can't distinguish between temporary glitches and systemic failures. The `ResiliencyTimeoutRetry` and `ResiliencyTimeoutRetryCircuitBreaker` samples add retry and circuit-breaker sophistication on top.
 
 ---
 

@@ -127,9 +127,7 @@ app.MapGet("/stats", (
   .WithName("Stats")
   .WithSummary("Read call statistics for both providers.");
 
-Log.Information(
-  "[STARTUP] Provider scenarios — primary: {PrimaryScenario}; secondary: {SecondaryScenario}",
-  app.Services.GetRequiredService<FakeChatClient>().Scenario,
-  app.Services.GetRequiredKeyedService<FakeChatClient>("secondary").Scenario);
+Log.Information("[PRIMARY SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+Log.Information("[SECONDARY SCENARIO: {Scenario}]", app.Services.GetRequiredKeyedService<FakeChatClient>("secondary").Scenario);
 
 app.Run();

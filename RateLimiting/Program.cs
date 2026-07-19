@@ -134,6 +134,6 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
   .WithName("Stats")
   .WithSummary("Compare HTTP requests with provider calls to verify local rate limiting.");
 
-Log.Information("[STARTUP] Primary provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

@@ -139,6 +139,6 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
   .WithName("Stats")
   .WithSummary("Compare HTTP requests with provider calls to verify local token admission control.");
 
-Log.Information("[STARTUP] Primary provider scenario: {Scenario}", app.Services.GetRequiredService<FakeChatClient>().Scenario);
+Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

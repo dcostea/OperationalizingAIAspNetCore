@@ -13,15 +13,15 @@ Demonstrates **graceful degradation**: fallback + circuit breaker + retry + time
 ```
 IChatClient
   └─ UseFallback (Polly FallbackPolicy with cascading tiers)
-	  └─ UseCircuitBreaker (Polly CircuitBreakerPolicy)
-		  └─ UseRetry (Polly RetryPolicy)
-			  └─ UseTimeout (Polly TimeoutPolicy)
-				  └─ Primary FakeChatClient
+	└─ UseCircuitBreaker (Polly CircuitBreakerPolicy)
+	  └─ UseRetry (Polly RetryPolicy)
+		└─ UseTimeout (Polly TimeoutPolicy)
+		  └─ Primary FakeChatClient
 
-				  On fallback:
-				  Tier 1: Cached last-known-good response (same model, potentially stale)
-				  Tier 2: Secondary FakeChatClient (downgraded model, real-time)
-				  Tier 3: Static degraded message (minimal guarantee, never crashes)
+  On fallback:
+	Tier 1: Cached last-known-good response (same model, potentially stale)
+	Tier 2: Secondary FakeChatClient (downgraded model, real-time)
+	Tier 3: Static degraded message (minimal guarantee, never crashes)
 ```
 
 **Pipeline**: Fallback (outermost) → CircuitBreaker → Retry → Timeout → Primary Provider → Secondary Provider
@@ -76,26 +76,25 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-[200 OK]  answer: 'Hello, what is ...'
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 2 of 8 ---
-[200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: 'Hello, what is ...'. Request 2 handled by secondary.
+[200 OK]  answer: [FALLBACK: TIER 2] Secondary provider response. [DOWNGRADED MODEL] 'Hello, what is the weather today?'
 
 --- Request 3 of 8 ---
-[200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: 'Hello, what is ...'. Request 3 handled by secondary.
+[200 OK]  answer: [FALLBACK: TIER 3] Static degraded response. The AI service is temporarily unavailable. Please try again later.
 
 --- Request 4 of 8 ---
-[200 OK]  answer: 'Hello, what is ...' [primary recovered]
+[200 OK]  answer: [FALLBACK: TIER 1] Cached response (2.4 s old). Hello, what is the weather today?
 ```
 
 **App Logs**:
 ```
-[CIRCUIT] Ratio exceeded. Opening circuit.
-[FALLBACK] Primary circuit open. Tier 1 (cache) miss. Trying Tier 2 (secondary).
-[FALLBACK: TIER 1] Cache hit — returning cached response; age 3.1 s.
-[OK] Fallback to secondary succeeded. Answer: [DEGRADED MODEL] ...
-[FALLBACK] Primary circuit recovering. Next request will probe.
-[OK] Primary recovered. Returned to Tier 0 (primary).
+[RETRY] [500 Internal Server Error] Scheduling retry #1 in 300 ms — Error while processing cyclic request.
+[CIRCUIT OPEN] Failure threshold exceeded — retry in 5 s.
+[FALLBACK DEGRADATION] Circuit open: provider calls are paused. Retry later.
+[FALLBACK: TIER 1] Cache miss — trying secondary provider.
+[FALLBACK: TIER 2] Secondary provider response.
 ```
 
 **Stats** (from `/stats` endpoint):
@@ -126,16 +125,16 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-[200 OK]  answer: Fake answer to: ... [if retries land on a success]
+[200 OK]  answer: [FALLBACK: TIER 2] Secondary provider response. [DOWNGRADED MODEL] 'Hello, what is the weather today?' [secondary succeeded]
 
 --- Request 2 of 8 ---
-[200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: ...
+[200 OK]  answer: [FALLBACK: TIER 3] Static degraded response. The AI service is temporarily unavailable. Please try again later. [secondary failed]
 
 --- Request 3 of 8 ---
-[200 OK]  The AI service is temporarily unavailable. Please try again later. [secondary failed]
+[200 OK]  answer: [FALLBACK: TIER 1] Cached response (1.2 s old). Hello, what is the weather today? [cache hit]
 
 --- Request 4 of 8 ---
-[200 OK]  [DEGRADED] Fallback to secondary. Fake answer to: ... [secondary succeeded]
+[200 OK]  answer: [FALLBACK: TIER 2] Secondary provider response. [DOWNGRADED MODEL] 'Hello, what is the weather today?' [secondary succeeded]
 ```
 
 **Lesson**: Persistent provider unavailability opens the circuit. Once open, fallback handles local circuit rejections without calling the primary again.

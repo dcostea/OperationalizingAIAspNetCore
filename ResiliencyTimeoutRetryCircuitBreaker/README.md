@@ -13,9 +13,9 @@ Demonstrates **circuit breaker + retry + timeout** resilience strategies using P
 ```
 IChatClient
   └─ UseCircuitBreaker (Polly CircuitBreakerPolicy)
-	  └─ UseRetry (Polly RetryPolicy)
-		  └─ UseTimeout (Polly TimeoutPolicy)
-			  └─ FakeChatClient (provider)
+	└─ UseRetry (Polly RetryPolicy)
+	  └─ UseTimeout (Polly TimeoutPolicy)
+		└─ FakeChatClient (provider)
 ```
 
 **Pipeline**: CircuitBreaker (outermost) → Retry → Timeout → Provider (innermost)
@@ -67,26 +67,26 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-[200 OK]  answer: Fake answer (call 4 succeeded, retry helped)
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 2 of 8 ---
-502  title: The request failed - all retries exhausted.
+500  title: The AI provider returned an error.
 
 --- Request 3 of 8 ---
-502  title: The request failed - all retries exhausted.
+500  title: The AI provider returned an error.
 
 --- Request 4 of 8 ---
-503  title: Service unavailable (circuit is open).
+503  title: The local circuit breaker rejected the request without calling the AI provider.
 
 --- Request 5 of 8 ---
-503  title: Service unavailable (circuit is open).
+503  title: The local circuit breaker rejected the request without calling the AI provider.
 ```
 
 **App Logs**:
 ```
-[CIRCUIT] Ratio exceeded. Calls sampled: 3, Failure ratio: 100%. Opening circuit.
-[CIRCUIT] Circuit state changed: Closed -> Open
-[CIRCUIT] Circuit is open. Rejecting request without calling provider.
+[RETRY] [500 Internal Server Error] Scheduling retry #1 in 300 ms — Error while processing cyclic request.
+[CIRCUIT OPEN] Failure threshold exceeded — retry in 5 s.
+[CIRCUIT OPEN] [503 Service Unavailable] Circuit open: provider calls are paused. Retry later.
 ```
 
 **Lesson**: Once a provider is consistently failing (>50% in last 10s), failing fast (503) is better than wasting retries on a broken backend.
@@ -94,13 +94,14 @@ dotnet run
 ---
 
 ### 2. RandomServerError
-**Configuration**: `appsettings.RandomServerError.json`
+**Configuration override**: environment variable
 
 Simulates **random 500 errors**: FakeChatClient returns HTTP 500 with 50% probability, 200 otherwise.
 
 **Run**:
 ```bash
 $env:FakeChatClientOptions__Scenario="RandomServerError"
+$env:FakeChatClientOptions__Randomness="0.5"
 dotnet run
 ```
 
@@ -113,22 +114,23 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-[200 OK]  answer: Fake answer (call succeeded, retry helped)
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 2 of 8 ---
-502  title: The request failed - all retries exhausted.
+500  title: The AI provider returned an error.
 
 --- Request 3 of 8 ---
-503  title: Service unavailable (circuit is open).
+503  title: The local circuit breaker rejected the request without calling the AI provider.
 
 --- Request 4 of 8 ---
-503  title: Service unavailable (circuit is open).
+503  title: The local circuit breaker rejected the request without calling the AI provider.
 ```
 
 **App Logs**:
 ```
-[CIRCUIT] Ratio exceeded. Calls sampled: 3, Failure ratio: 67%. Opening circuit.
-[CIRCUIT] Circuit is open. Rejecting request without calling provider.
+[RETRY] [500 Internal Server Error] Scheduling retry #1 in 300 ms — Error while processing random request.
+[CIRCUIT OPEN] Failure threshold exceeded — retry in 5 s.
+[CIRCUIT OPEN] [503 Service Unavailable] Circuit open: provider calls are paused. Retry later.
 ```
 
 **Lesson**: The circuit breaker quickly opens on sustained random failures, protecting the system from slow recovery patterns.
@@ -136,9 +138,9 @@ dotnet run
 ---
 
 ### 3. SlowResponse
-**Configuration**: `appsettings.SlowResponse.json`
+**Configuration override**: environment variable
 
-Simulates **slow server response**: FakeChatClient takes 2 seconds and then returns HTTP 200.
+Simulates **slow server response**: FakeChatClient exceeds the per-attempt timeout on every call.
 
 **Run**:
 ```bash
@@ -147,32 +149,34 @@ dotnet run
 ```
 
 **Behavior**:
-- 100% success rate (HTTP 200), but with high latency (2 seconds)
-- After one slow response, the breaker opens if delay exceeds timeout
-- Subsequent requests get [503 Service Unavailable] if circuit is open
+- 100% failure rate: every attempt exceeds the 2s per-attempt timeout, so `TimeoutRejectedException` counts toward the circuit breaker's failure ratio
+- After 3+ sampled calls all timing out, the breaker opens
+- Subsequent requests get [503 Service Unavailable] without calling the provider
 
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-[200 OK]  answer: Fake answer (call succeeded)
+504  title: The local timeout strategy stopped all configured provider attempts.
 
 --- Request 2 of 8 ---
-[200 OK]  answer: Fake answer (call succeeded)
+504  title: The local timeout strategy stopped all configured provider attempts.
 
 --- Request 3 of 8 ---
-503  title: Service unavailable (circuit is open).
+503  title: The local circuit breaker rejected the request without calling the AI provider.
 
 --- Request 4 of 8 ---
-503  title: Service unavailable (circuit is open).
+503  title: The local circuit breaker rejected the request without calling the AI provider.
 ```
 
 **App Logs**:
 ```
-[Timeout] Request timed out.
-[CIRCUIT] Circuit is open. Rejecting request without calling provider.
+[TIMEOUT] [504 Gateway Timeout] Provider attempt timed out after 2 s.
+[RETRY] [504 Gateway Timeout] Scheduling retry #1 in 300 ms — Provider attempt timed out after 2 s.
+[CIRCUIT OPEN] Failure threshold exceeded — retry in 5 s.
+[CIRCUIT OPEN] [503 Service Unavailable] Circuit open: provider calls are paused. Retry later.
 ```
 
-**Lesson**: The circuit breaker also protects against slow but successful responses that can exhaust resources.
+**Lesson**: The circuit breaker also protects against calls that are consistently too slow, not just outright errors.
 
 ---
 
@@ -210,10 +214,10 @@ dotnet run
 
 **App Logs**:
 ```
-[RETRY] [503 Service Unavailable] Scheduling retry #1 in 300 ms — ...
-[RETRY] [503 Service Unavailable] Scheduling retry #2 in 600 ms — ...
-[CIRCUIT] Ratio exceeded. Calls sampled: 3, Failure ratio: 100%. Opening circuit.
-[CIRCUIT] Circuit is open. Rejecting request without calling provider.
+[RETRY] [503 Service Unavailable] Scheduling retry #1 in 300 ms — The engine is currently overloaded. Please try again later.
+[RETRY] [503 Service Unavailable] Scheduling retry #2 in 600 ms — The engine is currently overloaded. Please try again later.
+[CIRCUIT OPEN] Failure threshold exceeded — retry in 5 s.
+[CIRCUIT OPEN] [503 Service Unavailable] Circuit open: provider calls are paused. Retry later.
 ```
 
 **Lesson**: Persistent provider unavailability eventually opens the circuit. Local circuit rejections then fail fast without calling the provider.
@@ -221,7 +225,7 @@ dotnet run
 ---
 
 ### 5. None
-**Configuration**: `appsettings.None.json`
+**Configuration override**: environment variable
 
 Simulates **healthy provider**: FakeChatClient always succeeds immediately with HTTP 200.
 
@@ -238,22 +242,19 @@ dotnet run
 **What You'll See**:
 ```
 --- Request 1 of 8 ---
-[200 OK]  answer: Fake answer (call succeeded)
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 2 of 8 ---
-[200 OK]  answer: Fake answer (call succeeded)
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 3 of 8 ---
-[200 OK]  answer: Fake answer (call succeeded).
+[200 OK]  answer: Hello, what is the weather today?
 
 --- Request 4 of 8 ---
-[200 OK]  answer: Fake answer (call succeeded).
+[200 OK]  answer: Hello, what is the weather today?
 ```
 
-**App Logs**:
-```
-[CIRCUIT] Circuit state changed: Open -> Closed
-```
+**App Logs**: No `[RETRY]`, `[TIMEOUT]`, or `[CIRCUIT ...]` warnings — every request succeeds on the first provider call.
 
 **Lesson**: In a healthy state, the circuit remains closed, and all requests succeed.
 
@@ -283,13 +284,13 @@ curl -sk https://localhost:49276/stats | jq .
 
 ---
 
-## Comparison with Previous Modules
+## Comparison with Previous Samples
 
-| Module | Strategy | When to Use |
+| Sample | Strategy | When to Use |
 |--------|----------|------------|
-| **Module 1** | Timeout | Bound worst-case latency |
-| **Module 2** | Retry + Timeout | Recover from transient blips |
-| **Module 3** (this) | Circuit Breaker + Retry + Timeout | Protect against sustained unhealthiness |
+| `ResiliencyTimeout` | Timeout | Bound worst-case latency |
+| `ResiliencyTimeoutRetry` | Retry + Timeout | Recover from transient blips |
+| `ResiliencyTimeoutRetryCircuitBreaker` (this) | Circuit Breaker + Retry + Timeout | Protect against sustained unhealthiness |
 
 ---
 
@@ -297,4 +298,4 @@ curl -sk https://localhost:49276/stats | jq .
 
 - **Module**: 1 – Operational foundations and resilient AI endpoints
 - **Clip**: 2 – Retry, timeout, and circuit breaker
-- **Focus**: Adding circuit breaker to prevent retry amplification into resource exhaustion; understanding failure patterns and handoff to fallback strategy (Module 3)
+- **Focus**: Adding circuit breaker to prevent retry amplification into resource exhaustion; understanding failure patterns and handoff to the graceful-degradation fallback strategy demonstrated in `ResiliencyTimeoutRetryCircuitBreakerFallback`

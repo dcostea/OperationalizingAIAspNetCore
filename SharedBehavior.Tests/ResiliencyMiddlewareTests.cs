@@ -236,7 +236,10 @@ public sealed class ResiliencyMiddlewareTests
   public async Task Fallback_TransientPrimaryFailureUsesSecondaryResponse()
   {
     DelegateChatClient primary = new(_ => throw new TestClientResultException("primary unavailable", 500));
-    DelegateChatClient secondary = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "secondary answer")));
+    DelegateChatClient secondary = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "secondary answer"))
+    {
+      FinishReason = ChatFinishReason.Stop,
+    });
     IChatClient client = primary.AsBuilder()
       .UseFallback(secondary, "static degraded message")
       .Build();
@@ -258,7 +261,10 @@ public sealed class ResiliencyMiddlewareTests
         FinishReason = ChatFinishReason.Stop,
       }
       : throw new TestClientResultException("primary unavailable", 500));
-    DelegateChatClient secondary = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "secondary answer")));
+    DelegateChatClient secondary = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "secondary answer"))
+    {
+      FinishReason = ChatFinishReason.Stop,
+    });
     IChatClient client = primary.AsBuilder()
       .UseFallback(secondary, "static degraded message")
       .Build();
@@ -282,7 +288,10 @@ public sealed class ResiliencyMiddlewareTests
         FinishReason = ChatFinishReason.Length,
       }
       : throw new TestClientResultException("primary unavailable", 500));
-    DelegateChatClient secondary = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "secondary answer")));
+    DelegateChatClient secondary = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "secondary answer"))
+    {
+      FinishReason = ChatFinishReason.Stop,
+    });
     IChatClient client = primary.AsBuilder()
       .UseFallback(secondary, "static degraded message")
       .Build();
@@ -293,6 +302,35 @@ public sealed class ResiliencyMiddlewareTests
     Assert.Equal(ChatFinishReason.Length, truncatedResponse.FinishReason);
     Assert.Equal("[FALLBACK: TIER 2] Secondary provider response. [DOWNGRADED MODEL] 'secondary answer'", fallbackResponse.Text);
     Assert.Equal(1, secondary.CallCount);
+  }
+
+  [Theory]
+  [InlineData("Length")]
+  [InlineData("ContentFilter")]
+  public async Task Fallback_IncompleteSecondaryResponseUsesStaticDegradedMessage(
+    string finishReasonName)
+  {
+    ChatFinishReason finishReason = finishReasonName == "Length"
+      ? ChatFinishReason.Length
+      : ChatFinishReason.ContentFilter;
+    CapturingLogger logger = new();
+    DelegateChatClient primary = new(_ => throw new TestClientResultException("primary unavailable", 500));
+    DelegateChatClient secondary = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "incomplete answer"))
+    {
+      FinishReason = finishReason,
+    });
+    IChatClient client = primary.AsBuilder()
+      .UseFallback(secondary, "static degraded message", logger)
+      .Build();
+
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+
+    Assert.Equal("[FALLBACK: TIER 3] Static degraded response. static degraded message", response.Text);
+    Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
+    Assert.Equal(1, primary.CallCount);
+    Assert.Equal(1, secondary.CallCount);
+    Assert.Contains(logger.Messages, message =>
+      message.Contains($"Secondary response was incomplete (finish reason: {finishReason})"));
   }
 
   [Fact]

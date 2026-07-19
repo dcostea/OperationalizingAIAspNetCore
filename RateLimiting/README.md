@@ -5,12 +5,12 @@ This sample is a complete **.NET 10 ASP.NET Core Web API** that demonstrates the
 1. **Client** — a `UseRateLimiter` middleware in the `IChatClient` pipeline throttles outbound calls *before* the provider is ever invoked.
 2. **Provider** — the fake downstream provider still enforces its own request quota and returns `429` from *inside* the call, in case the two quotas ever drift out of sync.
 
-It uses `IChatClient` from `Microsoft.Extensions.AI`. The chat client behavior comes from the reusable `FakeChatClientKit`, and the rate-limiting strategy comes from the shared `ChatClientMiddleware` project — the same pattern used by the Timeout/Retry/CircuitBreaker samples in this repository, so the sample works without a real LLM provider.
+It uses `IChatClient` from `Microsoft.Extensions.AI`. The chat client behavior comes from the reusable `FakeChatClientKit`, and the rate-limiting strategy comes from the shared `ResiliencyMiddleware` project — the same pattern used by the Timeout/Retry/CircuitBreaker samples in this repository, so the sample works without a real LLM provider.
 
 ## What is included
 
 - `FakeChatClient` configured for the `RequestRateLimited` scenario via `appsettings.json`
-- `ChatClientMiddleware.UseRateLimiter(...)` — a pure `IChatClient` middleware backed by `System.Threading.RateLimiting.FixedWindowRateLimiter`
+- `RateLimiterExtensions.UseRateLimiter(...)` — a pure `IChatClient` middleware backed by `System.Threading.RateLimiting.FixedWindowRateLimiter`
 - `RateLimitRejectedException` — thrown when the local budget is exhausted, so the provider is never called
 - one `POST /chat` endpoint
 - `GET /stats` endpoint for the provider counters
@@ -26,7 +26,7 @@ It uses `IChatClient` from `Microsoft.Extensions.AI`. The chat client behavior c
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  ClientRateLimiterOptions options = services.GetRequiredService<ClientRateLimiterOptions>();
+  RateLimiterOptions options = services.GetRequiredService<RateLimiterOptions>();
 
   return innerChatClient
 	.AsBuilder()
@@ -45,13 +45,13 @@ All knobs live in `appsettings.json`:
 
 ```json
 {
-	"FakeChatClientOptions": {
+  "FakeChatClientOptions": {
 	"Scenario": "RequestRateLimited",
 	"LatencyMs": 100,
 	"RequestLimitPerMinute": 30,
 	"RequestEvaluationWindowSeconds": 10
   },
-	"RateLimiterOptions": {
+  "RateLimiterOptions": {
 	"PermitLimit": 8,
 	"Window": "00:00:10",
 	"QueueLimit": 0
