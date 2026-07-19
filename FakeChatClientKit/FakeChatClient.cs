@@ -52,6 +52,18 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 
       ChatFinishReason finishReason = ChatFinishReason.Stop;
 
+      if (chatOptions?.MaxOutputTokens is int maxOutputTokens)
+      {
+        int maximumOutputCharacters = maxOutputTokens * 4;
+        if (answer.Length > maximumOutputCharacters)
+        {
+          answer = answer[..maximumOutputCharacters];
+          estimatedOutputTokenCount = EstimateTokens(answer);
+          estimatedTotalTokenCount = estimatedInputTokenCount + estimatedOutputTokenCount;
+          finishReason = ChatFinishReason.Length;
+        }
+      }
+
       // Simulate the provider stopping early because it hit its max-output-tokens limit:
       // the answer is cut short and the finish reason reflects the truncation instead of Stop.
       if (options.Scenario == FakeChatClientScenario.TruncatedResponse)

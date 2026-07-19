@@ -31,25 +31,27 @@ builder.Services.AddSingleton(serviceProvider =>
   return options;
 });
 
-// Pipeline (single strategy in this sample):
-//   TokenBudget — estimates the token cost of each call and rejects locally BEFORE the
-// provider is ever called once the local per-window token budget is spent.
-// Providers often meter tokens per minute, not just requests per minute,
-// so a single large prompt can consume the same quota as many small ones.
+// Pipeline order matters: cache hits bypass output setup, the token budget,
+// and the provider. Cache misses flow through each cost control explicitly.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
   TokenBudgetOptions options = services.GetRequiredService<TokenBudgetOptions>();
-  Microsoft.Extensions.Logging.ILogger tokenBudgetLogger = services.GetRequiredService<ILoggerFactory>()
-    .CreateLogger("Resilience.TokenBudget");
+  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
   return innerChatClient
     .AsBuilder()
+      .UsePromptCache(
+        options.CacheDuration,
+        loggerFactory.CreateLogger("Cost.PromptCache"))
+      .UseOutputLimit(
+        options.MaxOutputTokens,
+        loggerFactory.CreateLogger("Cost.OutputLimit"))
       .UseTokenBudget(
         options.TokensPerWindow,
         options.Window,
-        options.ReservedOutputTokens,
+        options.MaxOutputTokens,
         options.QueueLimit,
-        tokenBudgetLogger)
+        loggerFactory.CreateLogger("Cost.TokenBudget"))
     .Build();
 });
 
@@ -132,12 +134,12 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the token-budget-protected IChatClient.");
+  .WithSummary("Send a prompt through output limiting, caching, and token-budget controls.");
 
 app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
     Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
-  .WithSummary("Compare HTTP requests with provider calls to verify local token admission control.");
+  .WithSummary("Compare HTTP requests with provider calls to observe caching and local budget rejection.");
 
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 

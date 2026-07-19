@@ -1,0 +1,58 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+
+namespace ResiliencyMiddleware;
+
+public static class PromptCostControlExtensions
+{
+  public static ChatClientBuilder UseOutputLimit(
+    this ChatClientBuilder builder,
+    int maxOutputTokens,
+    ILogger? logger = null)
+  {
+    return builder.Use(
+      getResponseFunc: (messages, options, innerClient, cancellationToken) =>
+      {
+        options ??= new ChatOptions();
+        options.MaxOutputTokens = maxOutputTokens;
+        logger?.LogInformation("[OUTPUT LIMIT] Maximum output tokens: {MaxOutputTokens}", maxOutputTokens);
+        return innerClient.GetResponseAsync(messages, options, cancellationToken);
+      },
+      getStreamingResponseFunc: null);
+  }
+
+  public static ChatClientBuilder UsePromptCache(
+    this ChatClientBuilder builder,
+    TimeSpan cacheDuration,
+    ILogger? logger = null)
+  {
+    ConcurrentDictionary<string, CacheEntry> cache = new();
+
+    return builder.Use(
+      getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
+      {
+        List<ChatMessage> messageList = messages.ToList();
+        string key = string.Join("\n", messageList.Select(message => $"{message.Role}:{message.Text}"));
+
+        if (cache.TryGetValue(key, out CacheEntry? entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+          logger?.LogInformation("[PROMPT CACHE] HIT");
+          return entry.Response;
+        }
+
+        logger?.LogInformation("[PROMPT CACHE] MISS");
+        ChatResponse response = await innerClient.GetResponseAsync(messageList, options, cancellationToken);
+
+        if (response.FinishReason == ChatFinishReason.Stop)
+        {
+          cache[key] = new CacheEntry(response, DateTimeOffset.UtcNow.Add(cacheDuration));
+        }
+
+        return response;
+      },
+      getStreamingResponseFunc: null);
+  }
+
+  private sealed record CacheEntry(ChatResponse Response, DateTimeOffset ExpiresAt);
+}

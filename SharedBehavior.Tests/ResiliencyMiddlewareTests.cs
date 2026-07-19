@@ -53,11 +53,60 @@ public sealed class ResiliencyMiddlewareTests
   }
 
   [Fact]
+  public async Task OutputLimit_CapsFakeProviderResponse()
+  {
+    FakeChatClient provider = new(new FakeChatClientOptions());
+    IChatClient client = provider.AsBuilder()
+      .UseOutputLimit(maxOutputTokens: 2)
+      .Build();
+
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "123456789012")]);
+
+    Assert.Equal("12345678", response.Text);
+    Assert.Equal(ChatFinishReason.Length, response.FinishReason);
+  }
+
+  [Fact]
+  public async Task PromptCache_RepeatedPromptInvokesProviderOnce()
+  {
+    DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "cached answer"))
+    {
+      FinishReason = ChatFinishReason.Stop
+    });
+    IChatClient client = provider.AsBuilder()
+      .UsePromptCache(TimeSpan.FromMinutes(1))
+      .Build();
+
+    await client.GetResponseAsync([new(ChatRole.User, "repeat")]);
+    await client.GetResponseAsync([new(ChatRole.User, "repeat")]);
+
+    Assert.Equal(1, provider.CallCount);
+  }
+
+  [Fact]
+  public async Task PromptCache_HitBypassesTokenBudget()
+  {
+    DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "cached answer"))
+    {
+      FinishReason = ChatFinishReason.Stop
+    });
+    IChatClient client = provider.AsBuilder()
+      .UsePromptCache(TimeSpan.FromMinutes(1))
+      .UseTokenBudget(tokensPerWindow: 4, window: TimeSpan.FromMinutes(1), maxOutputTokens: 2)
+      .Build();
+
+    await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
+    await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
+
+    Assert.Equal(1, provider.CallCount);
+  }
+
+  [Fact]
   public async Task TokenBudget_OversizedRequestDoesNotInvokeProvider()
   {
     FakeChatClient provider = new(new FakeChatClientOptions());
     IChatClient client = provider.AsBuilder()
-      .UseTokenBudget(tokensPerWindow: 4, window: TimeSpan.FromMinutes(1), reservedOutputTokens: 2)
+      .UseTokenBudget(tokensPerWindow: 4, window: TimeSpan.FromMinutes(1), maxOutputTokens: 2)
       .Build();
 
     RateLimitRejectedException exception = await Assert.ThrowsAsync<RateLimitRejectedException>(
@@ -78,7 +127,7 @@ public sealed class ResiliencyMiddlewareTests
       .UseTokenBudget(
         tokensPerWindow: 4,
         window: TimeSpan.FromMinutes(1),
-        reservedOutputTokens: 2)
+        maxOutputTokens: 2)
       .Build();
 
     await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
@@ -355,6 +404,7 @@ public sealed class ResiliencyMiddlewareTests
   private sealed class DelegateChatClient(Func<int, ChatResponse> getResponse) : IChatClient
   {
     public int CallCount { get; private set; }
+    public Action<IEnumerable<ChatMessage>, ChatOptions?>? OnCall { get; init; }
 
     public Task<ChatResponse> GetResponseAsync(
       IEnumerable<ChatMessage> messages,
@@ -362,6 +412,7 @@ public sealed class ResiliencyMiddlewareTests
       CancellationToken cancellationToken = default)
     {
       cancellationToken.ThrowIfCancellationRequested();
+      OnCall?.Invoke(messages, chatOptions);
       return Task.FromResult(getResponse(++CallCount));
     }
 

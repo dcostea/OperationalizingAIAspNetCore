@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "MinimalRag": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:49322;http://localhost:49323"
+    }
+  }
+}

@@ -19,7 +19,10 @@
   <Folder Name="/Module02/Clip02/">
     <Project Path="TokenBudgetControl/TokenBudgetControl.csproj" Id="51cf5c3d-2df7-4a5e-8e8a-3b4482877448" />
   </Folder>
-  <Folder Name="/Module02/Clip03/" />
+  <Folder Name="/Module02/Clip03/">
+    <Project Path="ChatContextReduction/ChatContextReduction.csproj" />
+    <Project Path="MinimalRag/MinimalRag.csproj" />
+  </Folder>
   <Folder Name="/Module03/" />
   <Folder Name="/Module03/Clip01/">
     <Project Path="ResponseStreaming/ResponseStreaming.csproj" Id="7ac9fa46-605c-4aea-836b-c0a2d3ab29cd" />

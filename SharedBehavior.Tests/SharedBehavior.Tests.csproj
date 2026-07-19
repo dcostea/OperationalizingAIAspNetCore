@@ -18,7 +18,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ChatContextReduction\ChatContextReduction.csproj" />
     <ProjectReference Include="..\FakeChatClientKit\FakeChatClientKit.csproj" />
+    <ProjectReference Include="..\MinimalRag\MinimalRag.csproj" />
     <ProjectReference Include="..\ResiliencyMiddleware\ResiliencyMiddleware.csproj" />
   </ItemGroup>
 </Project>

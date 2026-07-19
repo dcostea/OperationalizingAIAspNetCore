@@ -18,8 +18,7 @@ public static class TokenBudgetExtensions
   /// <summary>
   /// Limits outbound calls to <paramref name="tokensPerWindow"/> estimated tokens per
   /// <paramref name="window"/>. Each call's cost is estimated as
-  /// (prompt characters / 4) + <paramref name="reservedOutputTokens"/> — the output size
-  /// is unknown until the provider responds, so a fixed reservation acts as a safety margin.
+  /// (prompt characters / 4) + <paramref name="maxOutputTokens"/>.
   ///
   /// Rejected calls throw <see cref="RateLimitRejectedException"/> WITHOUT calling the inner
   /// client. A single request whose estimate exceeds the ENTIRE budget is rejected immediately,
@@ -29,7 +28,7 @@ public static class TokenBudgetExtensions
     this ChatClientBuilder builder,
     int tokensPerWindow,
     TimeSpan window,
-    int reservedOutputTokens,
+    int maxOutputTokens,
     int queueLimit = 0,
     ILogger? logger = null)
   {
@@ -45,7 +44,7 @@ public static class TokenBudgetExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        int estimatedTokens = NaiveEstimateTokens(messages) + reservedOutputTokens;
+        int estimatedTokens = NaiveEstimateTokens(messages) + maxOutputTokens;
 
         if (estimatedTokens > tokensPerWindow)
         {
