@@ -3,7 +3,7 @@ using System.ClientModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
-namespace FakeChatClientKit;
+namespace FakeChatClientTool;
 
 public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 {

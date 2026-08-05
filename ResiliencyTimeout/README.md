@@ -8,6 +8,13 @@ Demonstrates a **single resilience strategy: client-side timeout** using Polly i
 - **Scenario**: Tests how to bound long-running AI provider calls
 - **Learning**: A timeout is your first circuit breaker—it fails fast on slow responses
 
+The configured 2-second timeout and 5-second fake-provider delay are deliberately short teaching values that make the behavior visible during a recording. Production values should be based on measured provider latency, caller expectations, quotas, and service objectives.
+
+## Timeout versus caller cancellation
+
+- A local timeout means the API's waiting budget expired. Polly raises `TimeoutRejectedException`, which this sample maps to HTTP 504.
+- Caller cancellation means the caller no longer wants the work. It remains `OperationCanceledException` behavior and is not converted into a retryable timeout.
+
 ## Architecture
 
 ```

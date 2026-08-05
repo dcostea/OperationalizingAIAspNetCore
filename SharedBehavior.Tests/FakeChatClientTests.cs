@@ -1,4 +1,4 @@
-using FakeChatClientKit;
+using FakeChatClientTool;
 using Microsoft.Extensions.AI;
 using Xunit;
 

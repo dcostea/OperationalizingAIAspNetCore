@@ -1,4 +1,4 @@
-using FakeChatClientKit;
+using FakeChatClientTool;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using ResiliencyMiddleware;
@@ -210,6 +210,23 @@ public sealed class ResiliencyMiddlewareTests
   }
 
   [Fact]
+  public async Task Retry_CallerCancellationIsNotRetried()
+  {
+    CancellableChatClient provider = new();
+    IChatClient client = provider.AsBuilder()
+      .UseRetry(maxRetryAttempts: 2, retryBaseDelay: TimeSpan.Zero)
+      .Build();
+    using CancellationTokenSource cancellationTokenSource = new(TimeSpan.FromMilliseconds(25));
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(
+      () => client.GetResponseAsync(
+        [new(ChatRole.User, "hello")],
+        cancellationToken: cancellationTokenSource.Token));
+
+    Assert.Equal(1, provider.CallCount);
+  }
+
+  [Fact]
   public async Task CircuitBreaker_OpenCircuitRejectsWithoutInvokingProvider()
   {
     DelegateChatClient provider = new(_ => throw new TestClientResultException("provider unavailable", 500));
@@ -229,6 +246,38 @@ public sealed class ResiliencyMiddlewareTests
       () => client.GetResponseAsync([new(ChatRole.User, "third")]));
 
     Assert.Equal(2, provider.CallCount);
+  }
+
+  [Fact]
+  public async Task CircuitBreaker_HalfOpenSuccessfulProbeClosesCircuit()
+  {
+    DelegateChatClient provider = new(callCount =>
+      callCount <= 2
+        ? throw new TestClientResultException("provider unavailable", 500)
+        : new ChatResponse(new ChatMessage(ChatRole.Assistant, "recovered")));
+    IChatClient client = provider.AsBuilder()
+      .UseCircuitBreaker(
+        failureRatio: 1,
+        samplingDuration: TimeSpan.FromSeconds(10),
+        minimumThroughput: 2,
+        breakDuration: TimeSpan.FromMilliseconds(500))
+      .Build();
+
+    await Assert.ThrowsAnyAsync<ClientResultException>(
+      () => client.GetResponseAsync([new(ChatRole.User, "first")]));
+    await Assert.ThrowsAnyAsync<ClientResultException>(
+      () => client.GetResponseAsync([new(ChatRole.User, "second")]));
+    await Assert.ThrowsAsync<BrokenCircuitException>(
+      () => client.GetResponseAsync([new(ChatRole.User, "rejected")]));
+    Assert.Equal(2, provider.CallCount);
+
+    await Task.Delay(TimeSpan.FromMilliseconds(600));
+    ChatResponse probeResponse = await client.GetResponseAsync([new(ChatRole.User, "probe")]);
+    ChatResponse resumedResponse = await client.GetResponseAsync([new(ChatRole.User, "resumed")]);
+
+    Assert.Equal("recovered", probeResponse.Text);
+    Assert.Equal("recovered", resumedResponse.Text);
+    Assert.Equal(4, provider.CallCount);
   }
 
   [Fact]
@@ -461,6 +510,37 @@ public sealed class ResiliencyMiddlewareTests
       ChatOptions? chatOptions = null,
       CancellationToken cancellationToken = default)
     {
+      await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+      return new ChatResponse(new ChatMessage(ChatRole.Assistant, "unreachable"));
+    }
+
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+      IEnumerable<ChatMessage> messages,
+      ChatOptions? chatOptions = null,
+      [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+      await Task.CompletedTask;
+      cancellationToken.ThrowIfCancellationRequested();
+      yield break;
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    public void Dispose()
+    {
+    }
+  }
+
+  private sealed class CancellableChatClient : IChatClient
+  {
+    public int CallCount { get; private set; }
+
+    public async Task<ChatResponse> GetResponseAsync(
+      IEnumerable<ChatMessage> messages,
+      ChatOptions? chatOptions = null,
+      CancellationToken cancellationToken = default)
+    {
+      CallCount++;
       await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
       return new ChatResponse(new ChatMessage(ChatRole.Assistant, "unreachable"));
     }

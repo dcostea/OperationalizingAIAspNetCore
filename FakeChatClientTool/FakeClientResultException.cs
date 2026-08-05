@@ -1,6 +1,6 @@
 using System.ClientModel;
 
-namespace FakeChatClientKit;
+namespace FakeChatClientTool;
 
 /// <summary>
 /// Focused simulation of an OpenAI API error for the resiliency samples. The inherited

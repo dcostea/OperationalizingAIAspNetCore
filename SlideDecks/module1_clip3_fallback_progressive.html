@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="slides-format" content="viewport">
+  <title>Module 1 - Clip 3 - Fallback and Graceful Degradation</title>
+  <style>
+    :root { --bg:#0b1020; --surface:#151c31; --text:#f8fafc; --muted:#a8b3c7; --violet:#8b5cf6; --cyan:#22d3ee; --amber:#fbbf24; --green:#34d399; --red:#fb7185; }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; overflow:hidden; background:var(--bg); color:var(--text); font-family:Inter,Segoe UI,Arial,sans-serif; }
+    button { font:inherit; }
+    .deck { width:100%; height:100%; position:relative; }
+    .slide { position:absolute; inset:0; display:grid; place-items:center; padding:3.8rem 5vw 6rem; opacity:0; transform:translateX(3%); pointer-events:none; transition:opacity .3s ease,transform .3s ease; background:radial-gradient(circle at 85% 10%,rgba(139,92,246,.16),transparent 30%),radial-gradient(circle at 8% 88%,rgba(34,211,238,.1),transparent 30%),var(--bg); }
+    .slide.active { opacity:1; transform:none; pointer-events:auto; }
+    .content { width:min(1180px,100%); max-height:100%; }
+    .eyebrow { color:var(--cyan); text-transform:uppercase; letter-spacing:.16em; font-size:.78rem; font-weight:800; }
+    h1,h2 { margin:.5rem 0 1rem; line-height:1.05; letter-spacing:-.035em; }
+    h1 { font-size:clamp(3rem,7vw,5.8rem); }
+    h2 { font-size:clamp(2.15rem,4.5vw,3.8rem); }
+    h3 { margin:.15rem 0 .6rem; font-size:1.15rem; }
+    p,li { color:var(--muted); line-height:1.5; }
+    p { font-size:clamp(1rem,1.45vw,1.22rem); }
+    code,pre { font-family:Cascadia Code,Consolas,monospace; }
+    code { color:#d8ccff; }
+    .accent { background:linear-gradient(100deg,var(--violet),var(--cyan)); color:transparent; background-clip:text; }
+    .grid { display:grid; gap:1rem; margin-top:1.35rem; }
+    .two { grid-template-columns:repeat(2,1fr); }
+    .three { grid-template-columns:repeat(3,1fr); }
+    .four { grid-template-columns:repeat(4,1fr); }
+    .card { padding:1.25rem; border:1px solid rgba(255,255,255,.1); border-radius:18px; background:linear-gradient(145deg,rgba(255,255,255,.07),rgba(255,255,255,.025)); box-shadow:0 18px 50px rgba(0,0,0,.16); }
+    .card p,.card li { font-size:.98rem; }
+    .works h3 { color:var(--green); } .problem h3 { color:var(--red); } .fix h3 { color:var(--cyan); } .observe h3 { color:var(--amber); }
+    .codebox { margin-top:1rem; padding:1rem 1.15rem; border-radius:14px; background:#070b14; border:1px solid #29334d; overflow:auto; }
+    pre { margin:0; color:#dce5f4; white-space:pre-wrap; font-size:clamp(.75rem,1.05vw,.94rem); line-height:1.55; }
+    .purpose { border-left:5px solid var(--violet); }
+    .purpose-number { font-size:3rem; font-weight:900; color:var(--violet); line-height:1; }
+    .flow { display:grid; grid-template-columns:repeat(11,auto); align-items:center; justify-content:center; gap:.55rem; margin-top:1.8rem; }
+    .node { padding:.9rem; min-width:100px; text-align:center; border-radius:16px; background:var(--surface); border:1px solid rgba(255,255,255,.1); }
+    .arrow { color:var(--cyan); font-size:1.4rem; }
+    .quote { color:var(--text); font-size:clamp(1.5rem,2.8vw,2.5rem); line-height:1.25; }
+    .tier { border-top:4px solid var(--cyan); }
+    .tier-2 { border-top-color:var(--violet); }
+    .tier-3 { border-top-color:var(--amber); }
+    .controls { position:fixed; z-index:10; bottom:1.3rem; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:.8rem; padding:.55rem .8rem; border:1px solid rgba(255,255,255,.1); border-radius:999px; background:rgba(11,16,32,.86); backdrop-filter:blur(12px); }
+    .controls button { width:2.35rem; height:2.35rem; border:0; border-radius:50%; background:#202943; color:var(--text); cursor:pointer; }
+    .controls button:hover { background:var(--violet); }
+    .counter { min-width:5rem; text-align:center; color:var(--muted); font-size:.85rem; }
+    .progress { position:fixed; z-index:10; top:0; left:0; height:4px; background:linear-gradient(90deg,var(--violet),var(--cyan)); transition:width .3s ease; }
+    .tag { display:inline-block; margin:.2rem .3rem .2rem 0; padding:.35rem .65rem; border-radius:999px; background:rgba(139,92,246,.15); color:#d8ccff; font-size:.78rem; font-weight:700; }
+    @media(max-width:900px) { .slide { padding:2.4rem 1.3rem 5.5rem; overflow:auto; } .two,.three,.four { grid-template-columns:1fr; } .flow { grid-template-columns:1fr; } .arrow { transform:rotate(90deg); text-align:center; } }
+    @media(prefers-reduced-motion:reduce) { .slide,.progress { transition:none; } }
+  </style>
+</head>
+<body>
+<main class="deck" aria-label="Module 1 Clip 3 slide deck">
+  <section class="slide active">
+    <div class="content">
+      <div class="eyebrow">Module 1 · Clip 3 · T02</div>
+      <h1>Fallback and <span class="accent">graceful degradation</span></h1>
+      <p>Preserve usefulness when recovery is no longer enough</p>
+      <div class="tag">MEAI middleware</div><div class="tag">Polly fallback</div><div class="tag">Primary + secondary</div><div class="tag">Last-known-good cache</div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">Learning objective</div>
+      <h2>Trade answer quality deliberately to preserve availability</h2>
+      <div class="grid three">
+        <article class="card"><h3>Reuse</h3><p>Return a cached last-known-good answer for the same prompt when freshness is negotiable.</p></article>
+        <article class="card"><h3>Downgrade</h3><p>Switch to a secondary model when a current answer matters more than primary-model quality.</p></article>
+        <article class="card"><h3>Guarantee</h3><p>Return a safe static message when neither model can provide a complete response.</p></article>
+      </div>
+      <p class="quote">Fallback chooses another path. Graceful degradation makes the reduced quality explicit.</p>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">A protected API that still returns nothing useful</div>
+      <h2>Timeout, retry, and circuit breaker contain failure—but the caller still gets an error.</h2>
+      <div class="grid two">
+        <article class="card"><h3>Situation</h3><p>The primary model remains unavailable after retries, or the circuit is open and rejects the call immediately.</p></article>
+        <article class="card problem"><h3>Operational consequence</h3><p>The API protects itself correctly, yet a chat user receives no answer and a workflow may stop completely.</p></article>
+      </div>
+      <p class="quote">Can the API return something honest and useful without pretending the primary succeeded?</p>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">Pattern · Fallback cascade</div>
+      <h2>Works so far → Problem → Fix</h2>
+      <div class="grid three">
+        <article class="card works"><h3>Works so far</h3><p>Timeout bounds attempts, retry handles selected transient faults, and the circuit breaker suppresses calls during sustained failure.</p></article>
+        <article class="card problem"><h3>Problem</h3><p>Those patterns improve reliability and protect capacity, but exhausted recovery still propagates an error to the caller.</p></article>
+        <article class="card fix"><h3>Fix</h3><p>Add an outer fallback layer that catches transient provider failures, local timeouts, and open-circuit rejection.</p><div class="codebox"><pre>.UseFallback(secondary, degradedMessage, logger)
+.UseCircuitBreaker(...)
+.UseRetry(...)
+.UseTimeout(...)</pre></div></article>
+      </div>
+      <p>Non-transient provider errors and caller cancellation still propagate; fallback is not a blanket exception handler.</p>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">Demo 1 · Tier 1 cache</div>
+      <h2>Reuse a genuine primary success for the same prompt</h2>
+      <div class="grid three">
+        <article class="card purpose tier"><div class="purpose-number">1</div><h3>Scenario</h3><p>Repeat one prompt until the primary returns a complete <code>Stop</code> response and warms the prompt-keyed cache.</p></article>
+        <article class="card observe tier"><div class="purpose-number">2</div><h3>Observe</h3><p>A later primary failure returns <code>[FALLBACK: TIER 1]</code> with the cached answer and its age.</p></article>
+        <article class="card observe tier"><div class="purpose-number">3</div><h3>Verify</h3><p>While the circuit is open, repeated cache hits do not increase primary or secondary provider calls.</p></article>
+      </div>
+      <p>Only complete primary responses warm the cache; truncated or filtered responses never replace last-known-good content.</p>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">Demo 2 · Tier 2 secondary model</div>
+      <h2>Prefer a current downgraded answer when the cache misses</h2>
+      <div class="grid three">
+        <article class="card purpose tier tier-2"><div class="purpose-number">1</div><h3>Scenario</h3><p>Primary <code>ServiceUnavailable</code>, empty cache, and secondary <code>None</code> create deterministic Tier 2 behavior.</p></article>
+        <article class="card observe tier tier-2"><div class="purpose-number">2</div><h3>Observe</h3><p>Three failed primary attempts are followed by one secondary call and a marked <code>[DOWNGRADED MODEL]</code> response.</p></article>
+        <article class="card observe tier tier-2"><div class="purpose-number">3</div><h3>Verify</h3><p><code>/stats</code> shows primary total calls 3 and secondary total calls 1; the HTTP response is 200 with <code>FinishReason.Stop</code>.</p></article>
+      </div>
+      <p>The secondary response is accepted only when it completes normally. Incomplete secondary output cascades to Tier 3.</p>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">Demo 3 · Tier 3 static response</div>
+      <h2>Guarantee a safe minimum when both models fail</h2>
+      <div class="grid three">
+        <article class="card purpose tier tier-3"><div class="purpose-number">1</div><h3>Scenario</h3><p>Primary and secondary both use <code>ServiceUnavailable</code>, and the prompt has no cached response.</p></article>
+        <article class="card observe tier tier-3"><div class="purpose-number">2</div><h3>Observe</h3><p>The cascade records a cache miss, one failed secondary call, then returns <code>[FALLBACK: TIER 3]</code>.</p></article>
+        <article class="card observe tier tier-3"><div class="purpose-number">3</div><h3>Verify</h3><p>The caller receives HTTP 200 with an explicit static degraded message—not fabricated model output or evidence of recovery.</p></article>
+      </div>
+      <p>Static degradation preserves the response contract, but its limited quality must remain visible to users and telemetry.</p>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">Complete composition</div>
+      <h2>Fallback must be outermost to handle exhausted recovery</h2>
+      <div class="flow">
+        <div class="node">Endpoint</div><div class="arrow">→</div>
+        <div class="node">Fallback</div><div class="arrow">→</div>
+        <div class="node">Circuit</div><div class="arrow">→</div>
+        <div class="node">Retry</div><div class="arrow">→</div>
+        <div class="node">Timeout</div><div class="arrow">→</div>
+        <div class="node">Primary</div>
+      </div>
+      <div class="grid three">
+        <article class="card"><h3>Primary success</h3><p>A complete primary response is returned and becomes last-known-good for that prompt.</p></article>
+        <article class="card"><h3>Handled primary failure</h3><p>Fallback evaluates cache → secondary → static only after an eligible failure escapes the inner pipeline.</p></article>
+        <article class="card"><h3>Caller cancellation</h3><p>Cancellation remains cancellation. The cascade does not replace a caller-aborted operation with degraded content.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">Quality contract</div>
+      <h2>HTTP success does not mean equal answer quality</h2>
+      <div class="grid four">
+        <article class="card"><h3>Primary</h3><p>Best available quality and current result.</p></article>
+        <article class="card tier"><h3>Tier 1</h3><p>Same primary quality, but potentially stale and prompt-specific.</p></article>
+        <article class="card tier tier-2"><h3>Tier 2</h3><p>Current answer from a secondary model with reduced capability.</p></article>
+        <article class="card tier tier-3"><h3>Tier 3</h3><p>Safe static availability with no generated answer.</p></article>
+      </div>
+      <p class="quote">Degradation markers are part of the contract: callers must be able to distinguish quality tiers.</p>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="content">
+      <div class="eyebrow">Clip 3 conclusion · T02</div>
+      <h2>Choose the least-degraded response that is still trustworthy</h2>
+      <div class="grid three">
+        <article class="card"><h3>Can stale data satisfy the request?</h3><p><strong>Use last-known-good cache.</strong> Fast and provider-free, but disclose age and scope it to the same prompt.</p></article>
+        <article class="card"><h3>Must the answer be current?</h3><p><strong>Use a secondary model.</strong> Preserve real-time generation while accepting reduced capability.</p></article>
+        <article class="card"><h3>Can no model answer safely?</h3><p><strong>Use a static message.</strong> Preserve a minimum contract without inventing content.</p></article>
+      </div>
+      <p class="quote">Graceful degradation preserves usefulness by making quality trade-offs explicit—not by hiding failure.</p>
+    </div>
+  </section>
+</main>
+<div class="progress" id="progress"></div>
+<nav class="controls" aria-label="Slide navigation"><button id="previous" aria-label="Previous slide">‹</button><span class="counter" id="counter"></span><button id="next" aria-label="Next slide">›</button></nav>
+<script>
+  const slides=[...document.querySelectorAll('.slide')]; const counter=document.getElementById('counter'); const progress=document.getElementById('progress'); let current=0;
+  function show(index){ current=(index+slides.length)%slides.length; slides.forEach((slide,i)=>slide.classList.toggle('active',i===current)); counter.textContent=`${current+1} / ${slides.length}`; progress.style.width=`${((current+1)/slides.length)*100}%`; history.replaceState(null,'',`#${current+1}`); }
+  document.getElementById('previous').addEventListener('click',()=>show(current-1)); document.getElementById('next').addEventListener('click',()=>show(current+1));
+  document.addEventListener('keydown',event=>{ if(event.key==='ArrowRight'||event.key==='PageDown'||event.key===' '){event.preventDefault();show(current+1);} if(event.key==='ArrowLeft'||event.key==='PageUp'){event.preventDefault();show(current-1);} if(event.key==='Home')show(0); if(event.key==='End')show(slides.length-1); });
+  const requested=Number.parseInt(location.hash.slice(1),10); show(Number.isInteger(requested)?requested-1:0);
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-namespace FakeChatClientKit;
+namespace FakeChatClientTool;
 
 public sealed record FakeChatClientStats(
   int TotalCalls,

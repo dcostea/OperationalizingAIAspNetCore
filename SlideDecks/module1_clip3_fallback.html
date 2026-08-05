@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="slides-format" content="viewport" />
+  <title>Clip 3 — Fallback and graceful degradation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style type="text/tailwindcss">
+    @theme {
+      --color-bg: #0f0a2a;
+      --color-bg-deep: #0a192f;
+      --color-surface: #1b2242;
+      --color-text: #f5f7ff;
+      --color-text-secondary: #d6ddf4;
+      --color-text-muted: #96a3c8;
+      --color-accent-1: #7c3aed;
+      --color-accent-2: #06b6d4;
+      --color-accent-3: #f59e0b;
+      --color-glass-bg: rgba(255,255,255,0.06);
+      --color-glass-border: rgba(255,255,255,0.10);
+      --color-vignette: rgba(0,0,0,0.42);
+      --font-display: 'Instrument Serif', serif;
+      --font-body: 'Inter', sans-serif;
+    }
+  </style>
+  <style>
+    :root { --color-bg: #0f0a2a; --color-text: #f5f7ff; --glow-color-rgb: 6,182,212; }
+    *,*::before,*::after{box-sizing:border-box}
+    html,body{background:var(--color-bg);margin:0}
+    body{font-family:var(--font-body);color:var(--color-text);overflow:hidden;height:100vh;width:100vw}
+    .deck{width:100vw;height:100vh;position:relative}
+    .slide{position:absolute;top:0;left:0;width:100%;height:100%;background:var(--color-bg);display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transform:scale(.95);transition:opacity .7s ease,transform .7s ease;pointer-events:none;overflow:hidden}
+    .slide.active{opacity:1;transform:scale(1);pointer-events:all}
+    .slide>.content{position:relative;z-index:2;width:100%;max-width:1100px;padding:clamp(1.5rem,4vw,4rem)}
+    .nav-controls{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;z-index:100;background:rgba(255,255,255,.06);backdrop-filter:blur(10px);padding:10px 24px;border-radius:40px;border:1px solid rgba(255,255,255,.10)}
+    .nav-btn{width:40px;height:40px;border:none;background:rgba(255,255,255,.06);color:var(--color-accent-2);border-radius:50%;font-size:1.2rem;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .3s}
+    .nav-btn:hover{background:rgba(255,255,255,.12)}
+    .slide-dots{display:flex;gap:8px}.slide-dots .dot{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.14);cursor:pointer;transition:background .3s,transform .3s}.slide-dots .dot.active{background:var(--color-accent-2);transform:scale(1.3)}
+    .slide-counter{font-size:.8rem;color:var(--color-text-muted);min-width:40px;text-align:center}
+    .reveal{opacity:0;transform:translateY(20px)}
+    @keyframes float-slow{0%{transform:translate(0,0) scale(1)}25%{transform:translate(60px,-50px) scale(1.12)}50%{transform:translate(-40px,40px) scale(.9)}75%{transform:translate(50px,20px) scale(1.08)}100%{transform:translate(0,0) scale(1)}}
+    @keyframes float-drift{0%{transform:translate(0,0) scale(1) rotate(0deg)}33%{transform:translate(-50px,-60px) scale(1.15) rotate(3deg)}66%{transform:translate(40px,30px) scale(.88) rotate(-2deg)}100%{transform:translate(0,0) scale(1) rotate(0deg)}}
+    @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-15px)}}
+    .gradient-mesh{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+    .blob{position:absolute;border-radius:50%;filter:blur(80px);animation:float-slow 10s ease-in-out infinite}.blob:nth-child(2){animation:float-drift 14s ease-in-out infinite}.blob:nth-child(3){animation:float-slow 18s ease-in-out infinite reverse}
+    .slide::before{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");background-repeat:repeat;background-size:256px 256px;opacity:.03;mix-blend-mode:overlay}
+    .slide::after{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at center,transparent 50%,var(--color-vignette) 100%)}
+    .glass-card{background:rgba(255,255,255,.06);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.10);border-radius:24px;box-shadow:0 10px 40px rgba(0,0,0,.18)}
+    .metric{font-size:clamp(2rem,4vw,3.4rem);font-weight:900;line-height:1;text-shadow:0 0 26px rgba(var(--glow-color-rgb),.35)}
+    .code-box{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;background:rgba(8,11,26,.78);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:1rem 1.1rem;color:#d9e5ff;font-size:.94rem;line-height:1.45}
+    .pill{display:inline-flex;align-items:center;gap:.45rem;padding:.35rem .75rem;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.08);font-size:.82rem;color:var(--color-text-secondary)}
+    .stage-col{position:relative;padding-top:.6rem}
+    .stage-col::before{content:'';position:absolute;left:calc(50% - 1px);top:0;bottom:0;width:2px;background:linear-gradient(var(--color-accent-1),var(--color-accent-2))}
+    .stage-node{position:relative;z-index:2;width:16px;height:16px;border-radius:50%;margin:0 auto 1rem;background:var(--color-accent-2);box-shadow:0 0 18px rgba(6,182,212,.8)}
+    .bar-track{height:20px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;border:1px solid rgba(255,255,255,.08)}
+    .bar-fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--color-accent-1),var(--color-accent-2))}
+    .deco-shape{position:absolute;border-radius:999px;filter:blur(2px);opacity:.14;z-index:1;pointer-events:none}
+    .mouse-spotlight{position:fixed;inset:0;z-index:99;pointer-events:none}
+    @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.2s!important}}
+  </style>
+</head>
+<body>
+<div class="mouse-spotlight"></div>
+<div class="deck">
+  <div class="slide slide-1 active" data-slide="1">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:520px;height:520px;top:-120px;right:-120px;background:var(--color-accent-1);opacity:.16"></div>
+      <div class="blob" style="width:320px;height:320px;bottom:-80px;left:-40px;background:var(--color-accent-2);opacity:.14"></div>
+      <div class="blob" style="width:220px;height:220px;top:38%;left:14%;background:var(--color-accent-3);opacity:.10"></div>
+    </div>
+    <canvas class="particle-canvas" style="position:absolute;inset:0;z-index:1"></canvas>
+    <div class="content text-center">
+      <div class="text-[120px] mb-5 animate-[float_3s_ease-in-out_infinite] reveal">🪂</div>
+      <div class="pill mx-auto mb-6 reveal">Module 1 · Clip 3 · Operational foundations</div>
+      <h1 class="font-display text-[clamp(2.7rem,6vw,5rem)] font-black bg-linear-to-br from-accent-1 via-accent-2 to-accent-3 bg-clip-text text-transparent tracking-tight mb-4 reveal">Fallback and graceful degradation</h1>
+      <p class="text-[clamp(.9rem,1.5vw,1.25rem)] font-light text-text-muted tracking-[6px] uppercase reveal">Useful response over perfect failure</p>
+    </div>
+  </div>
+
+  <div class="slide slide-2" data-slide="2">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:350px;height:350px;top:-70px;right:-40px;background:var(--color-accent-1);opacity:.08"></div>
+      <div class="blob" style="width:260px;height:260px;bottom:-60px;left:-30px;background:var(--color-accent-2);opacity:.07"></div>
+    </div>
+    <div class="content">
+      <p class="text-text-muted uppercase tracking-[0.18em] text-sm mb-4 reveal">Fail</p>
+      <h2 class="font-display text-[clamp(2rem,4.5vw,3rem)] font-bold reveal">A hard error is often the wrong product behavior</h2>
+      <div class="grid grid-cols-2 gap-8 mt-8">
+        <div class="glass-card p-8 reveal">
+          <div class="code-box">Primary model unavailable<br/>→ endpoint returns 502 / 500<br/>→ caller gets nothing useful</div>
+          <p class="text-text-secondary mt-5 text-lg">That is operationally honest, but often product-poor. The caller now absorbs provider instability directly.</p>
+        </div>
+        <div class="grid grid-cols-1 gap-4">
+          <div class="glass-card p-6 reveal"><div class="text-accent-2 font-semibold mb-2">Chat UX</div><div class="text-text-secondary">No answer is usually worse than a reduced-quality answer.</div></div>
+          <div class="glass-card p-6 reveal"><div class="text-accent-3 font-semibold mb-2">Workflow APIs</div><div class="text-text-secondary">A safe degraded response can keep the user flow moving.</div></div>
+          <div class="glass-card p-6 reveal"><div class="text-accent-1 font-semibold mb-2">Design rule</div><div class="text-text-secondary">Preserve usefulness first, then preserve ideal quality when you can.</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide slide-3" data-slide="3">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:370px;height:370px;top:-90px;left:-60px;background:var(--color-accent-2);opacity:.08"></div>
+      <div class="blob" style="width:260px;height:260px;bottom:-70px;right:-30px;background:var(--color-accent-1);opacity:.07"></div>
+    </div>
+    <div class="deco-shape" data-speed="0.03" style="width:180px;height:180px;right:8%;top:16%;background:radial-gradient(circle,var(--color-accent-1),transparent 70%)"></div>
+    <div class="content">
+      <p class="text-text-muted uppercase tracking-[0.18em] text-sm mb-4 reveal">Concept</p>
+      <h2 class="font-display text-[clamp(2rem,4.5vw,3rem)] font-bold reveal">Fallback and graceful degradation are related, not identical</h2>
+      <div class="grid grid-cols-2 gap-8 mt-8">
+        <div class="glass-card p-8 reveal hover:-translate-y-1 transition">
+          <div class="text-4xl mb-4">🔁</div>
+          <h3 class="text-xl font-semibold mb-3">Fallback</h3>
+          <p class="text-text-secondary text-lg">An alternate execution path when the preferred path fails: another model, another provider, another response source.</p>
+        </div>
+        <div class="glass-card p-8 reveal hover:-translate-y-1 transition">
+          <div class="text-4xl mb-4">🪫</div>
+          <h3 class="text-xl font-semibold mb-3">Graceful degradation</h3>
+          <p class="text-text-secondary text-lg">A useful but reduced outcome: lower quality, less personalization, or a safe static reply instead of a hard error.</p>
+        </div>
+      </div>
+      <div class="glass-card p-6 mt-7 reveal">
+        <p class="text-lg text-text-secondary">Clip 3 is not “retry again with different code.” It is about protecting the caller contract when recovery no longer works. </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide slide-4" data-slide="4">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:390px;height:390px;top:-100px;right:-70px;background:var(--color-accent-1);opacity:.10"></div>
+      <div class="blob" style="width:220px;height:220px;bottom:-40px;left:7%;background:var(--color-accent-3);opacity:.07"></div>
+    </div>
+    <canvas class="particle-canvas-ambient" style="position:absolute;inset:0;z-index:1"></canvas>
+    <div class="content">
+      <p class="text-text-muted uppercase tracking-[0.18em] text-sm mb-4 reveal">Fix · Cascade</p>
+      <h2 class="font-display text-[clamp(2rem,4.5vw,3rem)] font-bold reveal">Primary → secondary → static response</h2>
+      <div class="grid grid-cols-3 gap-6 mt-8">
+        <div class="glass-card p-7 reveal text-center stage-col">
+          <div class="stage-node"></div>
+          <div class="text-4xl mb-4">⭐</div>
+          <h3 class="text-xl font-semibold mb-3">Primary model</h3>
+          <p class="text-text-secondary">Best quality path; preferred provider and capability set.</p>
+        </div>
+        <div class="glass-card p-7 reveal text-center stage-col">
+          <div class="stage-node"></div>
+          <div class="text-4xl mb-4">🔄</div>
+          <h3 class="text-xl font-semibold mb-3">Secondary model</h3>
+          <p class="text-text-secondary">Cheaper, smaller, slower, or local model that still returns a valid contract.</p>
+        </div>
+        <div class="glass-card p-7 reveal text-center stage-col">
+          <div class="stage-node"></div>
+          <div class="text-4xl mb-4">🧾</div>
+          <h3 class="text-xl font-semibold mb-3">Safe static message</h3>
+          <p class="text-text-secondary">Last-resort useful reply when both dynamic paths are unavailable.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide slide-5" data-slide="5">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:350px;height:350px;top:-90px;left:-60px;background:var(--color-accent-2);opacity:.08"></div>
+      <div class="blob" style="width:260px;height:260px;bottom:-60px;right:-20px;background:var(--color-accent-1);opacity:.07"></div>
+    </div>
+    <div class="content">
+      <p class="text-text-muted uppercase tracking-[0.18em] text-sm mb-4 reveal">Implementation</p>
+      <h2 class="font-display text-[clamp(2rem,4.5vw,3rem)] font-bold reveal">Keep the endpoint contract stable while the model path changes</h2>
+      <div class="grid grid-cols-[1.05fr_.95fr] gap-8 mt-8">
+        <div class="glass-card p-8 reveal">
+          <div class="code-box">try primary<br/>catch => try secondary<br/>catch => return safe fallback</div>
+          <ul class="mt-6 space-y-3 text-lg text-text-secondary">
+            <li class="reveal">The caller should still receive the same response shape.</li>
+            <li class="reveal">Fallback logic belongs behind the abstraction boundary, not inside every endpoint.</li>
+            <li class="reveal">A downgraded model is still better than duplicated vendor-specific code paths.</li>
+          </ul>
+        </div>
+        <div class="glass-card p-8 reveal">
+          <div class="metric">1 contract</div>
+          <div class="text-text-muted uppercase tracking-[0.18em] mt-2">multiple execution paths</div>
+          <div class="mt-8 space-y-4">
+            <div>
+              <div class="flex justify-between text-sm mb-2"><span>Preferred quality</span><span>primary</span></div>
+              <div class="bar-track"><div class="bar-fill" data-width="94"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between text-sm mb-2"><span>Reduced quality</span><span>secondary</span></div>
+              <div class="bar-track"><div class="bar-fill" data-width="68"></div></div>
+            </div>
+            <div>
+              <div class="flex justify-between text-sm mb-2"><span>Minimal useful answer</span><span>static</span></div>
+              <div class="bar-track"><div class="bar-fill" data-width="36"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide slide-6" data-slide="6">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:360px;height:360px;top:-90px;right:-40px;background:var(--color-accent-3);opacity:.09"></div>
+      <div class="blob" style="width:250px;height:250px;bottom:-60px;left:-20px;background:var(--color-accent-1);opacity:.07"></div>
+    </div>
+    <div class="content">
+      <p class="text-text-muted uppercase tracking-[0.18em] text-sm mb-4 reveal">Architecture</p>
+      <h2 class="font-display text-[clamp(2rem,4.5vw,3rem)] font-bold reveal">Fallback sits beside resilience, not instead of it</h2>
+      <div class="grid grid-cols-5 gap-4 mt-8 items-stretch">
+        <div class="glass-card p-5 reveal text-center"><div class="text-3xl mb-2">👤</div><div class="font-semibold">Caller</div><div class="text-sm text-text-secondary mt-2">Stable API contract</div></div>
+        <div class="glass-card p-5 reveal text-center"><div class="text-3xl mb-2">🌐</div><div class="font-semibold">Web API</div><div class="text-sm text-text-secondary mt-2">Thin endpoint</div></div>
+        <div class="glass-card p-5 reveal text-center"><div class="text-3xl mb-2">🧩</div><div class="font-semibold">Middleware</div><div class="text-sm text-text-secondary mt-2">Interprets usable output</div></div>
+        <div class="glass-card p-5 reveal text-center"><div class="text-3xl mb-2">🛡️</div><div class="font-semibold">Policy layer</div><div class="text-sm text-text-secondary mt-2">Retry / breaker / fallback</div></div>
+        <div class="glass-card p-5 reveal text-center"><div class="text-3xl mb-2">🤖</div><div class="font-semibold">Model options</div><div class="text-sm text-text-secondary mt-2">Primary · secondary · static</div></div>
+      </div>
+      <div class="grid grid-cols-3 gap-5 mt-7">
+        <div class="glass-card p-6 reveal"><div class="font-semibold text-accent-2 mb-2">Retry</div><div class="text-text-secondary">Try to recover the preferred path.</div></div>
+        <div class="glass-card p-6 reveal"><div class="font-semibold text-accent-3 mb-2">Circuit breaker</div><div class="text-text-secondary">Stop wasting calls on a broken provider.</div></div>
+        <div class="glass-card p-6 reveal"><div class="font-semibold text-accent-1 mb-2">Fallback</div><div class="text-text-secondary">Preserve usefulness after recovery fails.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide slide-7" data-slide="7">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:360px;height:360px;top:-90px;left:-60px;background:var(--color-accent-1);opacity:.08"></div>
+      <div class="blob" style="width:260px;height:260px;bottom:-60px;right:-30px;background:var(--color-accent-2);opacity:.08"></div>
+    </div>
+    <div class="deco-shape" data-speed="0.05" style="width:220px;height:220px;left:74%;top:18%;background:radial-gradient(circle,var(--color-accent-2),transparent 70%)"></div>
+    <div class="content">
+      <p class="text-text-muted uppercase tracking-[0.18em] text-sm mb-4 reveal">Patterns survey</p>
+      <h2 class="font-display text-[clamp(2rem,4.5vw,3rem)] font-bold reveal">Other graceful-degradation options</h2>
+      <div class="grid grid-cols-2 gap-6 mt-8">
+        <div class="glass-card p-7 reveal hover:-translate-y-1 transition"><div class="text-3xl mb-4">🗂️</div><div class="font-semibold mb-3">Cached last-known-good</div><div class="text-text-secondary">Return a recent safe answer for repeated or idempotent prompts when freshness is not critical.</div></div>
+        <div class="glass-card p-7 reveal hover:-translate-y-1 transition"><div class="text-3xl mb-4">💻</div><div class="font-semibold mb-3">Local model inference</div><div class="text-text-secondary">Use a constrained on-box model to keep the service partially available during provider outages.</div></div>
+        <div class="glass-card p-7 reveal hover:-translate-y-1 transition"><div class="text-3xl mb-4">🧱</div><div class="font-semibold mb-3">Intent-based static replies</div><div class="text-text-secondary">Map known failure-sensitive intents to explicit safe guidance or status messaging.</div></div>
+        <div class="glass-card p-7 reveal hover:-translate-y-1 transition"><div class="text-3xl mb-4">📉</div><div class="font-semibold mb-3">Feature downgrades</div><div class="text-text-secondary">Return shorter output, disable tools, or skip personalization before giving up completely.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide slide-8" data-slide="8">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:360px;height:360px;top:-90px;right:-60px;background:var(--color-accent-1);opacity:.08"></div>
+      <div class="blob" style="width:260px;height:260px;bottom:-70px;left:-30px;background:var(--color-accent-3);opacity:.07"></div>
+    </div>
+    <div class="content">
+      <p class="text-text-muted uppercase tracking-[0.18em] text-sm mb-4 reveal">Contrast</p>
+      <h2 class="font-display text-[clamp(2rem,4.5vw,3rem)] font-bold reveal">Same outage, different caller experience</h2>
+      <div class="glass-card p-6 mt-8 reveal">
+        <table class="w-full text-left border-separate [border-spacing:0_12px] text-[1rem]">
+          <thead>
+            <tr class="text-text-muted uppercase tracking-[0.14em] text-sm">
+              <th class="pb-2">Failure state</th>
+              <th class="pb-2">Without fallback</th>
+              <th class="pb-2">With graceful degradation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="pr-6 font-semibold">Primary model down</td>
+              <td class="pr-6 text-text-secondary">Caller gets a hard failure.</td>
+              <td class="text-text-secondary">Secondary model still returns a valid answer.</td>
+            </tr>
+            <tr>
+              <td class="pr-6 font-semibold">Provider outage persists</td>
+              <td class="pr-6 text-text-secondary">The API becomes unavailable.</td>
+              <td class="text-text-secondary">Static safe response preserves a useful contract.</td>
+            </tr>
+            <tr>
+              <td class="pr-6 font-semibold">User experience</td>
+              <td class="pr-6 text-text-secondary">Unpredictable and brittle.</td>
+              <td class="text-text-secondary">Predictable, reduced, but still serviceable.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="slide slide-9" data-slide="9">
+    <div class="gradient-mesh">
+      <div class="blob" style="width:500px;height:500px;top:-110px;right:-110px;background:var(--color-accent-1);opacity:.15"></div>
+      <div class="blob" style="width:300px;height:300px;bottom:-70px;left:-40px;background:var(--color-accent-2);opacity:.12"></div>
+      <div class="blob" style="width:220px;height:220px;top:40%;left:16%;background:var(--color-accent-3);opacity:.10"></div>
+    </div>
+    <canvas class="particle-canvas" style="position:absolute;inset:0;z-index:1"></canvas>
+    <div class="content text-center">
+      <div class="text-[110px] mb-5 animate-[float_3s_ease-in-out_infinite] reveal">🎛️</div>
+      <p class="text-text-muted uppercase tracking-[0.18em] text-sm mb-4 reveal">Demo handoff</p>
+      <h2 class="font-display text-[clamp(2.2rem,5vw,4rem)] font-bold reveal">Break the primary path, not the caller contract</h2>
+      <p class="max-w-[830px] mx-auto text-xl text-text-secondary mt-5 reveal">In the demo, fail the preferred model first, then show the step-down to a secondary model, then force that path down too and return the final safe static message. The lesson is not “hide failure”; it is “design reduced service intentionally.”</p>
+      <div class="grid grid-cols-3 gap-5 mt-10">
+        <div class="glass-card p-6 reveal"><div class="font-semibold mb-2">Primary fails</div><div class="text-text-secondary">Switch execution path.</div></div>
+        <div class="glass-card p-6 reveal"><div class="font-semibold mb-2">Secondary fails</div><div class="text-text-secondary">Return the safe message.</div></div>
+        <div class="glass-card p-6 reveal"><div class="font-semibold mb-2">Caller still wins</div><div class="text-text-secondary">Useful response instead of a dead end.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="nav-controls">
+  <button class="nav-btn" aria-label="Previous slide" onclick="changeSlide(-1)">&#8249;</button>
+  <div class="slide-dots" id="dots"></div>
+  <button class="nav-btn" aria-label="Next slide" onclick="changeSlide(1)">&#8250;</button>
+  <span class="slide-counter" id="counter">1 / 9</span>
+</div>
+
+<script>
+let current = 1;
+const total = document.querySelectorAll('.slide').length;
+const dotsContainer = document.getElementById('dots');
+const counter = document.getElementById('counter');
+for (let i = 1; i <= total; i++) { const dot = document.createElement('div'); dot.className = 'dot' + (i === 1 ? ' active' : ''); dot.onclick = () => goToSlide(i); dotsContainer.appendChild(dot); }
+function goToSlide(n) { const prev = document.querySelector('.slide.active'); const next = document.querySelector(`.slide[data-slide="${n}"]`); if (prev) prev.classList.remove('active'); if (next) { next.classList.add('active'); animateSlide(next); } current = n; updateNav(); }
+function changeSlide(dir) { let next = current + dir; if (next < 1) next = total; if (next > total) next = 1; goToSlide(next); }
+function updateNav() { document.querySelectorAll('.dot').forEach((d, i) => d.classList.toggle('active', i + 1 === current)); counter.textContent = current + ' / ' + total; }
+document.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); changeSlide(1); } if (e.key === 'ArrowLeft') { e.preventDefault(); changeSlide(-1); } });
+let touchStartX = 0;
+document.addEventListener('touchstart', (e) => { touchStartX = e.touches[0].clientX; });
+document.addEventListener('touchend', (e) => { const diff = touchStartX - e.changedTouches[0].clientX; if (Math.abs(diff) > 50) changeSlide(diff > 0 ? 1 : -1); });
+function animateSlide(slide) {
+  slide.querySelectorAll('.reveal').forEach((el, i) => {
+    el.style.transition = 'none'; el.style.opacity = '0'; el.style.transform = 'translateY(20px)'; el.offsetHeight;
+    const delay = i * 0.08; el.style.transition = `opacity 0.35s ease ${delay}s, transform 0.35s ease ${delay}s`; el.style.opacity = '1'; el.style.transform = 'translateY(0px)';
+  });
+  animateSlideEffects(slide);
+}
+function animateSlideEffects(slide) {
+  slide.querySelectorAll('.bar-fill:not(.fill-init)').forEach((bar, i) => { bar.classList.add('fill-init'); bar.style.width = '0%'; bar.style.transition = `width 0.5s ease ${i * 0.08}s`; bar.offsetHeight; bar.style.width = bar.dataset.width + '%'; });
+}
+document.addEventListener('mousemove', (e) => { const spotlight = document.querySelector('.mouse-spotlight'); if (spotlight) { const rgb = getComputedStyle(document.documentElement).getPropertyValue('--glow-color-rgb').trim() || '6,182,212'; spotlight.style.background = `radial-gradient(600px circle at ${e.clientX}px ${e.clientY}px, rgba(${rgb}, 0.06), transparent 40%)`; } });
+(function(){ let mouseX = window.innerWidth / 2, mouseY = window.innerHeight / 2; const cx = window.innerWidth / 2, cy = window.innerHeight / 2; document.addEventListener('mousemove', (e) => { mouseX = e.clientX; mouseY = e.clientY; }); (function tick() { const ox = (mouseX - cx) / cx, oy = (mouseY - cy) / cy; document.querySelectorAll('.deco-shape').forEach(shape => { const speed = parseFloat(shape.dataset.speed) || 0.03; shape.style.transform = `translate(${ox * speed * 100}px, ${oy * speed * 100}px)`; }); requestAnimationFrame(tick); })(); })();
+window.initParticles = function(canvas, options) { if (!canvas) return; const ctx = canvas.getContext('2d'); canvas.width = canvas.offsetWidth; canvas.height = canvas.offsetHeight; const interactive = options.interactive !== false; const count = options.count || (interactive ? 55 : 18); let mx = -1000, my = -1000; const rgb = getComputedStyle(document.documentElement).getPropertyValue('--glow-color-rgb').trim() || '6,182,212'; const [r, g, b] = rgb.split(',').map(Number); const particles = Array.from({ length: count }, () => ({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.3, size: Math.random() * 2.5 + 0.8, alpha: Math.random() * 0.35 + 0.1 })); if (interactive) { canvas.addEventListener('mousemove', (e) => { const rect = canvas.getBoundingClientRect(); mx = e.clientX - rect.left; my = e.clientY - rect.top; }); canvas.addEventListener('mouseleave', () => { mx = -1000; my = -1000; }); } (function animate() { ctx.clearRect(0, 0, canvas.width, canvas.height); particles.forEach(p => { if (interactive) { const dx = p.x - mx, dy = p.y - my, dist = Math.sqrt(dx * dx + dy * dy); if (dist < 120) { const force = (120 - dist) / 120 * 2; p.vx += (dx / dist) * force * 0.1; p.vy += (dy / dist) * force * 0.1; } } p.vx *= 0.98; p.vy *= 0.98; p.x += p.vx; p.y += p.vy; if (p.x < 0) p.x = canvas.width; if (p.x > canvas.width) p.x = 0; if (p.y < 0) p.y = canvas.height; if (p.y > canvas.height) p.y = 0; ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fillStyle = `rgba(${r},${g},${b},${p.alpha})`; ctx.fill(); }); requestAnimationFrame(animate); })(); };
+document.querySelectorAll('.particle-canvas').forEach(c => window.initParticles(c, { interactive: true, count: 55 }));
+document.querySelectorAll('.particle-canvas-ambient').forEach(c => window.initParticles(c, { interactive: false, count: 18 }));
+try { animateSlide(document.querySelector('.slide.active')); } catch(e) { console.warn('Initial animation error:', e); }
+</script>
+</body>
+</html>

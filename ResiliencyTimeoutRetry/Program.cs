@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
-using FakeChatClientKit;
+using FakeChatClientTool;
 using Polly.Timeout;
 using Scalar.AspNetCore;
 using Serilog;
@@ -12,7 +12,6 @@ using ResiliencyTimeoutRetry;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -54,7 +53,7 @@ app.MapOpenApi();
 int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
-  [FromBody] ChatRequest request,
+  [FromBody] ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {

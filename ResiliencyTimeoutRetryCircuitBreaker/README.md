@@ -22,6 +22,10 @@ IChatClient
 
 The circuit breaker wraps the retry layer. When the overall failure ratio exceeds a threshold, the breaker **opens** and immediately returns [503 Service Unavailable] without calling the provider.
 
+The 2-second attempt timeout, 300/600 ms retry delays, 10-second sampling window, minimum throughput of 3, and 5-second break duration are teaching values chosen to make each transition observable quickly. Production values should be derived from measured latency, traffic, quotas, and provider recovery behavior.
+
+The breaker pipeline is built once when the `IChatClient` is registered and is shared across requests. Its closed/open/half-open history lives in that shared instance; rebuilding the pipeline per request would reset the history and prevent the breaker from protecting the API.
+
 ## Running the Demo
 
 ### Setup

@@ -1,16 +1,14 @@
-using FakeChatClientKit;
+using FakeChatClientTool;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using Scalar.AspNetCore;
 using Serilog;
 using System.ClientModel;
-using NoResiliency;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -34,7 +32,7 @@ app.MapOpenApi();
 int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
-  [FromBody] ChatRequest request,
+  [FromBody] ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
@@ -74,3 +72,8 @@ app.MapPost("/chat", async (
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClientOptions>().Scenario);
 
 app.Run();
+
+namespace NoResiliency
+{
+  public partial class Program;
+}

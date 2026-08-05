@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
-using FakeChatClientKit;
+using FakeChatClientTool;
 using RateLimiting;
 using Scalar.AspNetCore;
 using Serilog;
@@ -11,7 +11,6 @@ using Serilog;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -65,7 +64,7 @@ app.MapPost("/chat/protected", ChatAsync)
   .RequireRateLimiting("fixed");
 
 async Task<IResult> ChatAsync(
-  [FromBody] ChatRequest request,
+  [FromBody] ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken)
 {

@@ -1,4 +1,4 @@
-using FakeChatClientKit;
+using FakeChatClientTool;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using MinimalRag;
@@ -25,7 +25,7 @@ app.MapScalarApiReference();
 app.MapOpenApi();
 
 app.MapPost("/chat", async (
-  [FromBody] ChatRequest request,
+  [FromBody] ChatDomain.ChatRequest request,
   InMemoryFactRetriever retriever,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
@@ -79,5 +79,3 @@ app.MapPost("/chat", async (
   .WithSummary("Retrieve relevant in-memory facts and send only that context to the chat client.");
 
 app.Run();
-
-public partial class Program;

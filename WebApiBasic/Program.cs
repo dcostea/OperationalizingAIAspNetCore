@@ -5,13 +5,10 @@ using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
 using System.ClientModel;
-using WebApiBasic;
-
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-
 // No resilience pipeline — the raw OpenAI-backed IChatClient is exposed directly as IChatClient,
 // so every provider fault reaches the caller unfiltered.
 builder.Services.AddChatClient(services =>
@@ -33,7 +30,7 @@ app.MapOpenApi();
 int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
-  [FromBody] ChatRequest request,
+  [FromBody] ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {

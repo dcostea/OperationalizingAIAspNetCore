@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="slides-format" content="viewport">
+  <title>Module 1 - Clip 1 - Why AI Endpoints Are Operationally Different</title>
+  <style>
+    :root { --bg:#0b1020; --surface:#141b31; --surface-2:#1a2440; --text:#f8fafc; --muted:#a8b3c7; --violet:#8b5cf6; --cyan:#22d3ee; --red:#fb7185; --green:#34d399; --amber:#fbbf24; }
+    * { box-sizing:border-box; }
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:var(--bg); color:var(--text); font-family:Inter,Segoe UI,Arial,sans-serif; }
+    button { font:inherit; }
+    .deck { width:100%; height:100%; position:relative; }
+    .slide { position:absolute; inset:0; display:grid; place-items:center; padding:4.5rem 5vw 6rem; opacity:0; transform:translateX(3%); pointer-events:none; transition:opacity .35s ease,transform .35s ease; background:radial-gradient(circle at 85% 10%,rgba(139,92,246,.17),transparent 30%),radial-gradient(circle at 8% 88%,rgba(34,211,238,.12),transparent 30%),var(--bg); }
+    .slide.active { opacity:1; transform:none; pointer-events:auto; }
+    .content { width:min(1180px,100%); max-height:100%; }
+    .eyebrow { color:var(--cyan); text-transform:uppercase; letter-spacing:.16em; font-size:.78rem; font-weight:800; }
+    h1,h2 { margin:.5rem 0 1rem; line-height:1.04; letter-spacing:-.035em; }
+    h1 { font-size:clamp(3rem,7vw,6rem); max-width:1050px; }
+    h2 { font-size:clamp(2.2rem,4.7vw,4.2rem); }
+    h3 { margin:.2rem 0 .65rem; font-size:1.2rem; }
+    p { color:var(--muted); font-size:clamp(1rem,1.55vw,1.28rem); line-height:1.55; }
+    code { color:#d8ccff; font-family:Cascadia Code,Consolas,monospace; }
+    .accent { background:linear-gradient(100deg,var(--violet),var(--cyan)); color:transparent; background-clip:text; }
+    .grid { display:grid; gap:1.15rem; margin-top:1.7rem; }
+    .two { grid-template-columns:repeat(2,1fr); }
+    .three { grid-template-columns:repeat(3,1fr); }
+    .four { grid-template-columns:repeat(4,1fr); }
+    .card { padding:1.35rem; border:1px solid rgba(255,255,255,.1); border-radius:20px; background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.025)); box-shadow:0 18px 50px rgba(0,0,0,.18); }
+    .card p,.card li { font-size:1rem; }
+    .icon { font-size:2rem; margin-bottom:.7rem; }
+    .tag { display:inline-block; padding:.35rem .7rem; border-radius:999px; background:rgba(139,92,246,.15); color:#d8ccff; font-size:.78rem; font-weight:700; margin:.2rem .25rem .2rem 0; }
+    .flow { display:grid; grid-template-columns:1fr auto 1.2fr auto 1fr; align-items:center; gap:1rem; margin-top:2rem; }
+    .arrow { color:var(--cyan); font-size:2rem; }
+    .terminal { background:#080c16; border:1px solid #2a3552; border-radius:16px; overflow:hidden; font-family:Cascadia Code,Consolas,monospace; margin-top:1.5rem; }
+    .terminal .bar { padding:.65rem 1rem; background:#151c2d; color:var(--muted); font-size:.85rem; }
+    .terminal pre { margin:0; padding:1rem 1.2rem; white-space:pre-wrap; font-size:clamp(.78rem,1.2vw,1rem); line-height:1.6; }
+    .ok { color:var(--green); } .fail { color:var(--red); } .warn { color:var(--amber); }
+    table { width:100%; border-collapse:collapse; margin-top:1.3rem; font-size:clamp(.78rem,1.05vw,.98rem); }
+    th,td { text-align:left; padding:.62rem .75rem; border-bottom:1px solid rgba(255,255,255,.09); }
+    th { color:var(--cyan); }
+    td { color:#d9e0ec; }
+    .quote { font-size:clamp(1.7rem,3.2vw,2.8rem); color:var(--text); max-width:1000px; line-height:1.25; }
+    .controls { position:fixed; z-index:10; bottom:1.4rem; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:.8rem; padding:.55rem .8rem; border:1px solid rgba(255,255,255,.1); border-radius:999px; background:rgba(11,16,32,.82); backdrop-filter:blur(12px); }
+    .controls button { width:2.35rem; height:2.35rem; border:0; border-radius:50%; background:var(--surface-2); color:var(--text); cursor:pointer; }
+    .controls button:hover { background:var(--violet); }
+    .counter { min-width:4.5rem; text-align:center; color:var(--muted); font-size:.85rem; }
+    .progress { position:fixed; z-index:10; top:0; left:0; height:4px; background:linear-gradient(90deg,var(--violet),var(--cyan)); transition:width .3s ease; }
+    .small { font-size:.9rem; }
+    @media (max-width:850px) { .slide { padding:2.5rem 1.4rem 5.5rem; overflow:auto; } .two,.three,.four { grid-template-columns:1fr; } .flow { grid-template-columns:1fr; } .arrow { transform:rotate(90deg); text-align:center; } table { font-size:.72rem; } }
+    @media (prefers-reduced-motion:reduce) { .slide,.progress { transition:none; } }
+  </style>
+</head>
+<body>
+  <main class="deck" aria-label="Module 1 Clip 1 slide deck">
+    <section class="slide active">
+      <div class="content">
+        <div class="eyebrow">Module 1 · Clip 1 · Operational foundations</div>
+        <h1>Why AI endpoints are <span class="accent">operationally different</span></h1>
+        <p>Operationalizing AI-powered ASP.NET Core 10 Web APIs</p>
+        <div class="tag">T01</div><div class="tag">ASP.NET Core 10</div><div class="tag">Microsoft.Extensions.AI</div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">The course architecture</div>
+        <h2>Five ideas establish the operating model</h2>
+        <div class="grid four">
+          <article class="card"><h3>MEAI</h3><p><strong>Microsoft.Extensions.AI</strong> supplies common AI abstractions and pipeline composition for .NET applications.</p></article>
+          <article class="card"><h3><code>IChatClient</code></h3><p>The provider-agnostic contract used by endpoints, decorators, and fake or real providers.</p></article>
+          <article class="card"><h3>Chat-client middleware</h3><p>Cross-cutting behavior wrapped around an <code>IChatClient</code> call—not ASP.NET Core HTTP middleware.</p></article>
+          <article class="card"><h3>Fake provider</h3><p><code>FakeChatClient</code> implements the same contract and supplies repeatable operational pressure.</p></article>
+        </div>
+        <p class="quote">The endpoint calls one contract. A composable pipeline controls how that call behaves.</p>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">The operational shift</div>
+        <h2>CRUD assumptions stop being enough</h2>
+        <div class="grid two">
+          <article class="card"><h3>Typical CRUD endpoint</h3><p>Work is bounded by application and database operations.</p><ul><li>Usually predictable latency</li><li>Mostly deterministic output</li><li>Failures map naturally to HTTP status codes</li><li>No model-token charge per call</li></ul></article>
+          <article class="card"><h3>LLM-backed endpoint</h3><p>Work depends on a remote, probabilistic, quota-bound model.</p><ul><li>Latency varies with provider load and generation</li><li>Input and output consume tokens</li><li>A 200 response can still be unusable</li><li>The same prompt can produce different answers</li></ul></article>
+        </div>
+        <p class="quote">The HTTP endpoint may look familiar. Its runtime economics and failure model do not.</p>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">Six production pressures</div>
+        <h2>What must be operated—not merely called</h2>
+        <div class="grid three">
+          <article class="card"><h3>⏱ Variable latency</h3><p>Generation can take seconds, and slow calls hold connections and resources.</p></article>
+          <article class="card"><h3>🚦 Provider limits</h3><p>Request and token windows can throttle an otherwise healthy API.</p></article>
+          <article class="card"><h3>💸 Token cost</h3><p>Long prompts, history, and completions affect both spend and latency.</p></article>
+          <article class="card"><h3>📚 Context growth</h3><p>Conversation history grows unless the application deliberately bounds it.</p></article>
+          <article class="card"><h3>🎲 Output uncertainty</h3><p>Truncation, content filtering, and low-quality output may arrive through successful calls.</p></article>
+          <article class="card"><h3>🛡 New trust boundary</h3><p>Untrusted prompts and model output require validation and policy enforcement.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">Microsoft.Extensions.AI</div>
+        <h2>MEAI gives the application a stable AI boundary</h2>
+        <div class="flow">
+          <div class="card"><h3>POST /chat</h3><p><code>ChatRequest.Message</code><br><code>CancellationToken</code></p></div>
+          <div class="arrow">→</div>
+          <div class="card"><h3><code>IChatClient</code></h3><p><code>GetResponseAsync(...)</code><br>The endpoint depends on chat capability, not a vendor SDK type.</p></div>
+          <div class="arrow">→</div>
+          <div class="card"><h3>Concrete client</h3><p>OpenAI through <code>AsIChatClient()</code>, or the repository's <code>FakeChatClient</code>.</p></div>
+        </div>
+        <div class="terminal"><div class="bar">NoResiliency/Program.cs</div><pre>ChatResponse response = await chatClient.GetResponseAsync(
+  [new(ChatRole.User, request.Message)],
+  cancellationToken: cancellationToken);</pre></div>
+        <p>MEAI standardizes the application-facing contract. It does not make an unwrapped provider call resilient by itself.</p>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">Chat-client middleware</div>
+        <h2>Behavior composes around <code>IChatClient</code></h2>
+        <div class="flow">
+          <div class="card"><h3>Endpoint</h3><p>Receives an <code>IChatClient</code> from dependency injection.</p></div>
+          <div class="arrow">→</div>
+          <div class="card"><h3>Middleware layers</h3><p>Inspect or transform chat messages, responses, exceptions, usage, and cancellation.</p></div>
+          <div class="arrow">→</div>
+          <div class="card"><h3>Inner client</h3><p>The next middleware layer or the concrete provider client.</p></div>
+        </div>
+        <div class="grid three">
+          <article class="card"><h3>Built with MEAI</h3><p><code>chatClient.AsBuilder().Use(...).Build()</code> creates another <code>IChatClient</code>.</p></article>
+          <article class="card"><h3>Transparent to endpoints</h3><p>The endpoint keeps calling the same interface while operational behavior changes.</p></article>
+          <article class="card"><h3>Different pipeline</h3><p>This wraps model calls. ASP.NET Core middleware wraps incoming HTTP requests.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">The inner chat client</div>
+        <h2>Real behavior and reproducible behavior share one contract</h2>
+        <div class="grid two">
+          <article class="card"><h3><code>WebApiBasic</code></h3><p>Registers an OpenAI-backed client through <code>AsIChatClient()</code>.</p><div class="tag">Real model</div><div class="tag">Real quota</div><div class="tag">Provider cost</div><p class="small">Useful for proving provider portability, but failures depend on account, network, model, and timing.</p></article>
+          <article class="card"><h3><code>NoResiliency</code></h3><p>Registers <code>FakeChatClient</code> through the same <code>IChatClient</code> abstraction.</p><div class="tag">No API key</div><div class="tag">Repeatable pressure</div><div class="tag">No token bill</div><p class="small">Useful for recording and learning because the failure mode comes from configuration.</p></article>
+        </div>
+        <p>Both expose the same unprotected <code>POST /chat</code> path. Neither adds timeout, retry, circuit breaker, or fallback behavior.</p>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">FakeChatClientKit</div>
+        <h2>Implemented scenarios map to real operational decisions</h2>
+        <table>
+          <thead><tr><th>Scenario</th><th>Observable behavior</th><th>Operational pressure</th></tr></thead>
+          <tbody>
+            <tr><td><code>SlowResponse</code></td><td>Configurable added delay</td><td>Latency and cancellation</td></tr>
+            <tr><td><code>RandomServerError</code></td><td>Probabilistic HTTP 500</td><td>Intermittent provider faults</td></tr>
+            <tr><td><code>CyclicServerError</code></td><td>Most calls fail; periodic success</td><td>Sustained failure and recovery</td></tr>
+            <tr><td><code>RequestRateLimited</code></td><td>HTTP 429 after request budget</td><td>Requests-per-window quota</td></tr>
+            <tr><td><code>TokenRateLimited</code></td><td>HTTP 429 after estimated token budget</td><td>Tokens-per-window quota</td></tr>
+            <tr><td><code>InsufficientQuota</code> / <code>ServiceUnavailable</code></td><td>HTTP 429 / 503</td><td>Non-transient quota / overload</td></tr>
+            <tr><td><code>TruncatedResponse</code> / <code>ContentFilteredResponse</code></td><td>HTTP success with non-<code>Stop</code> finish reason</td><td>Semantic failure inside success</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">Configured demonstration</div>
+        <h2>Five successes. Then the provider refuses the sixth call.</h2>
+        <div class="grid two">
+          <article class="card"><h3><code>appsettings.json</code></h3><div class="terminal"><pre>"Scenario": "RequestRateLimited",
+"LatencyMs": 500,
+"RequestLimitPerMinute": 5</pre></div><p>Each request still pays the simulated 500 ms baseline latency.</p></article>
+          <article class="card"><h3>Observed at runtime</h3><div class="terminal"><pre><span class="ok">Request 1 → 200 OK</span>
+<span class="ok">Request 2 → 200 OK</span>
+<span class="ok">Request 3 → 200 OK</span>
+<span class="ok">Request 4 → 200 OK</span>
+<span class="ok">Request 5 → 200 OK</span>
+<span class="fail">Request 6 → 429 Too Many Requests</span></pre></div><p>No retry occurs. No alternate result is returned.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">What the naive API does</div>
+        <h2>It translates the fault—but does not operationalize the call</h2>
+        <div class="grid three">
+          <article class="card"><h3 class="ok">It does</h3><p>Propagate request cancellation, log request and response IDs, and expose provider status through Problem Details.</p></article>
+          <article class="card"><h3 class="fail">It does not</h3><p>Bound latency, retry transient faults, stop repeated unhealthy calls, degrade gracefully, or manage provider demand.</p></article>
+          <article class="card"><h3 class="warn">Important distinction</h3><p>Catching <code>ClientResultException</code> improves the HTTP response. It does not make the model call resilient.</p></article>
+        </div>
+        <div class="terminal"><div class="bar">Sixth response</div><pre><span class="fail">HTTP 429</span>
+{
+  "title": "The request failed - no resilience strategies are configured.",
+  "status": 429,
+  "detail": "Rate limit reached for requests. Limit: 5 requests per minute."
+}</pre></div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <div class="content">
+        <div class="eyebrow">Clip 1 conclusion</div>
+        <h2>The course now has a shared architectural vocabulary</h2>
+        <div class="grid three">
+          <article class="card"><h3>MEAI defines the boundary</h3><p><code>IChatClient</code> keeps endpoint code independent from the provider and from operational decorators.</p></article>
+          <article class="card"><h3>Middleware shapes behavior</h3><p>Chat-client middleware provides a reusable extension point for cross-cutting behavior around model calls.</p></article>
+          <article class="card"><h3>The fake makes pressure repeatable</h3><p><code>FakeChatClientKit</code> reproduces latency, throttling, faults, truncation, and filtering through the same contract.</p></article>
+        </div>
+        <p class="quote">One endpoint. One abstraction. Composable behavior. Replaceable providers. Repeatable failure.</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="progress" id="progress"></div>
+  <nav class="controls" aria-label="Slide navigation">
+    <button id="previous" aria-label="Previous slide">‹</button>
+    <span class="counter" id="counter"></span>
+    <button id="next" aria-label="Next slide">›</button>
+  </nav>
+
+  <script>
+    const slides = [...document.querySelectorAll('.slide')];
+    const counter = document.getElementById('counter');
+    const progress = document.getElementById('progress');
+    let current = 0;
+
+    function show(index) {
+      current = (index + slides.length) % slides.length;
+      slides.forEach((slide, i) => slide.classList.toggle('active', i === current));
+      counter.textContent = `${current + 1} / ${slides.length}`;
+      progress.style.width = `${((current + 1) / slides.length) * 100}%`;
+      history.replaceState(null, '', `#${current + 1}`);
+    }
+
+    document.getElementById('previous').addEventListener('click', () => show(current - 1));
+    document.getElementById('next').addEventListener('click', () => show(current + 1));
+    document.addEventListener('keydown', event => {
+      if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') { event.preventDefault(); show(current + 1); }
+      if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); show(current - 1); }
+      if (event.key === 'Home') show(0);
+      if (event.key === 'End') show(slides.length - 1);
+    });
+
+    const requestedSlide = Number.parseInt(location.hash.slice(1), 10);
+    show(Number.isInteger(requestedSlide) ? requestedSlide - 1 : 0);
+  </script>
+</body>
+</html>
