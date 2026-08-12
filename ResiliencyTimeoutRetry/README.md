@@ -95,7 +95,8 @@ dotnet run
 
 **Behavior**:
 - 100% failure rate (every call times out)
-- Timeout per attempt is 2s (2000ms). With 3 attempts, total request timeout is 6s.
+- Timeout per attempt is 2s (2000ms). Three attempts plus the configured 300ms and 600ms retry delays take roughly 6.9s plus scheduling overhead.
+- This is a per-attempt timeout; the sample does not add a separate overall request deadline beyond caller cancellation.
 - All 3 attempts time out → the sample API returns [504 Gateway Timeout]
 
 **What You'll See**:

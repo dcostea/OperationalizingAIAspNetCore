@@ -42,15 +42,15 @@ public static class RateLimiterExtensions
 
         if (!lease.IsAcquired)
         {
-          // FixedWindowRateLimiter replenishes all-or-nothing, so the configured window itself
-          // is a simple, always-correct worst-case retry-after estimate for this sample.
-          TimeSpan retryAfter = window;
+          TimeSpan retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfterMetadata)
+            ? retryAfterMetadata
+            : window;
           int retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
           string rejectionMessage =
             $"Rate limit reached: {permitLimit} requests per {window.TotalSeconds:0} s. Retry in ~{retryAfterSeconds} s.";
 
           logger?.LogWarning(
-            $"[RATE LIMITER] [429 Too Many Requests] {{Message}}",
+            "[RATE LIMITER] [429 Too Many Requests] {Message}",
             rejectionMessage);
 
           throw new RateLimitRejectedException(rejectionMessage, retryAfter);

@@ -62,9 +62,9 @@ dotnet run
 - Circuit breaker settings:
   - FailureRatio: 50%
   - SamplingDuration: 10 seconds
-  - MinimumThroughput: 3 calls to sample
+	- MinimumThroughput: 3 logical request outcomes to sample
   - BreakDuration: 5 seconds (half-open after timeout)
-- **Result**: After 3+ calls sampled with >50% failures → breaker opens → 503 instantly
+- **Result**: After 3+ logical requests finish within the sampling window with >50% failures → breaker opens → 503 instantly
 - After 5 seconds in OPEN state → transitions to HALF-OPEN and allows one probe
 - If probe succeeds → breaker closes again
 
@@ -154,7 +154,7 @@ dotnet run
 
 **Behavior**:
 - 100% failure rate: every attempt exceeds the 2s per-attempt timeout, so `TimeoutRejectedException` counts toward the circuit breaker's failure ratio
-- After 3+ sampled calls all timing out, the breaker opens
+- After 3+ logical requests finish as timeouts within the sampling window, the breaker opens
 - Subsequent requests get [503 Service Unavailable] without calling the provider
 
 **What You'll See**:
@@ -198,7 +198,7 @@ dotnet run
 **Behavior**:
 - 100% failure rate (HTTP 503 on every provider call)
 - The sample classifier treats 503 as transient, so retry tries all 3 attempts
-- After 3 failed calls with 100% failure ratio → breaker opens immediately
+- After 3 failed logical requests with 100% failure ratio → breaker opens
 - Subsequent requests get [503 Service Unavailable]
 
 **What You'll See**:

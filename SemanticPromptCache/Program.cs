@@ -48,7 +48,6 @@ builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(ser
 // The fake provider echoes the prompt and counts calls. A semantic hit returns the ORIGINAL
 // prompt's answer, while /stats proves that exact and semantic hits avoided another chat call.
 // The hybrid cache checks exact matches before generating embeddings for semantic comparison.
-builder.Services.AddDistributedMemoryCache();
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();

@@ -175,9 +175,12 @@ public sealed class ResiliencyMiddlewareTests
   }
 
   [Theory]
+  [InlineData(408)]
   [InlineData(429)]
   [InlineData(500)]
+  [InlineData(502)]
   [InlineData(503)]
+  [InlineData(504)]
   public async Task Retry_DocumentedTransientApiErrorIsRetried(int status)
   {
     DelegateChatClient provider = new(callCount =>

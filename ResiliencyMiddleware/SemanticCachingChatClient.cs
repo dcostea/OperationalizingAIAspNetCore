@@ -14,6 +14,8 @@ namespace ResiliencyMiddleware;
 /// Deliberately simple for teaching: process-local, linear scan, no vector store, no
 /// eviction beyond time-based expiry. The embedding call itself costs tokens; a semantic
 /// lookup is not free, just far cheaper than a chat completion.
+/// Requests with explicit chat options bypass this teaching cache because those options can
+/// change the answer. Streaming is forwarded directly and does not read or populate the cache.
 /// </summary>
 public sealed class SemanticCachingChatClient(
   IChatClient innerClient,
@@ -31,6 +33,12 @@ public sealed class SemanticCachingChatClient(
     CancellationToken cancellationToken = default)
   {
     List<ChatMessage> messageList = [.. messages];
+
+    if (options is not null)
+    {
+      return await base.GetResponseAsync(messageList, options, cancellationToken);
+    }
+
     string prompt = string.Join("\n", messageList.Select(message => $"{message.Role}:{message.Text}"));
 
     if (_cache.FindExact(prompt) is SemanticCacheEntry exactMatch)
@@ -44,9 +52,6 @@ public sealed class SemanticCachingChatClient(
         ModelId = exactMatch.Response.ModelId,
         CreatedAt = exactMatch.Response.CreatedAt,
         FinishReason = exactMatch.Response.FinishReason,
-        Usage = exactMatch.Response.Usage,
-        ContinuationToken = exactMatch.Response.ContinuationToken,
-        RawRepresentation = exactMatch.Response.RawRepresentation,
         AdditionalProperties = exactMatch.Response.AdditionalProperties is null
           ? []
           : new AdditionalPropertiesDictionary(exactMatch.Response.AdditionalProperties)
@@ -78,9 +83,6 @@ public sealed class SemanticCachingChatClient(
         ModelId = match.Entry.Response.ModelId,
         CreatedAt = match.Entry.Response.CreatedAt,
         FinishReason = match.Entry.Response.FinishReason,
-        Usage = match.Entry.Response.Usage,
-        ContinuationToken = match.Entry.Response.ContinuationToken,
-        RawRepresentation = match.Entry.Response.RawRepresentation,
         AdditionalProperties = match.Entry.Response.AdditionalProperties is null
           ? []
           : new AdditionalPropertiesDictionary(match.Entry.Response.AdditionalProperties)

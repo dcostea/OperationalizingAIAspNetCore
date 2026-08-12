@@ -47,7 +47,7 @@ The fake provider can simulate two failure modes and one success mode. Switch be
 ### 1. SlowResponse (Default)
 **Configuration**: `appsettings.json`
 
-Simulates **client-side latency**: FakeChatClient responds with a [504 Gateway Timeout] due to exceeding the 2-second timeout window.
+Simulates a **slow provider call**: the local timeout strategy stops waiting after two seconds, and the API maps that local timeout to [504 Gateway Timeout]. The fake provider does not return the 504.
 
 **Run**:
 ```bash
@@ -69,7 +69,7 @@ dotnet run
 504  title: The local timeout strategy stopped the request while waiting for the AI provider.
 ```
 
-**Lesson**: Timeout bounds how long to wait for an answer. When the client doesn't hear back within the window, it gives up.
+**Lesson**: Timeout bounds how long the API waits for an answer. When the provider does not complete within the window, the API stops the attempt.
 
 ---
 
@@ -108,7 +108,7 @@ dotnet run
 ### 3. None (Successful Requests)
 **Configuration**: N/A
 
-By default, without any faulty simulation, the client should receive timely responses.
+With the scenario explicitly overridden to `None`, the client should receive timely responses.
 
 **Expected Behavior**:
 - All requests complete successfully within the timeout window → [200 OK]

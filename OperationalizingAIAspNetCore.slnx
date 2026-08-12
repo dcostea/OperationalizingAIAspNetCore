@@ -1,4 +1,4 @@
-<Solution>
+﻿<Solution>
   <Folder Name="/Module01/" />
   <Folder Name="/Module01/Clip01/">
     <Project Path="NoResiliency/NoResiliency.csproj" />
@@ -31,10 +31,25 @@
   </Folder>
   <Folder Name="/Module03/" />
   <Folder Name="/Module03/Clip01/">
+    <Project Path="ControlledResponseStreaming/ControlledResponseStreaming.csproj" />
     <Project Path="ResponseStreaming/ResponseStreaming.csproj" Id="7ac9fa46-605c-4aea-836b-c0a2d3ab29cd" />
   </Folder>
   <Folder Name="/Module03/Clip02/">
     <Project Path="BackgroundResponse/BackgroundResponse.csproj" Id="1db81b09-323b-4eac-81b4-ce81b6c40139" />
+  </Folder>
+  <Folder Name="/Module03/Clip03/">
+    <Project Path="PromptInjectionDefense/PromptInjectionDefense.csproj" />
+    <Project Path="StructuredResponseValidation/StructuredResponseValidation.csproj" />
+  </Folder>
+  <Folder Name="/Module03/Clip04/">
+    <Project Path="AgentMiddleware/AgentMiddleware.csproj" />
+    <Project Path="ChatClientMiddleware/ChatClientMiddleware.csproj" />
+  </Folder>
+  <Folder Name="/Module03/Clip05/">
+    <Project Path="ProviderAgnosticChat/ProviderAgnosticChat.csproj" />
+  </Folder>
+  <Folder Name="/Module03/Clip06/">
+    <Project Path="AIEndpointObservability/AIEndpointObservability.csproj" />
   </Folder>
   <Folder Name="/Shared/">
     <Project Path="ChatDomain/ChatDomain.csproj" Id="e340bc80-0361-7039-8e86-b7ee5d42c866" />

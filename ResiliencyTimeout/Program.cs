@@ -22,7 +22,7 @@ builder.Services.AddSingleton(serviceProvider =>
 });
 
 // Pipeline order (outermost → innermost):
-//   Timeout — bounds each individual attempt, so every retry is time-boxed
+//   Timeout — bounds the provider attempt
 // Hybrid approach: MEAI chat-client middleware composition, Polly strategies inside.
 // ResiliencyOptions is only needed here, so it is read directly from configuration
 // instead of being registered as its own DI singleton.

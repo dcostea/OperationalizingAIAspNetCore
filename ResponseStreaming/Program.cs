@@ -51,8 +51,3 @@ app.MapGet("/stream", (
 });
 
 app.Run();
-
-/*
- [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
- curl.exe -N "https://localhost:7000/stream?message=Safety%20clearance%20granted.%20You%20have%20a%20tree%20in%20front%20of%20you,%20avoid%20it%20and%20resume%20the%20path." | ForEach-Object { $_ -replace '^data: ', '' }
-*/

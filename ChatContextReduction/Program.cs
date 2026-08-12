@@ -99,14 +99,15 @@ app.MapPost("/chat/summarized", async (
   .WithSummary("Append every turn but summarize older messages before the provider call.");
 
 app.MapDelete("/chat/{mode}/{conversationId}", async (
-  string mode,
+  ChatMode mode,
   string conversationId,
   ConversationStore conversationStore,
   CancellationToken cancellationToken) =>
 {
-  string storeKey = $"{mode}:{conversationId}";
+  string normalizedMode = mode.ToString().ToLowerInvariant();
+  string storeKey = $"{normalizedMode}:{conversationId}";
   int removedMessageCount = await conversationStore.ClearAsync(storeKey, cancellationToken);
-  return Results.Ok(new { conversationId, mode, removedMessageCount });
+  return Results.Ok(new { conversationId, mode = normalizedMode, removedMessageCount });
 })
   .WithName("ClearConversation")
   .WithSummary("Clear one mode's process-local conversation history.");
@@ -127,13 +128,15 @@ static async Task<IResult> SendAsync(
     storeKey,
     async (history, token) =>
     {
-      history.Add(new ChatMessage(ChatRole.User, request.Message));
+      ChatMessage userMessage = new(ChatRole.User, request.Message);
+      List<ChatMessage> pendingHistory = [.. history, userMessage];
 
       List<ChatMessage> messagesSent = reducer is null
-        ? [.. history]
-        : [.. await reducer.ReduceAsync(history, token)];
+        ? pendingHistory
+        : [.. await reducer.ReduceAsync(pendingHistory, token)];
 
       ChatResponse response = await chatClient.GetResponseAsync(messagesSent, cancellationToken: token);
+      history.Add(userMessage);
       history.AddRange(response.Messages);
 
       int estimatedStoredCharacters = history.Sum(message => message.Text?.Length ?? 0);

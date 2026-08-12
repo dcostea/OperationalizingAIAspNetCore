@@ -13,7 +13,7 @@
 # 2. RandomServerError
 #    Tests random transient server errors: FakeChatClient returns HTTP 500 with a configurable probability.
 #    - Run:      $env:FakeChatClientOptions__Scenario="RandomServerError"; $env:FakeChatClientOptions__Randomness="1"; dotnet run
-#    - Behavior: every provider call fails -> retries exhausted -> breaker opens after 3 sampled failures
+#    - Behavior: every provider call fails -> retries exhausted -> breaker opens after 3 failed logical requests
 #
 # 3. ServiceUnavailable
 #    Tests the focused fake-provider unavailable response: HTTP 503.
@@ -22,7 +22,7 @@
 #    - Lesson:   Persistent provider unavailability contributes to the circuit-breaker failure ratio
 #
 # Pipeline (outermost -> innermost): CircuitBreaker -> Retry -> Timeout -> FakeChatClient
-# The breaker is RATIO-based (Polly-native): it opens once >= MinimumThroughput calls were sampled in
+# The breaker is RATIO-based (Polly-native): it opens once >= MinimumThroughput logical request outcomes were sampled in
 # the last SamplingDuration and >= FailureRatio of them failed. Defaults: FailureRatio=0.5,
 # SamplingDuration=10s, MinimumThroughput=3, BreakDuration=5s.
 #
@@ -65,9 +65,9 @@ function Show-Stats {
 }
 
 # —— Demo: Retry absorbs a transient failure, then the breaker trips —————————————
-# CyclicServerError fails on calls 1,2,3 (of 4) and succeeds on call 4. With
-# MaxRetryAttempts=2, each logical request makes up to 3 provider calls, so a
-# single request can already sample 3 failures and cross the 50% ratio threshold.
+# CyclicServerError fails on calls 1,2,3 (of 4) and succeeds on call 4. Retry can
+# turn a logical request into multiple provider calls, but the outer breaker samples
+# only the final logical-request outcome after retries finish.
 #
 # OBSERVE in this terminal:
 #   "[200 OK]  answer: ..."                                              <- one of the 3 attempts landed on a success
@@ -105,8 +105,8 @@ Show-Stats
 
 # —— Demo: Timeout contributing to the circuit's failure ratio ———————————————————
 # Restart the app with Scenario=SlowResponse (SlowLatencyMs > AttemptTimeout=2s).
-# Every provider attempt times out; TimeoutRejectedException counts toward the
-# circuit breaker's failure ratio just like a transient provider error.
+# Every provider attempt times out; the final TimeoutRejectedException counts as one
+# failed logical request for the circuit breaker, just like an exhausted provider error.
 #
 # OBSERVE in the app console:
 #   [TIMEOUT] [504 Gateway Timeout] Provider attempt timed out after 2 s.
@@ -115,6 +115,12 @@ Show-Stats
 #
 # Restart command: $env:FakeChatClientOptions__Scenario="SlowResponse"; dotnet run
 # Write-Host "`n=== DEMO 3: Timeout drives the circuit open (Scenario=SlowResponse) ===" -ForegroundColor Yellow
-# Invoke-Chat "Request 1 (every attempt times out; breaker opens after enough samples)"
+# RESET:
+#   Stop and restart the API to reset process-local provider counters and circuit state.
+#   Remove-Item Env:FakeChatClientOptions__Scenario -ErrorAction SilentlyContinue
+#   Remove-Item Env:FakeChatClientOptions__Randomness -ErrorAction SilentlyContinue
+# Send at least three logical requests within SamplingDuration to reach minimum throughput.
+# Because each exhausted request takes about 6.9 seconds, use concurrent requests or increase
+# SamplingDuration for this optional slow-response demonstration.
 # Show-Stats
 

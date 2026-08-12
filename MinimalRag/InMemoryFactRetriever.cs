@@ -58,6 +58,12 @@ public sealed class InMemoryFactRetriever
 
   private static double CosineSimilarity(ReadOnlySpan<float> left, ReadOnlySpan<float> right)
   {
+    if (left.Length != right.Length)
+    {
+      throw new InvalidOperationException(
+        $"Embedding dimensions must match. Query has {left.Length}; fact has {right.Length}.");
+    }
+
     double dotProduct = 0;
     double leftMagnitude = 0;
     double rightMagnitude = 0;

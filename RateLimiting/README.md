@@ -6,7 +6,7 @@ Module 2, Clip 1 starts the cost-control progression by bounding how many incomi
 
 This .NET 10 sample teaches one progression:
 
-1. Call an unprotected AI endpoint until the provider returns an HTML `429 Too Many Requests` response.
+1. Call an unprotected AI endpoint until the provider returns a `429 Too Many Requests` response.
 2. Observe a badly behaved caller retry without a retry limit and amplify traffic to the provider.
 3. Add ASP.NET Core rate-limiting middleware so excess requests are rejected before the endpoint and provider run.
 
@@ -16,8 +16,8 @@ The fake provider makes the behavior repeatable without a real LLM account.
 
 | Endpoint | Behavior |
 | --- | --- |
-| `POST /chat/unprotected` | Every HTTP request calls the provider. Provider quota failures return an HTML 429 response. |
-| `POST /chat/protected` | Allows three requests in each ten-second window. Excess requests return an HTML 429 before the endpoint runs. |
+| `POST /chat/unprotected` | Every HTTP request calls the provider. Provider quota failures return JSON with `source: provider`. |
+| `POST /chat/protected` | Allows three requests in each ten-second window. Excess requests return JSON with `source: api` before the endpoint runs. |
 | `GET /stats` | Shows how many requests reached the fake provider. |
 
 ## Run the lesson
@@ -53,6 +53,7 @@ Every attempt enters the endpoint and reaches the provider. A real client that i
 ASP.NET Core applies one shared fixed-window policy before executing `/chat/protected`:
 
 - The first three requests run; requests four and five receive API-level 429 responses.
+- API-level rejections include `Retry-After` when the limiter supplies retry metadata.
 - `/stats` confirms API-level rejections did not call the provider.
 
 ## Configuration

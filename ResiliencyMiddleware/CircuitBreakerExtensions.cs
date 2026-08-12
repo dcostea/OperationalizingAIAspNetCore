@@ -22,7 +22,7 @@ public static class CircuitBreakerExtensions
   /// Fails fast when the provider is unhealthy: opens the circuit for
   /// <paramref name="breakDuration"/> when at least <paramref name="failureRatio"/> of the
   /// calls within <paramref name="samplingDuration"/> failed (with a minimum of
-  /// <paramref name="minimumThroughput"/> calls observed before the ratio is evaluated).
+  /// <paramref name="minimumThroughput"/> executions observed before the ratio is evaluated).
   /// Transient <see cref="ClientResultException"/> and <see cref="TimeoutRejectedException"/>
   /// count toward the failure ratio.
   /// </summary>
@@ -47,20 +47,20 @@ public static class CircuitBreakerExtensions
         OnOpened = args =>
         {
           logger?.LogWarning(
-            $"[CIRCUIT OPEN] Failure threshold exceeded — retry in {{BreakDuration}} s.",
+            "[CIRCUIT OPEN] Failure threshold exceeded — retry in {BreakDurationSeconds} s.",
             args.BreakDuration.TotalSeconds);
           return ValueTask.CompletedTask;
         },
         OnHalfOpened = _ =>
         {
           logger?.LogWarning(
-            $"[CIRCUIT HALF-OPEN] Testing provider health with one probe.");
+            "[CIRCUIT HALF-OPEN] Testing provider health with one probe.");
           return ValueTask.CompletedTask;
         },
         OnClosed = _ =>
         {
           logger?.LogInformation(
-            $"[CIRCUIT CLOSE] Probe succeeded — provider calls resumed.");
+            "[CIRCUIT CLOSE] Probe succeeded — provider calls resumed.");
           return ValueTask.CompletedTask;
         }
       })
@@ -69,10 +69,11 @@ public static class CircuitBreakerExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
+        IReadOnlyList<ChatMessage> messageList = [.. messages];
         try
         {
           ChatResponse response = await pipeline.ExecuteAsync(
-            async token => await innerClient.GetResponseAsync(messages, options, token),
+            async token => await innerClient.GetResponseAsync(messageList, options, token),
             cancellationToken);
 
           return response;
@@ -81,7 +82,7 @@ public static class CircuitBreakerExtensions
         {
           const string rejectionMessage = "Circuit open: provider calls are paused. Retry later.";
           logger?.LogWarning(
-            $"[CIRCUIT OPEN] [503 Service Unavailable] {{Message}}",
+            "[CIRCUIT OPEN] [503 Service Unavailable] {Message}",
             rejectionMessage);
           throw new BrokenCircuitException(rejectionMessage, exception);
         }

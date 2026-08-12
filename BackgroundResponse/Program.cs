@@ -24,12 +24,19 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 
 /// <summary>Triggers a background AI response and returns 202 Accepted with a status URL.</summary>
-app.MapPost("/background", async (string message) =>
+app.MapPost("/background", async (string message, CancellationToken cancellationToken) =>
 {
+  if (string.IsNullOrWhiteSpace(message))
+  {
+    return Results.BadRequest(new { error = "A non-empty message is required." });
+  }
+
   string id = Guid.NewGuid().ToString("N");
 
   ChatResponse response = await chatClient.GetResponseAsync(
-    [new(ChatRole.User, message)], new() { AllowBackgroundResponses = true });
+    [new(ChatRole.User, message)],
+    new() { AllowBackgroundResponses = true },
+    cancellationToken);
 
   jobs[id] = new BackgroundJob(response.ContinuationToken) { Text = response.Text };
 
@@ -37,29 +44,43 @@ app.MapPost("/background", async (string message) =>
 });
 
 /// <summary>Returns the current status. If still polling, advances one step per request.</summary>
-app.MapGet("/background/{id}", async (string id) =>
+app.MapGet("/background/{id}", async (string id, HttpContext httpContext, CancellationToken cancellationToken) =>
 {
   if (!jobs.TryGetValue(id, out BackgroundJob? job))
     return Results.NotFound();
 
-  if (job.ContinuationToken is not null)
+  await job.Gate.WaitAsync(cancellationToken);
+  try
   {
-    job.Attempts++;
+    if (job.ContinuationToken is not null)
+    {
+      job.PollCount++;
 
-    ChatResponse response = await chatClient.GetResponseAsync(
-      [], new() { ContinuationToken = job.ContinuationToken });
+      ChatResponse response = await chatClient.GetResponseAsync(
+        [],
+        new() { ContinuationToken = job.ContinuationToken },
+        cancellationToken);
 
-    // Update the job with the new continuation token and any new text.
-    job.ContinuationToken = response.ContinuationToken;
-    job.Text = response.Text;
+      job.ContinuationToken = response.ContinuationToken;
+      job.Text = response.Text;
+    }
+
+    if (job.ContinuationToken is not null)
+    {
+      httpContext.Response.Headers.RetryAfter = "1";
+    }
+
+    return Results.Ok(new
+    {
+      Status = job.ContinuationToken is null ? "Completed" : "InProgress",
+      job.Text,
+      job.PollCount
+    });
   }
-
-  return Results.Ok(new
+  finally
   {
-    Status = job.ContinuationToken is null ? "Completed" : "Polling",
-    job.Text,
-    job.Attempts
-  });
+    job.Gate.Release();
+  }
 });
 
 app.Run();
@@ -68,6 +89,7 @@ app.Run();
 class BackgroundJob(ResponseContinuationToken? continuationToken)
 {
   public string? Text { get; set; }
-  public int Attempts { get; set; }
+  public int PollCount { get; set; }
   public ResponseContinuationToken? ContinuationToken { get; set; } = continuationToken;
+  public SemaphoreSlim Gate { get; } = new(1, 1);
 }

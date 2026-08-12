@@ -3,7 +3,7 @@
 # (Polly strategies running inside MEAI chat-client middleware)
 #
 # Default appsettings:
-#   FakeChatClient (primary):   Scenario=RandomServerError,   Randomness=0.5
+#   FakeChatClient (primary):   Scenario=CyclicServerError,   CyclicInterval=4
 #   FakeChatClientSecondary:    Scenario=RandomServerError,   Randomness=0.5
 #   ResilientChatClient:        MaxRetryAttempts=2, AttemptTimeout=2s,
 #                               FailureRatio=0.5, SamplingDuration=10s, MinimumThroughput=3, BreakDuration=5s
@@ -11,27 +11,25 @@
 # Pipeline (outermost -> innermost):
 #   Fallback -> CircuitBreaker -> Retry -> Timeout -> primary FakeChatClient
 #
-# Key teaching point: THE CALLER ALWAYS RECEIVES [200 OK].
-# The fallback cascade absorbs every transient failure and provides a degraded-but-working answer:
+# Key teaching point: handled transient failures receive [200 OK].
+# The fallback cascade absorbs configured transient failures and provides a degraded-but-working answer:
 #   Tier 1 — cached last-known-good response  (same model, potentially stale)
 #   Tier 2 — secondary (downgraded) model     (real-time, lower capability)
-#   Tier 3 — static degraded message          (minimal guarantee, never a crash)
+#   Tier 3 — static degraded message          (minimal transient-failure guarantee)
 #
-# The breaker is RATIO-based (Polly-native): it opens once >= 3 calls were sampled in the
-# last 10 s and >= 50% of them failed (each logical request contributes up to 3 provider
-# attempts, so a single failing request can already cross the threshold).
+# The breaker is RATIO-based (Polly-native): it opens once >= 3 logical request outcomes
+# were sampled in the last 10 s and >= 50% of them failed. Retries are inside the breaker,
+# so multiple provider attempts still contribute one final breaker outcome.
 #
 # /stats shows BOTH primary and secondary provider counters separately.
 # Watch secondary.successfulCalls grow when the primary fails and Tier 2 activates.
 #
-# Demos 1-2 below run against the default appsettings and exercise Tier 2 and Tier 1.
-# Tier 3 is unreachable with the default config (secondary always succeeds), so it is
-# demonstrated separately in the commented-out Demo 4 section, which requires restarting
-# the app with the secondary also forced to fail. See Demo 4 for exact restart commands.
+# Demos 1-2 below use the default cyclic/random configuration and are exploratory.
+# Use the environment overrides in MODULE01-RECORDING.md for deterministic Tier 2 and Tier 3 takes.
 #
 # HOW TO RUN:
 #   1. Start the API (pick one scenario below):
-#      - Default (RandomServerError, Randomness=0.5):   cd ResiliencyTimeoutRetryCircuitBreakerFallback; dotnet run
+#      - Default (CyclicServerError primary):   cd ResiliencyTimeoutRetryCircuitBreakerFallback; dotnet run
 #   2. In a new terminal: cd ResiliencyTimeoutRetryCircuitBreakerFallback; ./stress.ps1
 
 $base = "https://localhost:49378"
@@ -68,9 +66,8 @@ function Show-Stats {
 }
 
 # —— Demo 1: Fallback Tier 2 — secondary (downgraded) model ————————————————————
-# The primary fails (retries exhausted). Each logical request makes up to 3 provider
-# attempts, so the ratio breaker (>= 3 sampled, >= 50% failed) can open on the very
-# first request. Cache is empty on a fresh start -> Tier 2 secondary model answers.
+# The primary can fail after retries are exhausted. The outer breaker samples that final
+# logical-request outcome once. Cache is empty on a fresh start, so fallback tries Tier 2.
 # The caller still gets [200 OK] — the error never surfaces.
 #
 # OBSERVE in this terminal:
@@ -85,12 +82,13 @@ function Show-Stats {
 #   [FALLBACK: TIER 2]   Secondary provider succeeded — returning downgraded response. <- secondary takes over
 #
 # OBSERVE in /stats after this block:
-#   primary.successfulCalls   == 0  (primary never succeeded)
-#   primary.failedCalls        > 0  (primary was called and failed)
-#   secondary.successfulCalls > 0   (secondary handled the fallback requests)
+#   With the default cyclic/random scenarios, exact counts vary. Primary failedCalls grows
+#   when retries exhaust, and secondary successfulCalls grows whenever Tier 2 succeeds.
+#   For deterministic zero primary successes, use the always-failing overrides in
+#   MODULE01-RECORDING.md before starting the API.
 Write-Host "`n=== DEMO 1: Fallback -> Tier 2 secondary model (Scenario=CyclicServerError) ===" -ForegroundColor Cyan
-Invoke-Chat "Request 1 (primary retries exhausted -> circuit opens -> Tier 2 secondary answers)"
-Invoke-Chat "Request 2 (circuit OPEN -> fail-fast -> Tier 2 secondary answers again)"
+Invoke-Chat "Request 1 (primary may exhaust retries -> Tier 2 secondary may answer)"
+Invoke-Chat "Request 2 (another logical outcome contributes to the breaker sample)"
 Show-Stats
 
 # —— Demo 2: Circuit recovery + Fallback Tier 1 (cache) ————————————————————————
@@ -122,6 +120,13 @@ Show-Stats
 # —— Demo 3: Happy path ———————————————————————————————————————————————————————
 # Restart the app with Scenario=None: primary always succeeds, no fallback needed.
 #
+# RESET:
+#   Stop and restart the API to clear provider counters, circuit state, and cached responses.
+#   Remove-Item Env:FakeChatClientOptions__Scenario -ErrorAction SilentlyContinue
+#   Remove-Item Env:FakeChatClientOptions__Randomness -ErrorAction SilentlyContinue
+#   Remove-Item Env:FakeChatClientOptionsSecondary__Scenario -ErrorAction SilentlyContinue
+#   Remove-Item Env:FakeChatClientOptionsSecondary__Randomness -ErrorAction SilentlyContinue
+#
 # OBSERVE in this terminal:  "[200 OK]  answer: Fake answer to: ..." (primary template, no prefix)
 # OBSERVE in the app console: [OK] Chat request succeeded: ... (no [FALLBACK] lines at all)
 # OBSERVE in /stats:          primary.successfulCalls grows; secondary.totalCalls stays 0
@@ -134,8 +139,8 @@ Show-Stats
 # —— Demo 4: Fallback Tier 3 — static degraded message —————————————————————————————————————
 # Tier 3 only fires when Tier 1 (cache) misses AND Tier 2 (secondary) ALSO fails.
 # With the default appsettings, the secondary has RandomServerError with Randomness=0.5,
-# so Tier 2 always answers and Tier 3 can never be reached — that's why it never appears
-# in Demo 1/2 above. To observe it, restart the app with the secondary forced to fail too:
+# so either Tier 2 or Tier 3 can appear nondeterministically. To guarantee Tier 3, restart
+# the app with the secondary forced to fail too:
 #
 # OBSERVE in the app console (Serilog):
 #   [FALLBACK]           Starting degradation cascade — ...                               <- primary failed

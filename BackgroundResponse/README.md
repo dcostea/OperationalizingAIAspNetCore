@@ -17,8 +17,8 @@ This differs from an in-process fire-and-forget task. The provider owns the long
 Store credentials with user secrets:
 
 ```powershell
-dotnet user-secrets set "OpenAI:ApiKey" "<your-api-key>"
-dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>"
+dotnet user-secrets set "OpenAI:ApiKey" "<your-api-key>" --project BackgroundResponse/BackgroundResponse.csproj
+dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>" --project BackgroundResponse/BackgroundResponse.csproj
 ```
 
 The APIs used for background responses and continuation tokens are experimental in the package version used by this sample.
@@ -41,7 +41,7 @@ Use the returned ID to poll:
 curl.exe -k "https://localhost:7013/background/<id>"
 ```
 
-The status is `Polling` while a continuation token remains and `Completed` after the provider reports completion.
+The status is `InProgress` while a continuation token remains and `Completed` after the provider reports completion. Active status responses include `Retry-After: 1`.
 
 ## Operational boundaries
 
@@ -52,7 +52,7 @@ The `ConcurrentDictionary` makes dictionary access thread-safe, but it is delibe
 - completed jobs are not expired or removed;
 - no authentication associates a job with its creator;
 - the client controls polling frequency;
-- two simultaneous polls for one ID can attempt to advance the same continuation token.
+- one process-local semaphore serializes polls for each job ID.
 
 For a scaled deployment, continuation state belongs in a durable shared store. Polling for one job should be serialized or made idempotent, and completed jobs should have a retention policy.
 
@@ -60,7 +60,7 @@ For a scaled deployment, continuation state belongs in a durable shared store. P
 
 `202 Accepted` means processing has started, not that the AI result is ready. The `Location` response points the client to the status resource.
 
-Each start or poll call is still an ordinary HTTP request. If that request is canceled, its provider operation should also receive the request cancellation token. The current sample keeps the code focused on continuation tokens and does not yet add that cancellation plumbing, retry policies, or provider-error mapping.
+Each start or poll call is still an ordinary HTTP request. If that request is canceled, its current provider operation receives the request cancellation token. This does not necessarily cancel the provider-managed background operation itself. The sample does not add retry policies or provider-error persistence.
 
 A production implementation should also expose structured telemetry for:
 

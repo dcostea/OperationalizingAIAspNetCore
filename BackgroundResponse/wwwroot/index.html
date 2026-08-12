@@ -53,12 +53,12 @@
       if (!res.ok) { setState("Failed", "failed"); btn.disabled = false; return; }
 
       const { id } = await res.json();
-      setState("Polling", "polling");
+      setState("In progress", "polling");
 
-      pollTimer = setInterval(async () => {
+      const poll = async () => {
         const statusRes = await fetch(`/background/${id}`);
         if (!statusRes.ok) {
-          clearInterval(pollTimer);
+          pollTimer = null;
           setState("Failed", "failed");
           btn.disabled = false;
           return;
@@ -67,16 +67,18 @@
         const job = await statusRes.json();
         const status = job.status.toLowerCase();
 
-        if (status === "polling") {
-          setState(`Polling (${job.attempts})`, "polling");
+        if (status === "inprogress") {
+          setState(`In progress (${job.pollCount} polls)`, "polling");
+          pollTimer = setTimeout(poll, 1000);
         } else {
-          clearInterval(pollTimer);
           pollTimer = null;
           setState(job.status, status);
           output.value = job.text ?? "";
           btn.disabled = false;
         }
-      }, 1000);
+      };
+
+      pollTimer = setTimeout(poll, 1000);
     }
   </script>
 </body>

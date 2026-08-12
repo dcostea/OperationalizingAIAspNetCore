@@ -7,6 +7,7 @@ using FakeChatClientTool;
 using RateLimiting;
 using Scalar.AspNetCore;
 using Serilog;
+using System.Threading.RateLimiting;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -32,10 +33,19 @@ builder.Services.AddRateLimiter(options =>
   options.OnRejected = async (context, cancellationToken) =>
   {
     Log.Warning("[API RATE LIMIT] Request was rejected before the endpoint ran");
-    context.HttpContext.Response.ContentType = "text/html";
-    await context.HttpContext.Response.WriteAsync(
-      "<h1>429 Too Many Requests</h1><p>The API rate limit was exceeded.</p>",
-      cancellationToken);
+    int? retryAfterSeconds = null;
+    if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter))
+    {
+      retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
+      context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.Value.ToString();
+    }
+
+    await context.HttpContext.Response.WriteAsJsonAsync(new
+    {
+      code = "api_rate_limit",
+      source = "api",
+      retry_after_seconds = retryAfterSeconds
+    }, cancellationToken);
   };
 
   options.AddFixedWindowLimiter("fixed", fixedWindowOptions =>
@@ -88,10 +98,12 @@ async Task<IResult> ChatAsync(
       httpRequestId,
       exception.Message);
 
-    return Results.Content(
-      "<h1>429 Too Many Requests</h1><p>The AI provider quota is exhausted.</p>",
-      "text/html",
-      statusCode: StatusCodes.Status429TooManyRequests);
+    return Results.Json(new
+    {
+      code = "provider_rate_limit",
+      source = "provider",
+      message = "The AI provider quota is exhausted."
+    }, statusCode: StatusCodes.Status429TooManyRequests);
   }
   catch (ClientResultException exception)
   {

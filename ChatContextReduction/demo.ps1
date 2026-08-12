@@ -25,3 +25,5 @@ foreach ($mode in @("unreduced", "trimmed", "summarized")) {
 
   Write-Host "Answer: $($response.answer)"
 }
+
+Write-Host "`nReset: rerun the script to replace these demo conversation histories, delete individual histories with DELETE /chat/{mode}/{conversationId}, or restart the API to clear all histories." -ForegroundColor DarkGray

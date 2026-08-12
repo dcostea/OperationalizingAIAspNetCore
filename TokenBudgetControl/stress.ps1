@@ -50,3 +50,4 @@ Write-Host "`n=== 3. EXHAUST THE LOCAL CHAT-TOKEN BUDGET ===" -ForegroundColor C
 }
 Write-Host "The rejected request does not increase TotalCalls." -ForegroundColor DarkGray
 Show-Stats
+Write-Host "`nReset: stop and restart the API to clear the exact cache, token window, and provider counters." -ForegroundColor DarkGray

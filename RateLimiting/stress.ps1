@@ -47,3 +47,4 @@ Write-Host "`n=== 2. PROTECTED: three requests per window ===" -ForegroundColor 
 Write-Host "Requests above the shared limit never reach the endpoint or provider.`n" -ForegroundColor DarkGray
 1..5 | ForEach-Object { Invoke-Chat "/chat/protected" | Out-Null }
 Invoke-RestMethod -Uri "$baseUrl/stats" -SkipCertificateCheck | Format-List
+Write-Host "`nReset: stop and restart the API to clear provider counters and both fixed windows." -ForegroundColor DarkGray

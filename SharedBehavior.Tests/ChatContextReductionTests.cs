@@ -51,6 +51,26 @@ public sealed class ChatContextReductionTests
   }
 
   [Fact]
+  public async Task ConversationStore_FailedOperationDoesNotCommitStagedMessages()
+  {
+    ConversationStore store = new();
+    const string conversationKey = "trimmed:conversation-1";
+
+    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+      store.UseConversationAsync<int>(
+        conversationKey,
+        (_, _) => throw new InvalidOperationException("Provider failed"),
+        CancellationToken.None));
+
+    int messageCount = await store.UseConversationAsync(
+      conversationKey,
+      (messages, _) => Task.FromResult(messages.Count),
+      CancellationToken.None);
+
+    Assert.Equal(0, messageCount);
+  }
+
+  [Fact]
 #pragma warning disable MEAI001
   public async Task MessageCountingReducer_PreservesSystemMessageAndRecentMessages()
   {

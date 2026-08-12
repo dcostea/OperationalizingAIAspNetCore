@@ -83,14 +83,14 @@ In another terminal:
 
 ```powershell
 cd ResiliencyTimeoutRetryCircuitBreaker
-./stress.ps1 -Pattern CircuitBreaker
+./stress.ps1
 ```
 
-The provider always fails, the breaker reaches minimum throughput and opens, and later requests receive a local `503` without increasing the fake provider's `totalCalls`.
+The provider always fails. Each exhausted logical request contributes one breaker sample; after three failed logical requests, later requests receive a local `503` without increasing the fake provider's `totalCalls`.
 
-### Deterministic recovery sequence
+### Exploratory recovery sequence
 
-Restart without overrides to use `CyclicServerError`. Run the full script. The provider succeeds every fourth call, allowing a half-open probe to close the circuit when it reaches a success slot.
+Restart without overrides to use `CyclicServerError`. Run the full script. The provider succeeds every fourth call, so a half-open probe may close or reopen the circuit depending on its provider-call slot.
 
 ## Clip 3: fallback and graceful degradation
 
@@ -119,7 +119,7 @@ dotnet run
 
 Both providers always fail. The caller still receives `200` with the configured static degraded message.
 
-### Tier 1 cached response and circuit recovery
+### Exploratory Tier 1 cached response and circuit recovery
 
 Restart without overrides and run `./stress.ps1`. The default cyclic primary can recover and warm the prompt cache; a later failure for the same prompt returns the cached response. Follow the script's wait and request sequence without restarting, because the cache and circuit state are in memory.
 

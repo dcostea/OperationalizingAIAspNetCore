@@ -6,7 +6,7 @@ Demonstrates **graceful degradation**: fallback + circuit breaker + retry + time
 
 - **Pattern**: Fallback → Circuit Breaker → Retry → Timeout
 - **Scenario**: Tests how to keep serving users even when the primary AI provider fails
-- **Learning**: Fallback ensures the caller always gets a [200 OK] response, trading answer quality for availability
+- **Learning**: Fallback converts handled transient failures into [200 OK] degraded responses, trading answer quality for availability
 
 ## Architecture
 
@@ -21,17 +21,17 @@ IChatClient
   On fallback:
 	Tier 1: Cached last-known-good response (same model, potentially stale)
 	Tier 2: Secondary FakeChatClient (downgraded model, real-time)
-	Tier 3: Static degraded message (minimal guarantee, never crashes)
+	Tier 3: Static degraded message (minimal guarantee for handled transient failures)
 ```
 
 **Pipeline**: Fallback (outermost) → CircuitBreaker → Retry → Timeout → Primary Provider → Secondary Provider
 
-The fallback policy **catches all exceptions** from the primary pipeline and:
+The fallback policy handles transient provider failures, local timeouts, and open-circuit rejections from the primary pipeline and:
 1. **Tier 1**: Returns a cached successful response (if available)
 2. **Tier 2**: Calls a secondary (downgraded) AI model via a separate chat client
 3. **Tier 3**: Returns a static degraded-service message
 
-Result: **The caller always receives [200 OK]**, with varying answer quality.
+Result: handled transient failures produce **[200 OK]** with varying answer quality. Permanent provider/request errors and caller cancellation still propagate.
 
 ## Running the Demo
 
@@ -58,7 +58,7 @@ The fake provider can simulate three transient failure scenarios. Switch between
 **Configuration**: `appsettings.json`
 
 **Primary**: Fails on calls 1, 2, 3; succeeds on call 4 (pattern: `providerCallNumber % 4 != 0`)
-**Secondary**: Succeeds with 50% probability (100% with default `Scenario=None`)
+**Secondary**: Uses the default `RandomServerError` scenario and succeeds with 50% probability; override it to `None` for deterministic secondary success
 
 **Run**:
 ```bash
@@ -71,7 +71,7 @@ dotnet run
   - Tier 1: Logs a cache hit and returns the cached response (if available from previous success)
   - Tier 2: Calls secondary provider (succeeds ~50% probability)
   - Tier 3: Returns static degraded message if secondary also fails
-- **Result**: ALL requests return [200 OK] (no 500, 502, or 503 errors)
+- **Result**: These transient-failure demonstrations return [200 OK] degraded responses
 
 **What You'll See**:
 ```
@@ -118,7 +118,7 @@ dotnet run
 
 **Behavior**:
 - 100% failure rate from primary (the sample treats 503 as transient, so all 3 retry attempts run)
-- After 3 failed calls → primary circuit opens immediately
+- After 3 failed logical requests → primary circuit opens
 - All subsequent requests trigger fallback without retry waste
 - Fallback cascade activates
 
@@ -143,9 +143,9 @@ dotnet run
 
 ## Key Insights
 
-1. **Fallback Ensures Availability**: By trading answer quality for uptime, fallback keeps your service running even when the primary fails.
+1. **Fallback Improves Availability**: By trading answer quality for uptime, fallback keeps serving handled transient failures.
 2. **Cascading Tiers**: Tier 1 (cache) is fastest; Tier 2 (secondary) adds latency but is still real-time; Tier 3 (static) is a last resort.
-3. **THE CALLER ALWAYS GETS 200**: No 500, 502, or 503. The user might see degraded output, but the service never crashes.
+3. **HANDLED TRANSIENT FAILURES GET 200**: Permanent request/provider errors and caller cancellation are not hidden by fallback.
 4. **Circuit Breaker Enables Fallback**: Once the circuit opens, fallback doesn't waste retries trying the broken primary.
 
 ---

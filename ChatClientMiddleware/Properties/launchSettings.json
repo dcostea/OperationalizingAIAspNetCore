@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "ChatClientMiddleware": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:49340;http://localhost:49341"
+    }
+  }
+}

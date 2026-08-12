@@ -92,13 +92,13 @@ app.MapPost("/chat", async (
   }
   catch (TimeoutRejectedException exception)
   {
-    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] Local timeout stopped all configured provider attempts — {Message}",
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [504 Gateway Timeout] Final provider attempt timed out after retries were exhausted — {Message}",
       httpRequestId, exception.Message);
 
     // The per-attempt timeout (Polly's TimeoutRejectedException) fired on the final attempt.
     // We surface it honestly as 504 Gateway Timeout.
     return Results.Problem(
-      title: "The local timeout strategy stopped all configured provider attempts.",
+      title: "Retries were exhausted and the final provider attempt timed out.",
       detail: exception.Message,
       statusCode: StatusCodes.Status504GatewayTimeout);
   }

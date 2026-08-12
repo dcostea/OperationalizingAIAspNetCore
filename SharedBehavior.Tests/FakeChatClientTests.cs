@@ -7,6 +7,47 @@ namespace SharedBehavior.Tests;
 public sealed class FakeChatClientTests
 {
   [Fact]
+  public async Task StreamingResponse_ConcatenatedTextMatchesNonStreamingResponse()
+  {
+    FakeChatClient client = new(new FakeChatClientOptions(StreamingChunkDelayMs: 0));
+    ChatMessage[] messages = [new(ChatRole.User, "stream this deterministic response")];
+
+    ChatResponse response = await client.GetResponseAsync(messages);
+    List<ChatResponseUpdate> updates = [];
+    await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages))
+    {
+      updates.Add(update);
+    }
+
+    Assert.Equal(response.Text, string.Concat(updates.Select(update => update.Text)));
+    Assert.Equal(response.FinishReason, updates[^1].FinishReason);
+  }
+
+  [Fact]
+  public async Task StreamingResponse_CancellationCountsCallWithoutMarkingSuccessOrFailure()
+  {
+    FakeChatClient client = new(new FakeChatClientOptions(LatencyMs: 30));
+    using CancellationTokenSource cancellation = new();
+    cancellation.CancelAfter(TimeSpan.FromMilliseconds(1));
+
+    await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+    {
+      await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(
+        [new(ChatRole.User, "cancel me")],
+        cancellationToken: cancellation.Token))
+      {
+      }
+    });
+
+    FakeChatClientStats stats = client.GetStats();
+    Assert.Equal(1, stats.TotalCalls);
+    Assert.Equal(0, stats.SuccessfulCalls);
+    Assert.Equal(0, stats.FailedCalls);
+    Assert.Equal(0, stats.EstimatedInputTokenCount);
+    Assert.Equal(0, stats.EstimatedOutputTokenCount);
+  }
+
+  [Fact]
   public async Task Response_ContainsOnlyAnswerContent()
   {
     FakeChatClient client = new(new FakeChatClientOptions());

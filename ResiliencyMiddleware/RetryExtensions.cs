@@ -19,6 +19,7 @@ public static class RetryExtensions
   /// <see cref="ClientResultException"/> from the provider and
   /// <see cref="TimeoutRejectedException"/> thrown by the inner UseTimeout layer,
   /// so every retried attempt stays individually time-boxed.
+  /// Streaming calls are batch-backed and do not yield updates until the full response completes.
   /// </summary>
   public static ChatClientBuilder UseRetry(
     this ChatClientBuilder builder, 
@@ -45,7 +46,7 @@ public static class RetryExtensions
           };
 
           logger?.LogWarning(
-            $"[RETRY] [{{FailureLabel}}] Scheduling retry #{{RetryNumber}} in {{DelayMs}} ms — {{ExceptionMessage}}",
+            "[RETRY] [{FailureLabel}] Scheduling retry #{RetryNumber} in {DelayMs} ms — {ExceptionMessage}",
             failureLabel,
             args.AttemptNumber + 1,
             Math.Round(args.RetryDelay.TotalMilliseconds, 0),
@@ -58,10 +59,11 @@ public static class RetryExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
+        IReadOnlyList<ChatMessage> messageList = [.. messages];
         try
         {
           ChatResponse response = await pipeline.ExecuteAsync(
-            async token => await innerClient.GetResponseAsync(messages, options, token),
+            async token => await innerClient.GetResponseAsync(messageList, options, token),
             cancellationToken);
 
           return response;
@@ -69,14 +71,14 @@ public static class RetryExtensions
         catch (ClientResultException exception) when (TransientFaultClassifier.IsTransient(exception))
         {
           logger?.LogError(
-            $"[PRIMARY RETRIES EXHAUSTED] [{{Cause}}] {{Message}}",
+            "[PRIMARY RETRIES EXHAUSTED] [{Cause}] {Message}",
             GetStatusLabel(exception.Status), exception.Message);
           throw;
         }
         catch (TimeoutRejectedException exception)
         {
           logger?.LogError(
-            $"[PRIMARY RETRIES EXHAUSTED] [504 Gateway Timeout] {{Message}}",
+            "[PRIMARY RETRIES EXHAUSTED] [504 Gateway Timeout] {Message}",
             exception.Message);
           throw;
         }
@@ -89,7 +91,9 @@ public static class RetryExtensions
     408 => "408 Request Timeout",
     429 => "429 Too Many Requests",
     500 => "500 Internal Server Error",
+    502 => "502 Bad Gateway",
     503 => "503 Service Unavailable",
+    504 => "504 Gateway Timeout",
     _ when status > 0 => status.ToString(),
     _ => "No Provider Response"
   };

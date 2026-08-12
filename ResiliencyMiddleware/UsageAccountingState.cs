@@ -22,10 +22,9 @@ public sealed class UsageAccountingState
       _accountedCalls++;
       _totalEstimatedInputTokens += estimatedInputTokens;
 
-      if (actualInputTokens is null && actualOutputTokens is null)
+      if (actualInputTokens is null || actualOutputTokens is null)
       {
         _callsWithoutUsage++;
-        return;
       }
 
       _totalActualInputTokens += actualInputTokens ?? 0;

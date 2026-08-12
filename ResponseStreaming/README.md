@@ -26,10 +26,10 @@ dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>"
 dotnet run --project ResponseStreaming
 ```
 
-Open `https://localhost:7000`, or call the endpoint directly:
+Open `http://localhost:5099`, or call the endpoint directly:
 
 ```powershell
-curl.exe -N "https://localhost:7000/stream?message=Move%20forward%20five%20meters%2C%20then%20turn%20left."
+curl.exe -N "http://localhost:5099/stream?message=Move%20forward%20five%20meters%2C%20then%20turn%20left."
 ```
 
 The `-N` option disables curl output buffering so each SSE event is visible as it arrives.

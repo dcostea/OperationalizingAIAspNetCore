@@ -98,6 +98,10 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
       Interlocked.Increment(ref _successfulCalls);
       return response;
     }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+      throw;
+    }
     catch
     {
       Interlocked.Increment(ref _failedCalls);
@@ -112,13 +116,14 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
   {
     ChatResponse response = await GetResponseAsync(messages, chatOptions, cancellationToken);
 
-    string[] words = response.Text.Split([' ', ',', '.', '!', '?'], StringSplitOptions.None);
-    for (int i = 0; i < words.Length; i++)
+    const int ChunkSize = 8;
+    for (int offset = 0; offset < response.Text.Length; offset += ChunkSize)
     {
-      string chunk = i == 0 ? words[i] : $" {words[i]}";
+      int length = Math.Min(ChunkSize, response.Text.Length - offset);
+      string chunk = response.Text.Substring(offset, length);
       yield return new ChatResponseUpdate(ChatRole.Assistant, chunk);
 
-      if (options.StreamingChunkDelayMs > 0 && i < words.Length - 1)
+      if (options.StreamingChunkDelayMs > 0 && offset + length < response.Text.Length)
       {
         await Task.Delay(TimeSpan.FromMilliseconds(options.StreamingChunkDelayMs), cancellationToken);
       }

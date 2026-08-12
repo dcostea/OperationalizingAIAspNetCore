@@ -4,6 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,10 +20,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\AIEndpointObservability\AIEndpointObservability.csproj" />
     <ProjectReference Include="..\ChatContextReduction\ChatContextReduction.csproj" />
     <ProjectReference Include="..\FakeChatClientTool\FakeChatClientTool.csproj" />
     <ProjectReference Include="..\MinimalRag\RagContextControl.csproj" />
     <ProjectReference Include="..\NoResiliency\NoResiliency.csproj" />
+    <ProjectReference Include="..\PromptInjectionDefense\PromptInjectionDefense.csproj" />
     <ProjectReference Include="..\ResiliencyMiddleware\ResiliencyMiddleware.csproj" />
+    <ProjectReference Include="..\StructuredResponseValidation\StructuredResponseValidation.csproj" />
   </ItemGroup>
 </Project>

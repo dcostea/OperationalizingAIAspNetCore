@@ -14,7 +14,7 @@
 # 2. ServiceUnavailable (appsettings.ServiceUnavailable.json)
 #    Tests the focused fake-provider unavailable response: HTTP 503.
 #    - Run:      $env:FakeChatClientOptions__Scenario="ServiceUnavailable"; dotnet run
-#    - Behavior: Every call fails with HTTP 503 → [504 Gateway Timeout] (connection lost)
+#    - Behavior: Every call fails immediately with provider HTTP 503; the timeout does not fire
 #    - Lesson:   A provider response is distinct from the local timeout outcome
 #
 # HOW TO RUN:
@@ -68,7 +68,7 @@ function Show-Stats {
 # OBSERVE in /stats after the demo:
 #   totalCalls       == number of provider calls actually made (all calls hit the provider)
 #   successfulCalls  == 0, no calls completed before the timeout
-#   failedCalls      == total number of calls
+#   failedCalls      == 0 because cancellation is tracked separately from completed provider failures
 Write-Host "`n=== DEMO: Timeout (Scenario=SlowResponse, all calls time out) ===" -ForegroundColor Cyan
 Write-Host "Sending 5 requests — expect all to return 504 due to timeout." -ForegroundColor DarkGray
 1..5 | ForEach-Object {
@@ -76,12 +76,16 @@ Write-Host "Sending 5 requests — expect all to return 504 due to timeout." -Fo
 }
 Show-Stats
 
+# RESET:
+#   Stop and restart the API to reset the process-local provider counters.
+#   Remove-Item Env:FakeChatClientOptions__Scenario -ErrorAction SilentlyContinue
+
 # —— Demo 2: ServiceUnavailable ———————————————————————————————————————————————————
 # Switch to ServiceUnavailable scenario: every request fails immediately with HTTP 503,
 # simulating provider unavailability. Timeout is not reached.
 #
-# OBSERVE in this terminal: "504  title: The request timed out..." for every request
-# OBSERVE in the app console: [TIMEOUT] Chat request timed out: ..., [OK] Chat request succeeded: ...
+# OBSERVE in this terminal: "503  title: The AI provider returned an error."
+# OBSERVE in the app console: provider failure response with no [TIMEOUT] entry
 # OBSERVE in /stats:          totalCalls == failedCalls, no successful calls
 #
 # Switch command: $env:FakeChatClientOptions__Scenario="ServiceUnavailable"; dotnet run

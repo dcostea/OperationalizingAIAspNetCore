@@ -18,6 +18,7 @@ public static class TimeoutExtensions
   /// (retry, circuit breaker, fallback) can distinguish from caller-initiated
   /// cancellation, which continues to surface as <see cref="OperationCanceledException"/>.
   /// Polly makes that distinction natively — no manual CancellationTokenSource plumbing.
+  /// Streaming calls are batch-backed and do not yield updates until the full response completes.
   /// </summary>
   public static ChatClientBuilder UseTimeout(
     this ChatClientBuilder builder, 
@@ -32,7 +33,7 @@ public static class TimeoutExtensions
         OnTimeout = args =>
         {
           logger?.LogWarning(
-            $"[TIMEOUT] [504 Gateway Timeout] {{Message}}",
+            "[TIMEOUT] [504 Gateway Timeout] {Message}",
             timeoutMessage);
           return ValueTask.CompletedTask;
         }

@@ -49,45 +49,46 @@ public static class TokenBudgetExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        int estimatedTokens = NaiveEstimateTokens(messages) + maxOutputTokens;
+        IReadOnlyList<ChatMessage> messageList = [.. messages];
+        long estimatedTokens = NaiveEstimateTokens(messageList) + maxOutputTokens;
 
-        if (estimatedTokens > tokensPerWindow)
+        if (estimatedTokens > tokensPerWindow || estimatedTokens > int.MaxValue)
         {
           string rejectionMessage =
             $"Token estimate {estimatedTokens} exceeds the {tokensPerWindow}-token window budget.";
 
           logger?.LogWarning(
-            $"[CHAT TOKEN BUDGET] [429 Too Many Requests] {{Message}}",
+            "[CHAT TOKEN BUDGET] [429 Too Many Requests] {Message}",
             rejectionMessage);
 
           throw new RateLimitRejectedException(rejectionMessage);
         }
 
-        using RateLimitLease lease = await rateLimiter.AcquireAsync(estimatedTokens, cancellationToken);
+        using RateLimitLease lease = await rateLimiter.AcquireAsync((int)estimatedTokens, cancellationToken);
 
         if (!lease.IsAcquired)
         {
-          // FixedWindowRateLimiter replenishes all-or-nothing, so the configured window itself
-          // is a simple, always-correct worst-case retry-after estimate for this sample.
-          TimeSpan retryAfter = window;
+          TimeSpan retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfterMetadata)
+            ? retryAfterMetadata
+            : window;
           int retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
           string rejectionMessage =
             $"Chat-token budget exhausted: {estimatedTokens} estimated, {tokensPerWindow} per {window.TotalSeconds:0} s. Retry in ~{retryAfterSeconds} s.";
 
           logger?.LogWarning(
-            $"[CHAT TOKEN BUDGET] [429 Too Many Requests] {{Message}}",
+            "[CHAT TOKEN BUDGET] [429 Too Many Requests] {Message}",
             rejectionMessage);
 
           throw new RateLimitRejectedException(rejectionMessage, retryAfter);
         }
 
-        ChatResponse response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
+        ChatResponse response = await innerClient.GetResponseAsync(messageList, options, cancellationToken);
 
         return response;
       },
       getStreamingResponseFunc: null);
   }
 
-  private static int NaiveEstimateTokens(IEnumerable<ChatMessage> messages) =>
-    messages.Sum(message => string.IsNullOrWhiteSpace(message.Text) ? 0 : Math.Max(1, message.Text.Length / 4));
+  private static long NaiveEstimateTokens(IEnumerable<ChatMessage> messages) =>
+    messages.Sum(message => string.IsNullOrWhiteSpace(message.Text) ? 0L : Math.Max(1L, message.Text.Length / 4L));
 }

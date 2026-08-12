@@ -36,3 +36,5 @@ foreach ($question in $questions) {
   Write-Host ("Retrieved {0}/{1} facts ({2} context characters)" -f $response.retrievedFactCount, $response.totalFactCount, $response.retrievedContextCharacters)
   $response.retrievedFacts | ForEach-Object { Write-Host ("  {0}: {1} (score {2})" -f $_.id, $_.text, $_.score) }
 }
+
+Write-Host "`nReset: stop and restart the API to clear the process-local fact index." -ForegroundColor DarkGray

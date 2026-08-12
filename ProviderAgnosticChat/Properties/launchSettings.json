@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "ProviderAgnosticChat": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:49320;http://localhost:49321"
+    }
+  }
+}

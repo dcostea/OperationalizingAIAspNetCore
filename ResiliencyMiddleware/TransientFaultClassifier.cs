@@ -31,6 +31,6 @@ internal static class TransientFaultClassifier
       return false;
     }
 
-    return exception.Status is 429 or 500 or 503;
+    return exception.Status is 408 or 429 or 500 or 502 or 503 or 504;
   }
 }

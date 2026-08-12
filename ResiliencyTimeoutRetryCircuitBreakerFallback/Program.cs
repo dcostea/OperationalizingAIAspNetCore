@@ -37,7 +37,7 @@ builder.Services.AddKeyedSingleton("secondary", (serviceProvider, _) =>
 //   Timeout        — bounds each individual attempt, so every retry is time-boxed
 // Hybrid approach: MEAI chat-client middleware composition, Polly strategies inside.
 // The fallback layer handles transient ClientResultException, Polly's
-// TimeoutRejectedException, and BrokenCircuitException — the caller always gets 200 OK.
+// TimeoutRejectedException, and BrokenCircuitException as degraded 200 responses.
 // ResiliencyOptions is only needed here, so it is read directly from configuration
 // instead of being registered as its own DI singleton.
 builder.Services.AddChatClient(services =>
@@ -102,6 +102,10 @@ app.MapPost("/chat", async (
       title: "The AI provider returned an error response.",
       detail: exception.Message,
       statusCode: statusCode);
+  }
+  catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+  {
+    throw;
   }
   catch (Exception exception)
   {

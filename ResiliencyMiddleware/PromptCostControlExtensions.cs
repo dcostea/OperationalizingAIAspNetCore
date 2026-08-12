@@ -14,10 +14,10 @@ public static class PromptCostControlExtensions
     return builder.Use(
       getResponseFunc: (messages, options, innerClient, cancellationToken) =>
       {
-        options ??= new ChatOptions();
-        options.MaxOutputTokens = maxOutputTokens;
+        ChatOptions effectiveOptions = options?.Clone() ?? new ChatOptions();
+        effectiveOptions.MaxOutputTokens = maxOutputTokens;
         logger?.LogInformation("[OUTPUT LIMIT] Maximum output tokens: {MaxOutputTokens}", maxOutputTokens);
-        return innerClient.GetResponseAsync(messages, options, cancellationToken);
+        return innerClient.GetResponseAsync(messages, effectiveOptions, cancellationToken);
       },
       getStreamingResponseFunc: null);
   }
@@ -38,6 +38,12 @@ public static class PromptCostControlExtensions
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
         List<ChatMessage> messageList = messages.ToList();
+
+        if (options is not null)
+        {
+          return await innerClient.GetResponseAsync(messageList, options, cancellationToken);
+        }
+
         string key = string.Join("\n", messageList.Select(message => $"{message.Role}:{message.Text}"));
 
         if (cache.TryGetValue(key, out CacheEntry? entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)

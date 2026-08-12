@@ -29,9 +29,10 @@ public static class UsageAccountingExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
-        int estimatedInputTokens = NaiveEstimateTokens(messages);
+        IReadOnlyList<ChatMessage> messageList = [.. messages];
+        long estimatedInputTokens = NaiveEstimateTokens(messageList);
 
-        ChatResponse response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
+        ChatResponse response = await innerClient.GetResponseAsync(messageList, options, cancellationToken);
 
         if (response.Usage is null)
         {
@@ -43,9 +44,20 @@ public static class UsageAccountingExtensions
           return response;
         }
 
-        long actualInputTokens = response.Usage.InputTokenCount ?? 0;
-        long actualOutputTokens = response.Usage.OutputTokenCount ?? 0;
-        long inputEstimateError = estimatedInputTokens - actualInputTokens;
+        long? actualInputTokens = response.Usage.InputTokenCount;
+        long? actualOutputTokens = response.Usage.OutputTokenCount;
+
+        if (actualInputTokens is null || actualOutputTokens is null)
+        {
+          logger?.LogWarning(
+            "[USAGE] Provider reported partial usage details; recorded available values only (input {ActualInputTokens}, output {ActualOutputTokens})",
+            actualInputTokens,
+            actualOutputTokens);
+          state.Record(estimatedInputTokens, actualInputTokens, actualOutputTokens);
+          return response;
+        }
+
+        long inputEstimateError = estimatedInputTokens - actualInputTokens.Value;
 
         logger?.LogInformation(
           "[USAGE] Input estimated {EstimatedInputTokens}, actual {ActualInputTokens} (error {InputEstimateError:+#;-#;0}); output actual {ActualOutputTokens}; total actual {ActualTotalTokens}",
@@ -53,7 +65,7 @@ public static class UsageAccountingExtensions
           actualInputTokens,
           inputEstimateError,
           actualOutputTokens,
-          response.Usage.TotalTokenCount ?? actualInputTokens + actualOutputTokens);
+          response.Usage.TotalTokenCount ?? actualInputTokens.Value + actualOutputTokens.Value);
 
         state.Record(estimatedInputTokens, actualInputTokens, actualOutputTokens);
         return response;
@@ -61,6 +73,6 @@ public static class UsageAccountingExtensions
       getStreamingResponseFunc: null);
   }
 
-  private static int NaiveEstimateTokens(IEnumerable<ChatMessage> messages) =>
-    messages.Sum(message => string.IsNullOrWhiteSpace(message.Text) ? 0 : Math.Max(1, message.Text.Length / 4));
+  private static long NaiveEstimateTokens(IEnumerable<ChatMessage> messages) =>
+    messages.Sum(message => string.IsNullOrWhiteSpace(message.Text) ? 0L : Math.Max(1L, message.Text.Length / 4L));
 }

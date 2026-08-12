@@ -60,7 +60,7 @@ public static class FallbackExtensions
         {
           // [FALLBACK] = the mechanism: an exception escaped the inner pipeline.
           logger?.LogWarning(
-            $"[FALLBACK DEGRADATION] {{ExceptionMessage}}",
+            "[FALLBACK DEGRADATION] {ExceptionMessage}",
             args.Outcome.Exception?.Message ?? "unknown");
           return ValueTask.CompletedTask;
         },
@@ -71,15 +71,16 @@ public static class FallbackExtensions
     return builder.Use(
       getResponseFunc: async (messages, options, innerClient, cancellationToken) =>
       {
+        IReadOnlyList<ChatMessage> messageList = [.. messages];
         async ValueTask<ChatResponse> GetPrimaryResponseAsync(ResilienceContext resilienceContext)
         {
-          ChatResponse response = await innerClient.GetResponseAsync(messages, options, resilienceContext.CancellationToken);
+          ChatResponse response = await innerClient.GetResponseAsync(messageList, options, resilienceContext.CancellationToken);
 
           // Only a normal model completion is last-known-good. Truncated or otherwise
           // incomplete responses must not displace a complete cached answer.
           if (response.FinishReason == ChatFinishReason.Stop)
           {
-            string prompt = messages.LastOrDefault(m => m.Role == ChatRole.User)?.Text?.Trim() ?? string.Empty;
+            string prompt = messageList.LastOrDefault(m => m.Role == ChatRole.User)?.Text?.Trim() ?? string.Empty;
             responseCache[prompt] = new CacheEntry(response.Text, DateTimeOffset.UtcNow);
           }
 
@@ -88,7 +89,7 @@ public static class FallbackExtensions
 
         // Rent a context so the per-call messages/options can flow to FallbackAction.
         ResilienceContext context = ResilienceContextPool.Shared.Get(cancellationToken);
-        context.Properties.Set(MessagesKey, messages);
+        context.Properties.Set(MessagesKey, messageList);
         context.Properties.Set(ChatOptionsKey, options);
 
         try
@@ -115,7 +116,7 @@ public static class FallbackExtensions
         string cacheDescription = $"Cached response ({age.TotalSeconds:F1} s old).";
 
         // [FALLBACK: TIER 1] = the quality result: caller receives a cached, possibly stale response.
-        logger?.LogWarning($"[FALLBACK: TIER 1] {{Message}}", cacheDescription);
+        logger?.LogWarning("[FALLBACK: TIER 1] {Message}", cacheDescription);
         return Outcome.FromResult(new ChatResponse(new ChatMessage(
           ChatRole.Assistant, $"[FALLBACK: TIER 1] {cacheDescription} {cached.ResponseText}"))
         {
@@ -123,7 +124,7 @@ public static class FallbackExtensions
         });
       }
 
-      logger?.LogWarning($"[FALLBACK: TIER 1] Cache miss — trying secondary provider.");
+      logger?.LogWarning("[FALLBACK: TIER 1] Cache miss — trying secondary provider.");
 
       // --- Tier 2: Secondary (downgraded) model ----------------------------------
       try
@@ -133,7 +134,7 @@ public static class FallbackExtensions
 
         if (secondaryResponse.FinishReason != ChatFinishReason.Stop)
         {
-          logger?.LogWarning($"[FALLBACK: TIER 2] Secondary response was incomplete (finish reason: {{FinishReason}}) — using static response.",
+          logger?.LogWarning("[FALLBACK: TIER 2] Secondary response was incomplete (finish reason: {FinishReason}) — using static response.",
             secondaryResponse.FinishReason?.ToString() ?? "unknown");
         }
         else
@@ -141,7 +142,7 @@ public static class FallbackExtensions
           const string secondaryDescription = "Secondary provider response.";
 
           // [FALLBACK: TIER 2] = the quality result: caller receives a downgraded-model response.
-          logger?.LogWarning($"[FALLBACK: TIER 2] {{Message}}", secondaryDescription);
+          logger?.LogWarning("[FALLBACK: TIER 2] {Message}", secondaryDescription);
           return Outcome.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
             $"[FALLBACK: TIER 2] {secondaryDescription} [DOWNGRADED MODEL] '{secondaryResponse.Text}'"))
           {
@@ -152,14 +153,14 @@ public static class FallbackExtensions
       catch (Exception secondaryEx) when (secondaryEx is not OperationCanceledException)
       {
         // [FALLBACK: TIER 2] = the mechanism: secondary model failed too — cascade continues to Tier 3.
-        logger?.LogWarning($"[FALLBACK: TIER 2] Secondary failed — using static response; {{Message}}",
+        logger?.LogWarning("[FALLBACK: TIER 2] Secondary failed — using static response; {Message}",
           secondaryEx.Message);
       }
 
       // --- Tier 3: Static degraded message ---------------------------------------
       // [FALLBACK: TIER 3] = the quality result: caller receives a static degraded message.
       const string staticDescription = "Static degraded response.";
-      logger?.LogWarning($"[FALLBACK: TIER 3] {{Message}}", staticDescription);
+      logger?.LogWarning("[FALLBACK: TIER 3] {Message}", staticDescription);
       return Outcome.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
         $"[FALLBACK: TIER 3] {staticDescription} {degradedMessage}"))
       {

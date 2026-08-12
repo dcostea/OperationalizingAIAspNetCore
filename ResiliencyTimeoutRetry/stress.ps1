@@ -99,7 +99,8 @@ Show-Stats
 #   [TIMEOUT] Provider attempt exceeded 00:00:02.  <- fires on every attempt
 #   [RETRY]   Attempt #N...      <- timeout is retried like a server error
 #   [TIMEOUT] Chat request timed out after exhausting all retry attempts: ...
-# OBSERVE in /stats: totalCalls == 3 per logical request (3 timeouts, 0 successes)
+# OBSERVE in /stats: totalCalls == 3 per logical request; successfulCalls and failedCalls
+#                    remain 0 because each provider attempt is cancelled by the timeout
 #
 # Restart command: $env:FakeChatClientOptions__Scenario="SlowResponse"; dotnet run
 # Write-Host "`n=== DEMO 2: Timeout on every attempt -> retry -> 504 (Scenario=SlowResponse) ===" -ForegroundColor Yellow
@@ -117,4 +118,9 @@ Show-Stats
 # Write-Host "`n=== DEMO 3: Happy path (Scenario=None) ===" -ForegroundColor Green
 # Invoke-Chat "Request 1 (should succeed first try)"
 # Show-Stats
+
+# RESET:
+#   Stop and restart the API to reset process-local counters.
+#   Remove-Item Env:FakeChatClientOptions__Scenario -ErrorAction SilentlyContinue
+#   Remove-Item Env:FakeChatClientOptions__Randomness -ErrorAction SilentlyContinue
 
