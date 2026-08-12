@@ -5,13 +5,18 @@ using Microsoft.Extensions.Logging;
 namespace ResiliencyMiddleware;
 
 /// <summary>
-/// Pure middleware function for IChatClient token-budget admission control — no class,
+/// Pure middleware function for IChatClient chat-token admission control — no class,
 /// no state beyond the limiter instance captured in the closure, just a delegate.
 ///
 /// Providers often meter tokens per minute, not just requests per minute. This middleware
 /// estimates the token cost of each call BEFORE it reaches the provider and rejects locally
 /// once the per-window token budget is spent, so a handful of large prompts cannot silently
-/// exhaust a quota that request-count limiting alone would never notice.
+/// exhaust a chat quota that request-count limiting alone would never notice. Embedding and
+/// other model calls are outside this middleware's budget.
+///
+/// It uses the same fixed-window primitive as request-rate limiting, but each call acquires
+/// its estimated token cost instead of one permit. Larger prompts therefore consume more of
+/// the window than smaller prompts.
 /// </summary>
 public static class TokenBudgetExtensions
 {
@@ -52,7 +57,7 @@ public static class TokenBudgetExtensions
             $"Token estimate {estimatedTokens} exceeds the {tokensPerWindow}-token window budget.";
 
           logger?.LogWarning(
-            $"[TOKEN BUDGET] [429 Too Many Requests] {{Message}}",
+            $"[CHAT TOKEN BUDGET] [429 Too Many Requests] {{Message}}",
             rejectionMessage);
 
           throw new RateLimitRejectedException(rejectionMessage);
@@ -67,10 +72,10 @@ public static class TokenBudgetExtensions
           TimeSpan retryAfter = window;
           int retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
           string rejectionMessage =
-            $"Token budget exhausted: {estimatedTokens} estimated, {tokensPerWindow} per {window.TotalSeconds:0} s. Retry in ~{retryAfterSeconds} s.";
+            $"Chat-token budget exhausted: {estimatedTokens} estimated, {tokensPerWindow} per {window.TotalSeconds:0} s. Retry in ~{retryAfterSeconds} s.";
 
           logger?.LogWarning(
-            $"[TOKEN BUDGET] [429 Too Many Requests] {{Message}}",
+            $"[CHAT TOKEN BUDGET] [429 Too Many Requests] {{Message}}",
             rejectionMessage);
 
           throw new RateLimitRejectedException(rejectionMessage, retryAfter);

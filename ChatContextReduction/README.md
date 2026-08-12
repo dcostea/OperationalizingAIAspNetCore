@@ -10,6 +10,12 @@ Module 2, Clip 3 demonstrates the operational cost of conversational context gro
 
 The response exposes stored and sent message/character counts so context growth is visible without relying on a provider dashboard.
 
+## Connection to earlier and later clips
+
+`RateLimiting` bounded incoming request count, and `SemanticPromptCache` avoided generation for reusable prompts. This clip handles conversations that still need generation by reducing accumulated history before the provider call.
+
+The next `RagContextControl` clip applies the same "send only what is needed" principle to external knowledge. `TokenBudgetControl` then enforces the final chat-token boundary.
+
 ## Configure OpenAI
 
 The sample uses OpenAI for the chat response and for summaries. Store configuration in user secrets:

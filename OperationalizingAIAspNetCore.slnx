@@ -17,11 +17,17 @@
     <Project Path="RateLimiting/RateLimiting.csproj" Id="627a3838-3258-468b-8e8d-cb32745e495f" />
   </Folder>
   <Folder Name="/Module02/Clip02/">
-    <Project Path="TokenBudgetControl/TokenBudgetControl.csproj" Id="51cf5c3d-2df7-4a5e-8e8a-3b4482877448" />
+    <Project Path="SemanticPromptCache/SemanticPromptCache.csproj" />
   </Folder>
   <Folder Name="/Module02/Clip03/">
     <Project Path="ChatContextReduction/ChatContextReduction.csproj" />
-    <Project Path="MinimalRag/MinimalRag.csproj" />
+  </Folder>
+  <Folder Name="/Module02/Clip04/">
+    <Project Path="MinimalRag/RagContextControl.csproj" />
+  </Folder>
+  <Folder Name="/Module02/Clip05/">
+    <Project Path="TokenBudgetControl/TokenBudgetControl.csproj" />
+    <Project Path="TokenUsageAccounting/TokenUsageAccounting.csproj" />
   </Folder>
   <Folder Name="/Module03/" />
   <Folder Name="/Module03/Clip01/">

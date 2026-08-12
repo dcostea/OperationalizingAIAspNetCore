@@ -1,7 +1,7 @@
-using FakeChatClientTool;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
-using MinimalRag;
+using OpenAI;
+using RagContextControl;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -9,20 +9,75 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
-builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>, InMemoryEmbeddingGenerator>();
+builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(serviceProvider =>
+{
+  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  string embeddingModel = configuration["OpenAI:EmbeddingModelId"]
+    ?? throw new InvalidOperationException("OpenAI:EmbeddingModelId configuration is missing.");
+  string apiKey = configuration["OpenAI:ApiKey"]
+    ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+
+  return new OpenAIClient(apiKey)
+    .GetEmbeddingClient(embeddingModel)
+    .AsIEmbeddingGenerator();
+});
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   return configuration.GetSection("RagOptions").Get<RagOptions>() ?? new RagOptions();
 });
 builder.Services.AddSingleton<InMemoryFactRetriever>();
-builder.Services.AddSingleton<IChatClient>(new FakeChatClient(new FakeChatClientOptions()));
+builder.Services.AddSingleton<IChatClient>(serviceProvider =>
+{
+  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  string model = configuration["OpenAI:ModelId"]
+    ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
+  string apiKey = configuration["OpenAI:ApiKey"]
+    ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+
+  return new OpenAIClient(apiKey)
+    .GetChatClient(model)
+    .AsIChatClient();
+});
 
 builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
+
+app.MapPost("/ingest", async (
+  [FromBody] IngestFactRequest request,
+  InMemoryFactRetriever retriever,
+  CancellationToken cancellationToken) =>
+{
+  if (string.IsNullOrWhiteSpace(request.Id) || string.IsNullOrWhiteSpace(request.Text))
+  {
+    return Results.BadRequest(new
+    {
+      error = "Both id and text are required."
+    });
+  }
+
+  KnowledgeFact fact = new(request.Id.Trim(), request.Text.Trim());
+  await retriever.IngestAsync(fact, cancellationToken);
+
+  Log.Information(
+    "[RAG INGESTION] Ingested fact {FactId}; the index now contains {TotalFactCount} facts",
+    fact.Id,
+    retriever.TotalFactCount);
+
+  return Results.Created($"/ingest/{Uri.EscapeDataString(fact.Id)}", new
+  {
+    fact.Id,
+    fact.Text,
+    totalFactCount = retriever.TotalFactCount
+  });
+})
+  .WithName("IngestFact")
+  .WithSummary("Embed and add one fact to the in-memory knowledge index.")
+  .Produces(StatusCodes.Status201Created)
+  .Produces(StatusCodes.Status400BadRequest);
 
 app.MapPost("/chat", async (
   [FromBody] ChatDomain.ChatRequest request,
@@ -54,7 +109,7 @@ app.MapPost("/chat", async (
     cancellationToken: cancellationToken);
 
   Log.Information(
-    "[RAG] Retrieved {RetrievedFactCount}/{TotalFactCount} facts and sent {ContextCharacters} context characters for {Question}",
+    "[RAG CONTEXT CONTROL] Retrieved {RetrievedFactCount}/{TotalFactCount} facts and sent {ContextCharacters} context characters for {Question}",
     retrievedFacts.Count,
     retriever.TotalFactCount,
     retrievedContext.Length,
@@ -75,7 +130,7 @@ app.MapPost("/chat", async (
     providerPrompt = groundedPrompt
   });
 })
-  .WithName("GroundedChat")
-  .WithSummary("Retrieve relevant in-memory facts and send only that context to the chat client.");
+  .WithName("ContextControlledChat")
+  .WithSummary("Bound provider context by retrieving only relevant in-memory facts.");
 
 app.Run();

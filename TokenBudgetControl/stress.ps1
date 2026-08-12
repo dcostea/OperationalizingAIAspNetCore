@@ -35,16 +35,16 @@ Write-Host "`n=== 1. CAP OUTPUT SIZE ===" -ForegroundColor Cyan
 Invoke-Chat "Output-limited prompt" "Explain token budgets in enough detail to exceed the output limit."
 Show-Stats
 
-Write-Host "`n=== 2. REUSE A REPEATED PROMPT ===" -ForegroundColor Cyan
+Write-Host "`n=== 2. REVISIT EXACT PROMPT CACHING ===" -ForegroundColor Cyan
 Invoke-Chat "First request: cache miss" "repeat this answer"
 Invoke-Chat "Second request: cache hit" "repeat this answer"
 Write-Host "The second request does not increase TotalCalls." -ForegroundColor DarkGray
 Show-Stats
 
-Write-Host "`nWait 20 seconds for a fresh token-budget window..." -ForegroundColor DarkGray
+Write-Host "`nWait 20 seconds for a fresh chat-token budget window..." -ForegroundColor DarkGray
 Start-Sleep -Seconds 20
 
-Write-Host "`n=== 3. EXHAUST THE LOCAL TOKEN BUDGET ===" -ForegroundColor Cyan
+Write-Host "`n=== 3. EXHAUST THE LOCAL CHAT-TOKEN BUDGET ===" -ForegroundColor Cyan
 1..4 | ForEach-Object {
   Invoke-Chat "Unique request $_" "unique prompt number $_"
 }

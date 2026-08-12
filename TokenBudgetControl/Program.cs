@@ -30,8 +30,10 @@ builder.Services.AddSingleton(serviceProvider =>
   return options;
 });
 
-// Pipeline order matters: cache hits bypass output setup, the token budget,
-// and the provider. Cache misses flow through each cost control explicitly.
+// The earlier RateLimiting lesson acquired one permit per incoming HTTP request. This lesson
+// uses the same fixed-window idea for provider-bound work, acquiring a variable number of
+// permits from estimated chat-token cost. Exact hits bypass output setup, that budget, and
+// the provider; semantic lookup is omitted so embedding spend does not obscure the result.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
@@ -39,9 +41,9 @@ builder.Services.AddChatClient(services =>
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
   return innerChatClient
     .AsBuilder()
-      .UsePromptCache(
+      .UseExactPromptCache(
         options.CacheDuration,
-        loggerFactory.CreateLogger("Cost.PromptCache"))
+        loggerFactory.CreateLogger("Cost.ExactPromptCache"))
       .UseOutputLimit(
         options.MaxOutputTokens,
         loggerFactory.CreateLogger("Cost.OutputLimit"))
@@ -95,7 +97,7 @@ app.MapPost("/chat", async (
     }
 
     return Results.Problem(
-      title: "The request was rejected by the client-side token budget - the provider was not called.",
+      title: "The request was rejected by the local chat-token budget - the provider was not called.",
       detail: exception.Message,
       statusCode: StatusCodes.Status429TooManyRequests,
       extensions: new Dictionary<string, object?>
@@ -133,12 +135,12 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt through output limiting, caching, and token-budget controls.");
+  .WithSummary("Send a prompt through exact caching, output limiting, and local chat-token controls.");
 
 app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
     Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
-  .WithSummary("Compare HTTP requests with provider calls to observe caching and local budget rejection.");
+  .WithSummary("Compare HTTP requests with provider calls to observe exact-cache bypass and local chat-token rejection.");
 
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 

@@ -67,14 +67,14 @@ public sealed class ResiliencyMiddlewareTests
   }
 
   [Fact]
-  public async Task PromptCache_RepeatedPromptInvokesProviderOnce()
+  public async Task ExactPromptCache_RepeatedPromptInvokesProviderOnce()
   {
     DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "cached answer"))
     {
       FinishReason = ChatFinishReason.Stop
     });
     IChatClient client = provider.AsBuilder()
-      .UsePromptCache(TimeSpan.FromMinutes(1))
+      .UseExactPromptCache(TimeSpan.FromMinutes(1))
       .Build();
 
     await client.GetResponseAsync([new(ChatRole.User, "repeat")]);
@@ -84,14 +84,14 @@ public sealed class ResiliencyMiddlewareTests
   }
 
   [Fact]
-  public async Task PromptCache_HitBypassesTokenBudget()
+  public async Task ExactPromptCache_HitBypassesTokenBudget()
   {
     DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "cached answer"))
     {
       FinishReason = ChatFinishReason.Stop
     });
     IChatClient client = provider.AsBuilder()
-      .UsePromptCache(TimeSpan.FromMinutes(1))
+      .UseExactPromptCache(TimeSpan.FromMinutes(1))
       .UseTokenBudget(tokensPerWindow: 4, window: TimeSpan.FromMinutes(1), maxOutputTokens: 2)
       .Build();
 

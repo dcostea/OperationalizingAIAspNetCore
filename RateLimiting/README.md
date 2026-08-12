@@ -1,5 +1,9 @@
 # ASP.NET Core Rate Limiting
 
+## Course context
+
+Module 2, Clip 1 starts the cost-control progression by bounding how many incoming requests can enter the API. Later clips avoid repeated work, reduce conversation history, select external context, and enforce a final weighted chat-token budget.
+
 This .NET 10 sample teaches one progression:
 
 1. Call an unprotected AI endpoint until the provider returns an HTML `429 Too Many Requests` response.

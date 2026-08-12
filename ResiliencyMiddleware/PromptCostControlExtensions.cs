@@ -22,7 +22,12 @@ public static class PromptCostControlExtensions
       getStreamingResponseFunc: null);
   }
 
-  public static ChatClientBuilder UsePromptCache(
+  /// <summary>
+  /// Caches successful complete responses by exact message content. Unlike
+  /// <see cref="SemanticCacheExtensions.UseHybridPromptCache"/>, this cache does not generate
+  /// embeddings or match paraphrases.
+  /// </summary>
+  public static ChatClientBuilder UseExactPromptCache(
     this ChatClientBuilder builder,
     TimeSpan cacheDuration,
     ILogger? logger = null)
@@ -37,11 +42,11 @@ public static class PromptCostControlExtensions
 
         if (cache.TryGetValue(key, out CacheEntry? entry) && entry.ExpiresAt > DateTimeOffset.UtcNow)
         {
-          logger?.LogInformation("[PROMPT CACHE] HIT");
+          logger?.LogInformation("[EXACT PROMPT CACHE] HIT");
           return entry.Response;
         }
 
-        logger?.LogInformation("[PROMPT CACHE] MISS");
+        logger?.LogInformation("[EXACT PROMPT CACHE] MISS");
         ChatResponse response = await innerClient.GetResponseAsync(messageList, options, cancellationToken);
 
         if (response.FinishReason == ChatFinishReason.Stop)

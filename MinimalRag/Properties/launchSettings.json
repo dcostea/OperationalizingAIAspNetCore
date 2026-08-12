@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "MinimalRag": {
+    "RagContextControl": {
       "commandName": "Project",
       "launchBrowser": true,
       "launchUrl": "scalar",

@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "TokenUsageAccounting": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:49486;http://localhost:49487"
+    }
+  }
+}
