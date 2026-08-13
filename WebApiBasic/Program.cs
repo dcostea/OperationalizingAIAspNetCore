@@ -9,6 +9,7 @@ using System.ClientModel;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+
 // No resilience pipeline — the raw OpenAI-backed IChatClient is exposed directly as IChatClient,
 // so every provider fault reaches the caller unfiltered.
 builder.Services.AddChatClient(services =>
@@ -16,6 +17,8 @@ builder.Services.AddChatClient(services =>
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   string model = configuration["OpenAI:ModelId"] ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
   string apiKey = configuration["OpenAI:ApiKey"] ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+  
+  Log.Information("[CHAT CLIENT: OpenAI]");
 
   return new OpenAIClient(apiKey)
     .GetChatClient(model)

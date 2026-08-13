@@ -1,6 +1,6 @@
 # Chat-client middleware
 
-This minimal API demonstrates all three `IChatClient` middleware forms from `Microsoft.Extensions.AI`.
+This minimal API demonstrates the three `IChatClient` middleware forms from `Microsoft.Extensions.AI` around one request.
 
 ## Pipeline
 
@@ -14,9 +14,7 @@ SharedFunction -> Response -> FunctionCalling -> OpenAI/tools
 | Response | Adds received-at and token-usage metadata | Sees the complete `ChatResponse`, including provider usage |
 | FunctionCalling | Constrains backward distance and audits execution | Runs once per tool call; terminal at this layer, so it owns the single `InvokeAsync` call |
 
-The middleware is universal: it has no agent identity or session state.
-
-The inner function-invocation loop can make multiple provider round trips. Function middleware runs once per requested tool invocation. Tool timing is written to structured logs and is not returned to the model as tool output.
+The key distinction is where each middleware runs: around the top-level call, around the completed response, or around each tool invocation.
 
 ## Run
 
@@ -24,6 +22,8 @@ The inner function-invocation loop can make multiple provider round trips. Funct
 dotnet user-secrets --project ChatClientMiddleware set "OpenAI:ApiKey" "<api-key>"
 dotnet run --project ChatClientMiddleware
 ```
+
+Open `/scalar` or call the endpoint directly:
 
 ```powershell
 Invoke-RestMethod http://localhost:49341/chat -Method Post -ContentType application/json -Body '{"message":"Move backward 10 meters. Send updates to driver@example.com."}'

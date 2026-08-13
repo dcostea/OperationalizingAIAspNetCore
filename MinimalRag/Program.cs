@@ -9,7 +9,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
-builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(serviceProvider =>
+builder.Services.AddEmbeddingGenerator(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   string embeddingModel = configuration["OpenAI:EmbeddingModelId"]
@@ -21,13 +21,18 @@ builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(ser
     .GetEmbeddingClient(embeddingModel)
     .AsIEmbeddingGenerator();
 });
+
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  return configuration.GetSection("RagOptions").Get<RagOptions>() ?? new RagOptions();
+  RagOptions options = configuration.GetSection("RagOptions").Get<RagOptions>() ?? new RagOptions();
+  IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator =
+    serviceProvider.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>();
+
+  return new InMemoryFactRetriever(embeddingGenerator, options);
 });
-builder.Services.AddSingleton<InMemoryFactRetriever>();
-builder.Services.AddSingleton<IChatClient>(serviceProvider =>
+
+builder.Services.AddChatClient(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   string model = configuration["OpenAI:ModelId"]
@@ -139,9 +144,6 @@ app.MapPost("/chat", async (
   .WithName("ContextControlledChat")
   .WithSummary("Bound provider context by retrieving only relevant in-memory facts.");
 
-app.Run();
+Log.Information("[CHAT CLIENT: OpenAI]");
 
-namespace RagContextControl
-{
-  public partial class Program;
-}
+app.Run();

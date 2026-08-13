@@ -12,21 +12,27 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-builder.Services.AddSingleton(serviceProvider =>
+builder.Services.AddKeyedSingleton("PRIMARY", (services, _) =>
 {
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
-  FakeChatClient client = new(options);
-  return client;
+  FakeChatClient primaryClient = new(options);
+
+  Log.Information("[PRIMARY CHAT CLIENT: FakeChatClient]");
+
+  return primaryClient;
 });
 
-builder.Services.AddKeyedSingleton("secondary", (serviceProvider, _) =>
+builder.Services.AddKeyedSingleton("SECONDARY", (services, _) =>
 {
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptionsSecondary")
     .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptionsSecondary section is missing.");
   FakeChatClient secondaryClient = new(options);
+
+  Log.Information("[SECONDARY CHAT CLIENT: FakeChatClient]");
+
   return secondaryClient;
 });
 
@@ -40,10 +46,10 @@ builder.Services.AddKeyedSingleton("secondary", (serviceProvider, _) =>
 // TimeoutRejectedException, and BrokenCircuitException as degraded 200 responses.
 // ResiliencyOptions is only needed here, so it is read directly from configuration
 // instead of being registered as its own DI singleton.
-builder.Services.AddChatClient(services =>
+builder.Services.AddKeyedChatClient("PRIMARY", services =>
 {
-  FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  FakeChatClient secondaryChatClient = services.GetRequiredKeyedService<FakeChatClient>("secondary");
+  FakeChatClient primaryChatClient = services.GetRequiredKeyedService<FakeChatClient>("PRIMARY");
+  FakeChatClient secondaryChatClient = services.GetRequiredKeyedService<FakeChatClient>("SECONDARY");
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   ResiliencyOptions options = configuration.GetSection("ResiliencyOptions")
     .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
@@ -52,8 +58,8 @@ builder.Services.AddChatClient(services =>
   Microsoft.Extensions.Logging.ILogger circuitBreakerLogger = loggerFactory.CreateLogger("Resilience.CircuitBreaker");
   Microsoft.Extensions.Logging.ILogger retryLogger = loggerFactory.CreateLogger("Resilience.Retry");
   Microsoft.Extensions.Logging.ILogger timeoutLogger = loggerFactory.CreateLogger("Resilience.Timeout");
-
-  return innerChatClient
+  
+  return primaryChatClient
     .AsBuilder()
       .UseFallback(secondaryChatClient, options.DegradedMessage, fallbackLogger)
       .UseCircuitBreaker(options.FailureRatio, options.SamplingDuration, options.MinimumThroughput, options.BreakDuration, circuitBreakerLogger)
@@ -71,7 +77,7 @@ int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
   [FromBody] ChatDomain.ChatRequest request,
-  IChatClient chatClient,
+  [FromKeyedServices("PRIMARY")] IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
   int httpRequestId = Interlocked.Increment(ref httpRequestCount);
@@ -121,8 +127,8 @@ app.MapPost("/chat", async (
   .WithSummary("Send a prompt to the protected IChatClient.");
 
 app.MapGet("/stats", (
-  FakeChatClient primary,
-  [FromKeyedServices("secondary")] FakeChatClient secondary) =>
+  [FromKeyedServices("PRIMARY")] FakeChatClient primary,
+  [FromKeyedServices("SECONDARY")] FakeChatClient secondary) =>
     Results.Ok(new
     {
       Primary = primary.GetStats(),
@@ -130,8 +136,5 @@ app.MapGet("/stats", (
     }))
   .WithName("Stats")
   .WithSummary("Read call statistics for both providers.");
-
-Log.Information("[PRIMARY SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
-Log.Information("[SECONDARY SCENARIO: {Scenario}]", app.Services.GetRequiredKeyedService<FakeChatClient>("secondary").Scenario);
 
 app.Run();

@@ -1,6 +1,6 @@
 # Provider-agnostic chat
 
-This sample keeps the HTTP endpoint dependent on `IChatClient` while startup selects OpenAI, Ollama, or ONNX Runtime GenAI.
+This sample keeps the HTTP endpoint dependent only on `IChatClient` while `ChatClientFactory` selects OpenAI, Ollama, or ONNX Runtime GenAI at startup.
 
 ## Run with Ollama
 
@@ -43,8 +43,10 @@ The ONNX registration follows the AgentFrameworkBook sample: create `Config`, lo
 
 ## Call the endpoint
 
+Open `/scalar` or call the endpoint directly:
+
 ```powershell
 Invoke-RestMethod http://localhost:49321/chat -Method Post -ContentType application/json -Body '{"message":"Explain provider abstraction in one sentence."}'
 ```
 
-Provider selection applies to the application at startup, not per request. The endpoint does not change when the provider changes. The abstraction normalizes chat invocation, not capabilities or behavior. Streaming, function calling, structured output, token accounting, finish reasons, context size, latency, and response quality can differ by provider and model. The current ONNX client does not support function calling.
+Provider selection applies at startup, not per request. The endpoint does not change when the provider changes; only the factory changes the concrete `IChatClient`. Provider capabilities and output can still differ.

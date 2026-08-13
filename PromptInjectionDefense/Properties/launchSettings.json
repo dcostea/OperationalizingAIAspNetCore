@@ -3,11 +3,11 @@
     "PromptInjectionDefense": {
       "commandName": "Project",
       "launchBrowser": true,
-      "launchUrl": "scalar",
+      "launchUrl": "",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
-      "applicationUrl": "https://localhost:49382;http://localhost:49383"
+      "applicationUrl": "http://localhost:49383"
     }
   }
 }

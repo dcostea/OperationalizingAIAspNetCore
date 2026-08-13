@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Motors Agent – Background Response</title>
+  <title>Background AI Response</title>
   <style>
     body { font-family: sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
     textarea { width: 100%; box-sizing: border-box; }
@@ -17,9 +17,9 @@
   </style>
 </head>
 <body>
-  <h2>Motors Agent – Background Response</h2>
+  <h2>Background AI Response</h2>
 
-  <textarea id="message" rows="3" placeholder="Enter a mission command…">You have a tree in front of you, avoid it and resume the path.</textarea>
+  <textarea id="message" rows="3" placeholder="Enter a prompt…">Explain how circuit breakers improve API reliability.</textarea>
   <div class="controls">
     <button id="sendBtn" onclick="send()">Send</button>
     <span id="status"></span>
@@ -68,7 +68,7 @@
         const status = job.status.toLowerCase();
 
         if (status === "inprogress") {
-          setState(`In progress (${job.pollCount} polls)`, "polling");
+          setState("In progress", "polling");
           pollTimer = setTimeout(poll, 1000);
         } else {
           pollTimer = null;

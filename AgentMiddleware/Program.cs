@@ -8,7 +8,8 @@ using Serilog;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-builder.Services.AddSingleton<AIAgent>(services =>
+
+builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   string model = configuration["OpenAI:ModelId"]
@@ -16,9 +17,14 @@ builder.Services.AddSingleton<AIAgent>(services =>
   string apiKey = configuration["OpenAI:ApiKey"]
     ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
 
-  ChatClientAgent agent = new OpenAIClient(apiKey)
+  return new OpenAIClient(apiKey)
     .GetChatClient(model)
-    .AsIChatClient()
+    .AsIChatClient();
+});
+
+builder.Services.AddSingleton<AIAgent>(services =>
+{
+  ChatClientAgent agent = services.GetRequiredService<IChatClient>()
     .AsAIAgent(new ChatClientAgentOptions
     {
       Name = "MovementAgent",
@@ -55,27 +61,30 @@ app.MapPost("/agent", async (
   AIAgent agent,
   CancellationToken cancellationToken) =>
 {
-  // Teaching-only simulated policy input. Production authorization must come from
-  // authenticated claims, not a caller-controlled request field.
   AgentSession session = await agent.CreateSessionAsync(cancellationToken);
   session.StateBag.SetValue("operator", request.Operator);
   session.StateBag.SetValue("mission", request.Mission);
 
-  AgentResponse response = await agent.RunAsync(
-    request.Message,
-    session,
-    cancellationToken: cancellationToken);
+  try
+  {
+    AgentResponse response = await agent.RunAsync(
+      request.Message,
+      session,
+      cancellationToken: cancellationToken);
 
-  return Results.Ok(new { answer = response.Text });
+    return Results.Ok(new { answer = response.Text });
+  }
+  catch (UnauthorizedAccessException exception)
+  {
+    return Results.Problem(
+      title: "Agent request forbidden",
+      detail: exception.Message,
+      statusCode: StatusCodes.Status403Forbidden);
+  }
 })
   .WithName("RunAgent")
   .WithSummary("Run all three Agent Framework middleware types with session-aware state.");
 
+Log.Information("[CHAT CLIENT: OpenAI]");
+
 app.Run();
-
-namespace AgentMiddleware
-{
-  public sealed record AgentRequest(string Message, string Operator, string Mission);
-
-  public partial class Program;
-}

@@ -84,6 +84,29 @@ public sealed class ResiliencyMiddlewareTests
   }
 
   [Fact]
+  public async Task HybridPromptCache_ExtensionForwardsSettingsAndAvoidsRepeatedProviderCalls()
+  {
+    DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "provider answer"))
+    {
+      FinishReason = ChatFinishReason.Stop
+    });
+    ConstantEmbeddingGenerator embeddingGenerator = new();
+    IChatClient client = provider.UseHybridPromptCache(
+      embeddingGenerator,
+      similarityThreshold: 1,
+      cacheDuration: TimeSpan.FromMinutes(1));
+
+    ChatResponse first = await client.GetResponseAsync([new(ChatRole.User, "first prompt")]);
+    ChatResponse exact = await client.GetResponseAsync([new(ChatRole.User, "first prompt")]);
+    ChatResponse semantic = await client.GetResponseAsync([new(ChatRole.User, "paraphrased prompt")]);
+
+    Assert.Equal("miss", first.AdditionalProperties?["cacheKind"]);
+    Assert.Equal("exact", exact.AdditionalProperties?["cacheKind"]);
+    Assert.Equal("semantic", semantic.AdditionalProperties?["cacheKind"]);
+    Assert.Equal(1, provider.CallCount);
+  }
+
+  [Fact]
   public async Task ExactPromptCache_HitBypassesTokenBudget()
   {
     DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "cached answer"))
@@ -479,6 +502,29 @@ public sealed class ResiliencyMiddlewareTests
     }
 
     public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    public void Dispose()
+    {
+    }
+  }
+
+  private sealed class ConstantEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
+  {
+    public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+      IEnumerable<string> values,
+      EmbeddingGenerationOptions? options = null,
+      CancellationToken cancellationToken = default)
+    {
+      GeneratedEmbeddings<Embedding<float>> embeddings =
+      [
+        .. values.Select(_ => new Embedding<float>(new float[] { 1, 0 }))
+      ];
+
+      return Task.FromResult(embeddings);
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) =>
+      serviceType.IsInstanceOfType(this) ? this : null;
 
     public void Dispose()
     {

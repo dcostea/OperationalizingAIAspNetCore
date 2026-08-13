@@ -12,12 +12,16 @@ using ResiliencyTimeout;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   FakeChatClient client = new(options);
+
+  Log.Information("[CHAT CLIENT: FakeChatClient]");
+
   return client;
 });
 
@@ -34,6 +38,7 @@ builder.Services.AddChatClient(services =>
     .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
   Microsoft.Extensions.Logging.ILogger timeoutLogger = services.GetRequiredService<ILoggerFactory>()
     .CreateLogger("Resilience.Timeout");
+
   return innerChatClient
     .AsBuilder()
       .UseTimeout(options.AttemptTimeout, timeoutLogger)

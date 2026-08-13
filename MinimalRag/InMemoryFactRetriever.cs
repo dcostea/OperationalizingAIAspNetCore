@@ -3,20 +3,13 @@ using Microsoft.Extensions.AI;
 
 namespace RagContextControl;
 
-public sealed class InMemoryFactRetriever
+public sealed class InMemoryFactRetriever(
+  IEmbeddingGenerator<string, 
+  Embedding<float>> embeddingGenerator,
+  RagOptions options)
 {
   private readonly ConcurrentDictionary<string, IndexedFact> _indexedFacts =
     new(StringComparer.Ordinal);
-  private readonly IEmbeddingGenerator<string, Embedding<float>> _embeddingGenerator;
-  private readonly RagOptions _options;
-
-  public InMemoryFactRetriever(
-    IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
-    RagOptions options)
-  {
-    _embeddingGenerator = embeddingGenerator;
-    _options = options;
-  }
 
   public int TotalFactCount => _indexedFacts.Count;
 
@@ -24,7 +17,7 @@ public sealed class InMemoryFactRetriever
     KnowledgeFact fact,
     CancellationToken cancellationToken)
   {
-    Embedding<float> embedding = await _embeddingGenerator.GenerateAsync(
+    Embedding<float> embedding = await embeddingGenerator.GenerateAsync(
       fact.Text,
       cancellationToken: cancellationToken);
 
@@ -40,20 +33,19 @@ public sealed class InMemoryFactRetriever
       return [];
     }
 
-    Embedding<float> queryEmbedding = await _embeddingGenerator.GenerateAsync(
+    Embedding<float> queryEmbedding = await embeddingGenerator.GenerateAsync(
       query,
       cancellationToken: cancellationToken);
 
-    return _indexedFacts.Values
+    return [.. _indexedFacts.Values
       .Select(fact => new RetrievedFact(
         fact.Fact.Id,
         fact.Fact.Text,
         CosineSimilarity(queryEmbedding.Vector.Span, fact.Vector.Span)))
-      .Where(result => result.Score >= _options.MinimumSimilarity)
+      .Where(result => result.Score >= options.MinimumSimilarity)
       .OrderByDescending(result => result.Score)
       .ThenBy(result => result.Id, StringComparer.Ordinal)
-      .Take(_options.TopK)
-      .ToArray();
+      .Take(options.TopK)];
   }
 
   private static double CosineSimilarity(ReadOnlySpan<float> left, ReadOnlySpan<float> right)

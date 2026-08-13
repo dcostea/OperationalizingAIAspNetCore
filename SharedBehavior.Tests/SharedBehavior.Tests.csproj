@@ -23,6 +23,7 @@
     <ProjectReference Include="..\AIEndpointObservability\AIEndpointObservability.csproj" />
     <ProjectReference Include="..\ChatContextReduction\ChatContextReduction.csproj" />
     <ProjectReference Include="..\FakeChatClientTool\FakeChatClientTool.csproj" />
+    <ProjectReference Include="..\GuardrailedChatPipeline\GuardrailedChatPipeline.csproj" />
     <ProjectReference Include="..\MinimalRag\RagContextControl.csproj" />
     <ProjectReference Include="..\NoResiliency\NoResiliency.csproj" />
     <ProjectReference Include="..\PromptInjectionDefense\PromptInjectionDefense.csproj" />

@@ -22,15 +22,9 @@ builder.Services.AddSingleton(serviceProvider =>
   return new FakeChatClient(options);
 });
 
-builder.Services.AddSingleton(serviceProvider =>
-{
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  return configuration.GetSection("SemanticCacheOptions").Get<SemanticCacheOptions>() ?? new SemanticCacheOptions();
-});
-
 // Real OpenAI embeddings make semantic similarity observable and repeatable. Exact hits never
 // reach this generator; only new prompt text incurs embedding work.
-builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(serviceProvider =>
+builder.Services.AddEmbeddingGenerator(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   string embeddingModel = configuration["OpenAI:EmbeddingModelId"]
@@ -48,26 +42,29 @@ builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(ser
 // The fake provider echoes the prompt and counts calls. A semantic hit returns the ORIGINAL
 // prompt's answer, while /stats proves that exact and semantic hits avoided another chat call.
 // The hybrid cache checks exact matches before generating embeddings for semantic comparison.
-builder.Services.AddChatClient(services =>
-{
-  FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  SemanticCacheOptions options = services.GetRequiredService<SemanticCacheOptions>();
-  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
+builder.Services.AddChatClient(services => services.GetRequiredService<FakeChatClient>())
+  .Use((innerChatClient, services) =>
+  {
+    IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+    SemanticCacheOptions options = configuration.GetSection("SemanticCacheOptions")
+      .Get<SemanticCacheOptions>() ?? new SemanticCacheOptions();
+    IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator =
+      services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>();
+    ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
 
-  return innerChatClient
-    .AsBuilder()
-      .UseHybridPromptCache(
-        options.SimilarityThreshold,
-        options.CacheDuration,
-        loggerFactory.CreateLogger("Cost.HybridPromptCache"))
-    .Build(services);
-});
+    return innerChatClient.UseHybridPromptCache(
+      embeddingGenerator,
+      options.SimilarityThreshold,
+      options.CacheDuration,
+      loggerFactory.CreateLogger("Cost.HybridPromptCache"));
+  });
 
 builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
+
 int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
@@ -121,5 +118,7 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
     Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
   .WithSummary("Compare HTTP requests with provider calls to observe exact and semantic cache hits.");
+
+Log.Information("[CHAT CLIENT: FakeChatClient]");
 
 app.Run();

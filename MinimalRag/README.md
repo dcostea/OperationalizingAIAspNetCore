@@ -2,7 +2,7 @@
 
 ## Course context
 
-Module 2, Clip 4 treats retrieval-augmented generation as an operational context-control technique. The lesson is not a general introduction to RAG. It asks one cost and performance question: **how can an API add relevant external knowledge without sending the entire knowledge base to the model?**
+Module 2, Clip 3 treats retrieval-augmented generation as an operational context-control technique. The lesson is not a general introduction to RAG. It asks one cost and performance question: **how can an API add relevant external knowledge without sending the entire knowledge base to the model?**
 
 The API:
 

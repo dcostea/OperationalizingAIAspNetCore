@@ -1,5 +1,5 @@
-@AgentWithBackgroundResponse_HostAddress = http://localhost:5012
+@BackgroundResponse_HostAddress = http://localhost:5012
 
-POST {{AgentWithBackgroundResponse_HostAddress}}/background?message=Explain%20how%20circuit%20breakers%20improve%20API%20reliability.
+POST {{BackgroundResponse_HostAddress}}/background?message=Explain%20how%20circuit%20breakers%20improve%20API%20reliability.
 
 ###

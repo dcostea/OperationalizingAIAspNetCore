@@ -61,14 +61,14 @@ The deterministic recording sequence is in [MODULE01-RECORDING.md](MODULE01-RECO
 | --- | --- | --- | --- |
 | 1 | [RateLimiting](RateLimiting/README.md) | Fake | Reject excess requests before provider work begins |
 | 2 | [SemanticPromptCache](SemanticPromptCache/README.md) | Mixed | Real OpenAI embeddings with deterministic fake chat |
+| 2 | [TokenBudgetControl](TokenBudgetControl/README.md) | Fake | Output limits and a local weighted token budget |
+| 2 | [TokenUsageAccounting](TokenUsageAccounting/README.md) | Real OpenAI | Compare local estimates with provider-reported usage |
 | 3 | [ChatContextReduction](ChatContextReduction/README.md) | Real OpenAI | Trim or summarize growing conversation history |
-| 4 | [RAG Context Control](MinimalRag/README.md) | Real OpenAI | Bound retrieved external context with top-K and similarity thresholds |
-| 5 | [TokenBudgetControl](TokenBudgetControl/README.md) | Fake | Output limits and a local weighted token budget |
-| 5 | [TokenUsageAccounting](TokenUsageAccounting/README.md) | Real OpenAI | Compare local estimates with provider-reported usage |
+| 3 | [RAG Context Control](MinimalRag/README.md) | Real OpenAI | Bound retrieved external context with top-K and similarity thresholds |
 
 The Module 2 RAG sample intentionally keeps the folder name `MinimalRag`, while its project file and assembly identity are `RagContextControl` (`MinimalRag/RagContextControl.csproj`).
 
-### Module 3 — Streaming, security, middleware, providers, and observability
+### Module 3 — Streaming, background responses, security, and provider-neutral clients
 
 | Clip | Project | Provider | Focus |
 | --- | --- | --- | --- |
@@ -77,10 +77,20 @@ The Module 2 RAG sample intentionally keeps the folder name `MinimalRag`, while 
 | 2 | [BackgroundResponse](BackgroundResponse/README.md) | Real OpenAI | Provider-managed background responses and polling |
 | 3 | [PromptInjectionDefense](PromptInjectionDefense/README.md) | Fake | Trust boundaries for policy, user input, and retrieved text |
 | 3 | [StructuredResponseValidation](StructuredResponseValidation/README.md) | Real OpenAI | Schema-constrained output plus semantic validation |
-| 4 | [AgentMiddleware](AgentMiddleware/README.md) | Real OpenAI | Agent, response, and function-calling middleware |
-| 4 | [ChatClientMiddleware](ChatClientMiddleware/README.md) | Real OpenAI | Provider-neutral chat-client middleware |
-| 5 | [ProviderAgnosticChat](ProviderAgnosticChat/README.md) | Configurable | OpenAI, Ollama, or ONNX Runtime GenAI behind `IChatClient` |
-| 6 | [AIEndpointObservability](AIEndpointObservability/README.md) | Fake | Credential-free GenAI spans, correlation, usage, and safe telemetry |
+| 3 | [ChatClientMiddleware](ChatClientMiddleware/README.md) | Real OpenAI | Input redaction, response metadata, and constrained tool execution |
+| 3 | [GuardrailedChatPipeline](GuardrailedChatPipeline/README.md) | Fake | Composed redaction, trust boundaries, output validation, and safe replacement |
+| 4 | [ProviderAgnosticChat](ProviderAgnosticChat/README.md) | Configurable | OpenAI, Ollama, or ONNX Runtime GenAI behind `IChatClient` |
+| 4 | [ProviderAgnosticFallback](ProviderAgnosticFallback/README.md) | OpenAI + Ollama | Hosted primary to local secondary fallback behind one `IChatClient` |
+
+[AgentMiddleware](AgentMiddleware/README.md) remains an optional advanced sample for agent, response, and function-calling middleware; it is not required for the four core Module 3 clips.
+
+### Module 4 — Observability, evaluation, and production scale
+
+| Clip | Project | Provider | Focus |
+| --- | --- | --- | --- |
+| 1 | [AIEndpointObservability](AIEndpointObservability/README.md) | Fake | Safe GenAI spans, correlated structured logs, latency/token/error/fallback metrics, and OTLP export |
+| 2 | [AIBehaviorEvaluations](AIBehaviorEvaluations/README.md) | Fake + opt-in OpenAI | Deterministic CI quality gates, custom evaluators, reports, and model-graded evaluations |
+| 3 | [Scaling, deployment, and failover options](Module04/Clip03/README.md) | Proposed | Three lesson designs and a recommended measured scale-out/failover sequence; implementation not selected |
 
 ### Shared and test projects
 
@@ -90,6 +100,7 @@ The Module 2 RAG sample intentionally keeps the folder name `MinimalRag`, while 
 | `FakeChatClientTool` | Deterministic `IChatClient`, failure scenarios, and provider-call statistics |
 | `ResiliencyMiddleware` | Reusable timeout, retry, circuit-breaker, fallback, caching, rate-limit, budget, and accounting middleware |
 | `SharedBehavior.Tests` | Cross-project xUnit behavior tests, including prompt-injection defense and observability coverage |
+| `AIBehaviorEvaluations` | Dedicated deterministic and opt-in model-graded behavior evaluation tests and reports |
 
 ## Experimental APIs
 

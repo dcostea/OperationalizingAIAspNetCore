@@ -10,9 +10,9 @@ This .NET 10 ASP.NET Core sample requests a typed, schema-constrained response f
   - the category must belong to a fixed whitelist;
   - the confidence must be inside the `[0, 1]` range;
   - the summary must not be empty and must not merely echo the input back.
-- Validation failures are logged with stable violation codes and surfaced as generic `502` problem details. Raw model output and model-provided values are not logged or returned.
+- Validation failures are surfaced as generic `502` problem details.
 
-The interactive sample uses a real OpenAI client. Automated tests can inject scripted malformed and semantically invalid responses to verify failure paths deterministically.
+The interactive sample uses a real OpenAI client. Validator tests cover deterministic semantic failures.
 
 ## Configure the provider
 
@@ -47,4 +47,4 @@ Expected response:
 
 ## Why schema alone is not enough
 
-Structured output guarantees that a response parses into the requested type, but a well-formed answer can still be semantically invalid: a category outside the supported set, a confidence of `1.7`, or a "summary" that just repeats the user's text. Treating model output as untrusted input — parse first, then validate content — is the same defensive posture applied to any external system, and it prevents invalid model output from flowing into downstream business logic.
+Structured output guarantees that a response parses into the requested type, but a well-formed answer can still be semantically invalid: a category outside the supported set, a confidence of `1.7`, or a summary that repeats the user's text. The lesson is: validate shape first, then validate content.

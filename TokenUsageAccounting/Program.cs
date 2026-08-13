@@ -23,18 +23,17 @@ builder.Services.AddChatClient(services =>
     ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
   string apiKey = configuration["OpenAI:ApiKey"]
     ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
-
   UsageAccountingState state = services.GetRequiredService<UsageAccountingState>();
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
 
   return new OpenAIClient(apiKey)
     .GetChatClient(model)
     .AsIChatClient()
-    .AsBuilder()
-      .UseUsageAccounting(
-        state,
-        loggerFactory.CreateLogger("Cost.UsageAccounting"))
-    .Build();
+      .AsBuilder()
+        .UseUsageAccounting(
+          state,
+          loggerFactory.CreateLogger("Cost.UsageAccounting"))
+      .Build();
 });
 
 builder.Services.AddOpenApi();
@@ -96,5 +95,7 @@ app.MapGet("/usage", (UsageAccountingState state) =>
     Results.Ok(state.GetSnapshot()))
   .WithName("Usage")
   .WithSummary("Running totals: estimated vs. actual tokens and the cumulative estimate error.");
+
+Log.Information("[CHAT CLIENT: OpenAI]");
 
 app.Run();

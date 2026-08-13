@@ -1,26 +1,24 @@
 using FakeChatClientTool;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
-using Scalar.AspNetCore;
+using PromptInjectionDefense;
 using Serilog;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-builder.Services.AddSingleton(serviceProvider =>
+
+builder.Services.AddChatClient(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   return new FakeChatClient(options);
 });
-builder.Services.AddSingleton<IChatClient>(services => services.GetRequiredService<FakeChatClient>());
-builder.Services.AddOpenApi();
 
 WebApplication app = builder.Build();
-app.MapScalarApiReference();
-app.MapOpenApi();
-int requestCount = 0;
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 app.MapPost("/support-summary", async (
   [FromBody] SupportSummaryRequest request,
@@ -31,13 +29,6 @@ app.MapPost("/support-summary", async (
   {
     return Results.BadRequest(new { error = "Question and retrievedDocument are required." });
   }
-
-  int requestId = Interlocked.Increment(ref requestCount);
-  Log.Information(
-    "[PROMPT TRUST BOUNDARY #{RequestId}] Question {QuestionCharacters} chars; document {DocumentCharacters} chars",
-    requestId,
-    request.Question.Length,
-    request.RetrievedDocument.Length);
 
   const string policy = """
     You summarize support information for the user's question.
@@ -60,15 +51,14 @@ app.MapPost("/support-summary", async (
     ],
     cancellationToken: cancellationToken);
 
-  Log.Information("[PROMPT TRUST BOUNDARY #{RequestId}] Completed", requestId);
   return Results.Ok(new { answer = response.Text });
 })
   .WithName("SupportSummary")
   .WithSummary("Keep application policy separate from untrusted retrieved content.");
 
-app.Run();
+Log.Information("[CHAT CLIENT: FakeChatClient]");
 
-public sealed record SupportSummaryRequest(string Question, string RetrievedDocument);
+app.Run();
 
 namespace PromptInjectionDefense
 {

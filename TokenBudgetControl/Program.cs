@@ -11,6 +11,7 @@ using TokenBudgetControl;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -21,25 +22,18 @@ builder.Services.AddSingleton(serviceProvider =>
   return fakeChatClient;
 });
 
-builder.Services.AddSingleton(serviceProvider =>
-{
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  TokenBudgetOptions options = configuration.GetSection("TokenBudgetOptions")
-    .Get<TokenBudgetOptions>() ?? throw new InvalidOperationException("TokenBudgetOptions section is missing.");
-
-  return options;
-});
-
 // The earlier RateLimiting lesson acquired one permit per incoming HTTP request. This lesson
 // uses the same fixed-window idea for provider-bound work, acquiring a variable number of
 // permits from estimated chat-token cost. Exact hits bypass output setup, that budget, and
 // the provider; semantic lookup is omitted so embedding spend does not obscure the result.
 builder.Services.AddChatClient(services =>
 {
-  FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
-  TokenBudgetOptions options = services.GetRequiredService<TokenBudgetOptions>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+  TokenBudgetOptions options = configuration.GetSection("TokenBudgetOptions")
+    .Get<TokenBudgetOptions>() ?? throw new InvalidOperationException("TokenBudgetOptions section is missing.");
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
-  return innerChatClient
+
+  return services.GetRequiredService<FakeChatClient>()
     .AsBuilder()
       .UseExactPromptCache(
         options.CacheDuration,
@@ -142,6 +136,7 @@ app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
   .WithName("Stats")
   .WithSummary("Compare HTTP requests with provider calls to observe exact-cache bypass and local chat-token rejection.");
 
+Log.Information("[CHAT CLIENT: FakeChatClient]");
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 
 app.Run();

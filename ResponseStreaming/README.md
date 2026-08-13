@@ -1,10 +1,10 @@
 # Streaming AI Responses
 
-This .NET 10 ASP.NET Core sample demonstrates an AI response streamed to an HTTP client with Server-Sent Events (SSE). It supports the course objective of managing streaming responses, cancellation, backpressure, and long-running AI requests.
+This .NET 10 ASP.NET Core sample provides the baseline for streaming an AI response to an HTTP client with Server-Sent Events (SSE). It focuses on incremental delivery and caller cancellation before the controlled-streaming sample adds deadlines and bounded buffering.
 
 ## What the sample demonstrates
 
-- `RunStreamingAsync` produces response updates as the model generates them.
+- `IChatClient.GetStreamingResponseAsync` produces response updates as the model generates them.
 - `TypedResults.ServerSentEvents` writes each non-empty update to the HTTP response immediately.
 - The endpoint's `CancellationToken` flows into the agent call.
 - Disconnecting the HTTP client cancels the in-progress enumeration and provider operation.
@@ -36,27 +36,6 @@ The `-N` option disables curl output buffering so each SSE event is visible as i
 
 ## Cancellation demonstration
 
-Start a stream with curl, then press `Ctrl+C` before it completes. The aborted HTTP request cancels the token passed to `RunStreamingAsync`, stopping work that no longer has a consumer.
+Start a stream with curl, then press `Ctrl+C` before it completes. The aborted HTTP request cancels the token passed to `GetStreamingResponseAsync`, stopping work that no longer has a consumer.
 
-Cancellation is different from a provider timeout:
-
-- client disconnect or `Ctrl+C`: caller-initiated cancellation;
-- provider attempt exceeds an application deadline: resilience timeout;
-- stream remains connected but is slow: backpressure or provider latency.
-
-Keeping these outcomes distinct is important for accurate operational telemetry and retry decisions.
-
-## Operational boundaries
-
-This focused sample intentionally does not add retry, timeout, rate-limit, or fallback middleware. The middleware in `ResiliencyMiddleware` currently implements only non-streaming delegates, so it must not be assumed to protect this endpoint.
-
-A production streaming API should additionally consider:
-
-- a maximum stream duration;
-- first-token and total-stream latency telemetry;
-- cancellation and provider-error metrics;
-- bounded buffering when producers and consumers are decoupled;
-- authentication and per-client concurrency limits;
-- whether a partially emitted response can be retried safely.
-
-Retrying after bytes have reached the caller can duplicate or corrupt the logical response. Streaming resilience therefore needs an explicit policy rather than reusing non-streaming retry behavior unchanged.
+This sample stops at basic streaming and caller cancellation. `ControlledResponseStreaming` adds one new concept: bounded-channel backpressure with a slow consumer.

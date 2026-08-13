@@ -1,105 +1,97 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using FakeChatClientTool;
+using AIEndpointObservability;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using Scalar.AspNetCore;
 using Serilog;
 
 const string GenAiSourceName = "OperationalizingAIAspNetCore.GenAI";
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
-builder.Services.AddSingleton(serviceProvider =>
+
+OpenTelemetryBuilder openTelemetry = builder.Services.AddOpenTelemetry()
+  .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
+  .WithTracing(tracing => tracing
+    .AddAspNetCoreInstrumentation(options =>
+      options.Filter = context => !context.Request.Path.StartsWithSegments("/health"))
+    .AddSource(GenAiSourceName)
+    .AddConsoleExporter())
+  .WithMetrics(metrics => metrics
+    .AddAspNetCoreInstrumentation()
+    .AddMeter(AiOperationalTelemetry.MeterName)
+    .AddConsoleExporter());
+
+if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
 {
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
-  return new FakeChatClient(options);
-});
-builder.Services.AddSingleton<TelemetrySnapshot>();
-builder.Services.AddSingleton(serviceProvider =>
-{
-  TelemetrySnapshot snapshot = serviceProvider.GetRequiredService<TelemetrySnapshot>();
-  ActivityListener listener = new()
-  {
-    ShouldListenTo = source => source.Name == GenAiSourceName,
-    Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-    ActivityStopped = snapshot.Record
-  };
-  ActivitySource.AddActivityListener(listener);
-  return listener;
-});
+  openTelemetry.UseOtlpExporter();
+}
+
 builder.Services.AddChatClient(services =>
 {
-  _ = services.GetRequiredService<ActivityListener>();
-  FakeChatClient innerClient = services.GetRequiredService<FakeChatClient>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
+    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
-  return innerClient
+  Microsoft.Extensions.Logging.ILogger operationalLogger = loggerFactory.CreateLogger("AI.Operations");
+
+  Log.Information("[CHAT CLIENT: FakeChatClient]");
+
+  return new FakeChatClient(options)
     .AsBuilder()
-    .UseOpenTelemetry(
-      loggerFactory,
-      sourceName: GenAiSourceName,
-      configure: telemetry => telemetry.EnableSensitiveData = false)
+      .UseOpenTelemetry(
+        loggerFactory,
+        sourceName: GenAiSourceName,
+        configure: telemetry => telemetry.EnableSensitiveData = false)
+      .Use((messages, chatOptions, innerClient, cancellationToken) =>
+        AiOperationalTelemetry.RecordAsync(
+          messages,
+          chatOptions,
+          innerClient,
+          operationalLogger,
+          "fake",
+          cancellationToken),
+        null)
+      .Use(ObservableDemoScenarioMiddleware.ApplyAsync, null)
     .Build();
 });
+
 builder.Services.AddOpenApi();
 
 WebApplication app = builder.Build();
+
 app.MapScalarApiReference();
 app.MapOpenApi();
 
 app.MapPost("/chat", async (
   [FromBody] ChatDomain.ChatRequest request,
+  [FromQuery] string? scenario,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  string scenarioPrefix = scenario?.ToLowerInvariant() switch
+  {
+    "error" => "[DEMO:error] ",
+    "fallback" => "[DEMO:fallback] ",
+    _ => string.Empty
+  };
   ChatResponse response = await chatClient.GetResponseAsync(
-    [new ChatMessage(ChatRole.User, request.Message)],
+    [new ChatMessage(ChatRole.User, scenarioPrefix + request.Message)],
     cancellationToken: cancellationToken);
 
-  return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
+  return Results.Ok(new
+  {
+    answer = response.Text,
+    finish_reason = response.FinishReason,
+    fallback_tier = response.AdditionalProperties?["telemetry.fallback_tier"]
+  });
 })
   .WithName("ObservedChat")
   .WithSummary("Send a prompt through an OpenTelemetry-instrumented IChatClient.");
 
-app.MapGet("/telemetry", (TelemetrySnapshot snapshot) => Results.Ok(snapshot.Read()))
-  .WithName("Telemetry")
-  .WithSummary("Read recent GenAI span metadata captured without prompt or response content.");
-
-app.MapGet("/stats", (FakeChatClient client) => Results.Ok(client.GetStats()));
 app.Run();
-
-public sealed class TelemetrySnapshot
-{
-  private readonly ConcurrentQueue<object> _activities = new();
-
-  public void Record(Activity activity)
-  {
-    Dictionary<string, object?> tags = activity.TagObjects
-      .Where(tag => !tag.Key.Contains("content", StringComparison.OrdinalIgnoreCase))
-      .ToDictionary(tag => tag.Key, tag => tag.Value);
-
-    _activities.Enqueue(new
-    {
-      activity.DisplayName,
-      traceId = activity.TraceId.ToString(),
-      spanId = activity.SpanId.ToString(),
-      durationMs = Math.Round(activity.Duration.TotalMilliseconds, 1),
-      status = activity.Status.ToString(),
-      tags
-    });
-
-    while (_activities.Count > 20)
-    {
-      _activities.TryDequeue(out _);
-    }
-  }
-
-  public object[] Read() => [.. _activities];
-}
-
-namespace AIEndpointObservability
-{
-  public partial class Program;
-}

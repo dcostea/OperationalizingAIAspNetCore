@@ -2,7 +2,7 @@
 
 ## Course context
 
-Module 2, Clip 5 closes the iterative cost-control story. Earlier clips bounded request count, reused prior answers, reduced conversation history, and selected only relevant external knowledge. This clip caps output and rejects provider-bound chat work that does not fit the remaining weighted token window.
+Module 2, Clip 2 adds output limits and a weighted token budget after request-rate control. It caps output and rejects provider-bound chat work that does not fit the remaining weighted token window, while the later context-control clip addresses growing conversation and retrieval input.
 
 This .NET 10 sample builds on the caching lesson and controls the chat work that still needs to reach the provider through three small `IChatClient` middleware steps:
 

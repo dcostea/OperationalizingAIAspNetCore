@@ -29,44 +29,20 @@ The APIs used for background responses and continuation tokens are experimental 
 dotnet run --project BackgroundResponse
 ```
 
-Open `https://localhost:7013`, or start a job directly:
+Open `http://localhost:5012`, or start a job directly:
 
 ```powershell
-curl.exe -k -X POST "https://localhost:7013/background?message=Explain%20how%20circuit%20breakers%20improve%20API%20reliability."
+curl.exe -X POST "http://localhost:5012/background?message=Explain%20how%20circuit%20breakers%20improve%20API%20reliability."
 ```
 
 Use the returned ID to poll:
 
 ```powershell
-curl.exe -k "https://localhost:7013/background/<id>"
+curl.exe "http://localhost:5012/background/<id>"
 ```
 
-The status is `InProgress` while a continuation token remains and `Completed` after the provider reports completion. Active status responses include `Retry-After: 1`.
-
-## Operational boundaries
-
-The `ConcurrentDictionary` makes dictionary access thread-safe, but it is deliberately only an in-memory teaching store:
-
-- jobs are lost when the process restarts;
-- jobs are not shared across multiple API instances;
-- completed jobs are not expired or removed;
-- no authentication associates a job with its creator;
-- the client controls polling frequency;
-- one process-local semaphore serializes polls for each job ID.
-
-For a scaled deployment, continuation state belongs in a durable shared store. Polling for one job should be serialized or made idempotent, and completed jobs should have a retention policy.
-
-## HTTP and cancellation behavior
+The status is `InProgress` while a continuation token remains and `Completed` after the provider reports completion.
 
 `202 Accepted` means processing has started, not that the AI result is ready. The `Location` response points the client to the status resource.
 
-Each start or poll call is still an ordinary HTTP request. If that request is canceled, its current provider operation receives the request cancellation token. This does not necessarily cancel the provider-managed background operation itself. The sample does not add retry policies or provider-error persistence.
-
-A production implementation should also expose structured telemetry for:
-
-- job creation and completion;
-- poll count and polling interval;
-- provider latency and errors per poll;
-- abandoned, expired, and unknown job IDs;
-- concurrent polling attempts;
-- total time from acceptance to completion.
+For teaching simplicity, jobs are stored in memory and are lost when the application restarts.

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using OpenAI;
+using Serilog;
 using System.Collections.Concurrent;
 
 #pragma warning disable OPENAI001 // GetResponsesClient is experimental
@@ -7,24 +8,27 @@ using System.Collections.Concurrent;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
+builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+
 string model = builder.Configuration["OpenAI:ModelId"]
   ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
 string apiKey = builder.Configuration["OpenAI:ApiKey"]
   ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
 
-IChatClient chatClient = new OpenAIClient(apiKey)
+builder.Services.AddChatClient(_ => new OpenAIClient(apiKey)
   .GetResponsesClient()
-  .AsIChatClient(model);
+  .AsIChatClient(model));
 
 ConcurrentDictionary<string, BackgroundJob> jobs = new();
 
 WebApplication app = builder.Build();
-app.UseHttpsRedirection();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-/// <summary>Triggers a background AI response and returns 202 Accepted with a status URL.</summary>
-app.MapPost("/background", async (string message, CancellationToken cancellationToken) =>
+app.MapPost("/background", async (
+  string message,
+  IChatClient chatClient,
+  CancellationToken cancellationToken) =>
 {
   if (string.IsNullOrWhiteSpace(message))
   {
@@ -43,53 +47,40 @@ app.MapPost("/background", async (string message, CancellationToken cancellation
   return Results.Accepted($"/background/{id}", new { id });
 });
 
-/// <summary>Returns the current status. If still polling, advances one step per request.</summary>
-app.MapGet("/background/{id}", async (string id, HttpContext httpContext, CancellationToken cancellationToken) =>
+app.MapGet("/background/{id}", async (
+  string id,
+  IChatClient chatClient,
+  CancellationToken cancellationToken) =>
 {
   if (!jobs.TryGetValue(id, out BackgroundJob? job))
+  {
     return Results.NotFound();
-
-  await job.Gate.WaitAsync(cancellationToken);
-  try
-  {
-    if (job.ContinuationToken is not null)
-    {
-      job.PollCount++;
-
-      ChatResponse response = await chatClient.GetResponseAsync(
-        [],
-        new() { ContinuationToken = job.ContinuationToken },
-        cancellationToken);
-
-      job.ContinuationToken = response.ContinuationToken;
-      job.Text = response.Text;
-    }
-
-    if (job.ContinuationToken is not null)
-    {
-      httpContext.Response.Headers.RetryAfter = "1";
-    }
-
-    return Results.Ok(new
-    {
-      Status = job.ContinuationToken is null ? "Completed" : "InProgress",
-      job.Text,
-      job.PollCount
-    });
   }
-  finally
+
+  if (job.ContinuationToken is not null)
   {
-    job.Gate.Release();
+    ChatResponse response = await chatClient.GetResponseAsync(
+      [],
+      new() { ContinuationToken = job.ContinuationToken },
+      cancellationToken);
+
+    job.ContinuationToken = response.ContinuationToken;
+    job.Text = response.Text;
   }
+
+  return Results.Ok(new
+  {
+    Status = job.ContinuationToken is null ? "Completed" : "InProgress",
+    job.Text
+  });
 });
+
+Log.Information("[CHAT CLIENT: OpenAI]");
 
 app.Run();
 
-/// <summary>In-memory representation of a background job.</summary>
 class BackgroundJob(ResponseContinuationToken? continuationToken)
 {
   public string? Text { get; set; }
-  public int PollCount { get; set; }
   public ResponseContinuationToken? ContinuationToken { get; set; } = continuationToken;
-  public SemaphoreSlim Gate { get; } = new(1, 1);
 }

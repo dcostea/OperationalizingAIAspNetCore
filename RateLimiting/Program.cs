@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using FakeChatClientTool;
-using RateLimiting;
 using Scalar.AspNetCore;
 using Serilog;
 using System.Threading.RateLimiting;
@@ -12,16 +11,20 @@ using System.Threading.RateLimiting;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
   FakeChatClient client = new(options);
+
+  Log.Information("[CHAT CLIENT: FakeChatClient]");
+
   return client;
 });
 
-builder.Services.AddSingleton<IChatClient>(serviceProvider =>
+builder.Services.AddChatClient(serviceProvider =>
   serviceProvider.GetRequiredService<FakeChatClient>());
 
 builder.Services.AddRateLimiter(options =>

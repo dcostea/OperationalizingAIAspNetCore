@@ -2,10 +2,12 @@
 
 ## Project Guidelines
 - This repository is a Pluralsight teaching sample. Preserve explicit, incremental demonstrations aligned to the stated learning objectives; prioritize clarity and observable operational behavior over production-only abstractions or micro-optimizations.
+- Each project should teach one clear concept and intentionally avoid production-perfect handling or combining multiple operational concerns in one sample.
 - For this Pluralsight teaching repository, avoid broad production-style option validation. Keep samples focused on isolated concepts and add validation only when it directly supports the concept being taught.
 - Avoid creating new teaching projects that duplicate concepts already demonstrated elsewhere in this repository; first compare against existing course samples and keep each project focused on a distinct learning objective.
 - For Pluralsight slide decks, format speaker notes as progressive `[Click]` narration cues whenever possible. Align each click with the slide element revealed and keep narration natural and easy to read aloud.
 - Prefer keeping small response shapes explicit and local for readability rather than extracting them into shared contract types that add indirection.
+- Keep Serilog in the user's teaching sample projects even when simplifying them; the user likes Serilog.
 
 ## Learning Objectives
 - Pluralsight course name: Operationalizing AI-powered ASP.NET Core 10 Web APIs
@@ -25,9 +27,65 @@
 | Terminal | T07 | Abstract AI providers using modern .NET AI libraries such as Microsoft.Extensions.AI or Semantic Kernel to support model flexibility. |
 | Terminal | T08 | Evaluate performance, scaling, and deployment considerations for production AI APIs running in cloud environments.
 
+## Modules and Clips
+
+
+  * Module 1: Operational foundations and resilient AI endpoints  
+  * Clip 1: Why AI endpoints are operationally different  
+  * Clip 2: Retry, timeout, and circuit breaker  
+  * Clip 3: Fallback and graceful degradation  
+  * Module 2: Cost, throughput, and context  
+  * Clip 1: Rate limiting, throttling, and provider quotas  
+  * Clip 2: Token budgeting and prompt caching  
+  * Clip 3: Handle context growth with chat reducers and minimal RAG  
+  * Module 3: Streaming, background responses, security, and provider-agnostic chat clients  
+  * Clip 1: Streaming, cancellation, and backpressure  
+  * Clip 2: Background responses for long-running tasks  
+  * Clip 3: Securing endpoints with middleware and guardrails  
+  * Clip 4: Provider-agnostic chat clients  
+  * Module 4: Observability, evaluation, and production scale  
+  * Clip 1: Telemetry with OpenTelemetry and middleware metrics  
+  * Clip 2: Evaluations in CI/CD  
+  * Clip 3: Scaling, deployment, and failover  
+
+
+| *Terminal Objectives: T01, T02 Enabling: explain why AI endpoints are operationally different; wrap the model call with retry, timeout, circuit breaker, and fallback.* 
+---
+Module 1 – Operational foundations and resilient AI endpoints |
+| **Clip 1: Why AI endpoints are operationally different Unlike a typical CRUD API that responds fast and predictably, an LLM-backed endpoint is slow and inconsistent, limited by how many calls the provider allows, gets more expensive and sluggish as the conversation grows, can return different or lower-quality answers over time, and is exposed to new attacks such as prompt injection. We name each of these pressures in plain terms, then tour the sample you will use all course long: an ASP.NET Core API calling an IChatClient, a fake AI provider whose failures (slow responses, rate limits, and more) you can switch on at will, and small scripts that fire bursts of traffic so you can reproduce these problems on demand.** |
+| **Clip 2:  Retry, timeout, and circuit breaker Break a naive endpoint that calls IChatClient directly under intermittent rate limits and slow responses, then build up the ResilientChatClient incrementally: first bounding each call with a timeout, then adding retry-with-backoff for transient faults, and finally a circuit breaker to fail fast when the provider stays unhealthy.** |
+| **Clip 3: Fallback and graceful degradation Add a fallback cascade implementing graceful degradation: on failure, step down to a secondary (downgraded) model (potentially a local model), then to a safe static message if the secondary is also unavailable,  so the caller always receives a useful response instead of a hard error. Other fallback options, such as cached last-known-good responses and local model inference, are briefly surveyed as patterns, without full implementation.**  |
+| *Terminal Objective: T03* *Enabling: control request volume and token spend; cache prompts; bound uncontrolled context growth.* 
+---
+Module 2 – Cost, throughput, and context |
+| **Clip 1: Rate limiting, throttling, and provider quotas Watch an unprotected endpoint emit a 429 HTML error (Too Many Requests), trigger unlimited retries, and experience unbounded traffic, then add ASP.NET Core rate-limiting middleware and per-caller throttling at the API level.** |
+| **Clip 2:  Token budgeting and prompt caching Treat cost as a first-class design constraint by limiting output size, trimming prompt verbosity, and rejecting requests when budgets are exhausted, then add prompt caching through IChatClient middleware to reuse repeated content.** |
+| **Clip 3: Handle context growth with chat reducers and minimal RAG Show a chat endpoint that appends every turn (more or less relevant), apply chat reducers to trim or summarize older turns, and add a minimal RAG that retrieves only relevant facts instead of the full history.** |
+| *Terminal Objectives: T04, T05, T07* *Enabling: stream responses with cancellation and backpressure; offload long-running work to background responses with a polling/status pattern; defend against prompt injection and validate output via middleware; keep providers swappable.* 
+---
+Module 3 – Streaming, background responses, security, and provider-agnostic chat clients |
+| **Clip 1: Streaming, cancellation, and backpressure Replace a request-response endpoint with end-to-end HTTP streaming, propagate cancellation tokens so work stops on client disconnect, and handle slow consumers and unbounded buffering.** |
+| **Clip 2:  Background responses for long-running tasks Show why using the request-response HTTP pattern with a bigger timeout is the wrong fix for truly long-running AI calls, then implement the background responses pattern: a POST that returns 202 (Accepted) with a status URL and a ContinuationToken, plus a polling endpoint (GET /job/{id}) that returns the result once it is ready.** |
+| **Clip 3: Securing endpoints with middleware and guardrails Add IChatClient middleware for input filtering and redaction, and output inspection, validation, and policy-based rejection as reusable, cross-cutting controls instead of per-endpoint code (guardrails). Add IChatClient middleware for input filtering and redaction, and output inspection and validation as reusable guardrails. Exercise them with a prompt‑injection attempt and an invalid or unsafe output case, verifying that normal requests and responses pass while policy‑breaking ones are rejected or replaced with safe fallbacks.** |
+| **Clip 4: Provider-agnostic chat clients Use IChatClient as a chat client abstraction so the endpoint depends on capabilities, not vendor SDK details, switch providers behind the same contract, and add fallback to an alternate or local model.** |
+| *Terminal Objectives: T06, T08* *Enabling: instrument latency, token, and error telemetry; regression-test behavior in CI/CD; plan scaling, deployment, and failover.* 
+---
+Module 4 – Observability, evaluation, and production scale |
+| **Clip 1: Telemetry with OpenTelemetry and middleware metrics Move from minimal logging to structured logs plus OpenTelemetry spans, traces, and metrics, emitting custom metrics through IChatClient middleware for latency, token usage, errors, and fallback use.** |
+| **Clip 2:  Evaluations in CI/CD Use Microsoft.Extensions.AI.Evaluations library to regression-test provider, model, instruction, and middleware/policy changes, proving that uptime alone is not enough and that behavior quality must be verified before release.** |
+| **Clip 3: Scaling, deployment, and failover Run a short load test against a single‑region deployment, then scale out and add configuration‑driven regional/provider failover to compare behavior under the same stress. Use a cloud deployment checklist (quotas, health checks, failover, secrets, scale‑out limits) to judge if the API is production‑ready.** |
+
+
+
 ## Provider Errors
 - When discussing provider errors for this repository, scope the analysis exclusively to OpenAI API HTTP responses and API error payloads; exclude SDK-specific exceptions such as Python APIConnectionError.
 - For this .NET repository, use only the OpenAI documentation's API errors section; never include or rely on Python library error types or SDK-specific error taxonomies.
+
+## AI Client Configuration
+- Prefer `Microsoft.Extensions.AI.AddChatClient` over manually registering `IChatClient` aliases when modifying this repository.
+
+## API Interaction
+- Prefer Scalar for API sample interaction; do not replace Scalar with a custom wwwroot page unless a custom browser client is necessary to demonstrate behavior Scalar cannot show.
 
 ---
 

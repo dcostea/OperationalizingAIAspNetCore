@@ -29,7 +29,7 @@ Exact lookup
 	-> fake provider
 ```
 
-Both lookups are part of `UseHybridPromptCache` and share one process-local cache. Do not compose it with `UseExactPromptCache`: that would add a redundant second exact-cache layer.
+Both lookups are part of `UseHybridPromptCache` and share one process-local cache. The extension accepts the embedding generator, similarity threshold, cache duration, and logger while `SemanticCacheOptions` remains owned by this application. Do not compose it with `UseExactPromptCache`: that would add a redundant second exact-cache layer.
 
 Cosine similarity measures semantic proximity, not answer equivalence. At the default threshold, `What is the stock price for Microsoft?` scored `0.923` against the cached Nvidia question, and `weather tomorrow` scored `0.935` against a generic weather question. Raising the threshold would also reject useful paraphrases such as the exponential-backoff pair (`0.905`). The sample therefore requires matching answer-sensitive anchors before considering similarity:
 

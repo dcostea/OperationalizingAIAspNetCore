@@ -14,9 +14,7 @@ SharedFunction -> Response -> FunctionCalling -> MovementAgent/tools
 | Response | Adds an audit envelope to the completed answer | Sees `AIAgent.Name`, session state, and the full `AgentResponse` |
 | FunctionCalling | Constrains backward distance and audits execution | Receives agent identity and a `next` delegate, so multiple tool middleware components are chainable |
 
-This is intentionally richer than `ChatClientMiddleware`. Use the chat-client layer for universal provider-call controls. Use the agent layer when policy depends on agent identity, session state, or agent-level tool orchestration.
-
-The request's `operator` field is teaching-only simulated policy input, not authentication. Production authorization must derive identity and roles from authenticated claims. Tool timing is written to structured logs and is not returned to the model as tool output.
+The key distinction from `ChatClientMiddleware` is the additional agent context: middleware can use agent identity, session state, and a chainable tool-invocation pipeline. The request's `operator` field is teaching-only simulated policy input, not authentication.
 
 ## Run
 
@@ -24,6 +22,8 @@ The request's `operator` field is teaching-only simulated policy input, not auth
 dotnet user-secrets --project AgentMiddleware set "OpenAI:ApiKey" "<api-key>"
 dotnet run --project AgentMiddleware
 ```
+
+Open `/scalar` or call the endpoint directly.
 
 Authorized request:
 

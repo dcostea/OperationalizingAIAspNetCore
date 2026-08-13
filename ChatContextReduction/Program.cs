@@ -16,7 +16,7 @@ builder.Services.AddSingleton(serviceProvider =>
   return configuration.GetSection("ChatContextOptions").Get<ChatContextOptions>() ?? new ChatContextOptions();
 });
 
-builder.Services.AddSingleton<IChatClient>(serviceProvider =>
+builder.Services.AddChatClient(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   string model = configuration["OpenAI:ModelId"]
@@ -112,6 +112,8 @@ app.MapDelete("/chat/{mode}/{conversationId}", async (
   .WithName("ClearConversation")
   .WithSummary("Clear one mode's process-local conversation history.");
 
+Log.Information("[CHAT CLIENT: OpenAI]");
+
 app.Run();
 
 static async Task<IResult> SendAsync(
@@ -169,5 +171,3 @@ static async Task<IResult> SendAsync(
     },
     cancellationToken);
 }
-
-public partial class Program;

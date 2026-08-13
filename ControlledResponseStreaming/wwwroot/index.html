@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Controlled AI Response Streaming</title>
+  <style>
+    body { font-family: sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+    textarea { width: 100%; box-sizing: border-box; }
+    #output {
+      white-space: pre-wrap;
+      background: #f5f5f5;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      padding: 1rem;
+      min-height: 200px;
+      font-family: monospace;
+    }
+    button { margin-top: 0.5rem; padding: 0.4rem 1.2rem; cursor: pointer; }
+    label { display: block; margin-top: 0.5rem; }
+    #status { font-size: 0.85rem; color: #888; margin-top: 0.25rem; }
+  </style>
+</head>
+<body>
+  <h2>Controlled AI Response Streaming</h2>
+
+  <textarea id="message" rows="3" placeholder="Enter a prompt…">Move forward five meters, turn left, continue for ten meters, turn right, then stop at the gate.</textarea>
+  <label><input id="slowConsumer" type="checkbox" /> Simulate a slow consumer</label>
+  <button id="streamBtn" onclick="startStream()">Stream</button>
+  <button id="cancelBtn" onclick="cancelStream()" disabled>Cancel</button>
+  <div id="status"></div>
+
+  <h3>Response</h3>
+  <div id="output"></div>
+
+  <script>
+    let eventSource = null;
+
+    function startStream() {
+      eventSource?.close();
+
+      const message = document.getElementById("message").value.trim();
+      if (!message) return;
+
+      const output = document.getElementById("output");
+      const status = document.getElementById("status");
+      const streamBtn = document.getElementById("streamBtn");
+      const cancelBtn = document.getElementById("cancelBtn");
+      const slowConsumer = document.getElementById("slowConsumer").checked;
+
+      output.textContent = "";
+      status.textContent = "Streaming…";
+      streamBtn.disabled = true;
+      cancelBtn.disabled = false;
+      const url = `/stream?message=${encodeURIComponent(message)}&slowConsumer=${slowConsumer}`;
+      eventSource = new EventSource(url);
+
+      eventSource.onmessage = (event) => {
+        output.textContent += event.data;
+      };
+
+      eventSource.onerror = () => {
+        eventSource.close();
+        eventSource = null;
+        status.textContent = "Done.";
+        streamBtn.disabled = false;
+        cancelBtn.disabled = true;
+      };
+    }
+
+    function cancelStream() {
+      eventSource?.close();
+      eventSource = null;
+      document.getElementById("status").textContent = "Canceled.";
+      document.getElementById("streamBtn").disabled = false;
+      document.getElementById("cancelBtn").disabled = true;
+    }
+  </script>
+</body>
+</html>
