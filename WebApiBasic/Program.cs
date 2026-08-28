@@ -20,9 +20,11 @@ builder.Services.AddChatClient(services =>
   
   Log.Information("[CHAT CLIENT: OpenAI]");
 
-  return new OpenAIClient(apiKey)
+  IChatClient client = new OpenAIClient(apiKey)
     .GetChatClient(model)
     .AsIChatClient();
+
+  return client;
 });
 
 builder.Services.AddOpenApi();
@@ -45,6 +47,7 @@ app.MapPost("/chat", async (
   {
     ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
+
     Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] {Answer}",
       httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 

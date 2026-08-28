@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using OpenAI;
+using Scalar.AspNetCore;
 using Serilog;
 using System.Runtime.CompilerServices;
 
@@ -16,7 +17,12 @@ builder.Services.AddChatClient(_ => new OpenAIClient(apiKey)
   .GetChatClient(model)
   .AsIChatClient());
 
+builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
+
+app.MapScalarApiReference();
+app.MapOpenApi();
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 

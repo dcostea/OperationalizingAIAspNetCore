@@ -9,14 +9,18 @@ using System.ClientModel;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
+
   FakeChatClient client = new(options);
+
   Log.Information("[CHAT CLIENT: FakeChatClient]");
   Log.Information("[SCENARIO: {Scenario}]", options.Scenario);
+
   return client;
 });
 
@@ -40,6 +44,7 @@ app.MapPost("/chat", async (
   {
     ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
+
     Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] {Answer}",
       httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
 

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using FakeChatClientTool;
 using Microsoft.Extensions.AI;
+using Scalar.AspNetCore;
 using Serilog;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -19,7 +20,12 @@ builder.Services.AddChatClient(serviceProvider =>
   return new FakeChatClient(options);
 });
 
+
+builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
+
+app.MapScalarApiReference();
+app.MapOpenApi();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();

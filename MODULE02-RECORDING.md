@@ -11,7 +11,6 @@ Use PowerShell 7. Start only one project at a time. Commands assume the reposito
 | 3 | `ChatContextReduction` | Real OpenAI chat | Real-provider take |
 | 4 | `MinimalRag/RagContextControl.csproj` | Real OpenAI embeddings + chat | Real-provider take |
 | 5 | `TokenBudgetControl` | Deterministic fake chat | Preferred deterministic take |
-| 5 | `TokenUsageAccounting` | Real OpenAI chat | Real-provider accounting take |
 
 ## Clip 1: request rate limiting — deterministic fake provider
 
@@ -181,44 +180,6 @@ Expected outcomes:
 
 Reset: stop and restart the API to clear the exact cache, token window, and provider counters.
 
-## Clip 5: estimated versus actual usage — real provider
-
-```powershell
-dotnet user-secrets set "OpenAI:ApiKey" "<your-api-key>" --project TokenUsageAccounting/TokenUsageAccounting.csproj
-dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>" --project TokenUsageAccounting/TokenUsageAccounting.csproj
-dotnet run --project TokenUsageAccounting/TokenUsageAccounting.csproj
-```
-
-In another terminal:
-
-```powershell
-$baseUrl = "https://localhost:49486"
-$prompts = @(
-  "Explain retries.",
-  "Explain retries with exponential backoff, jitter, and a maximum attempt count.",
-  "¿Por qué una API de IA debe medir tokens, latencia y errores?"
-)
-
-foreach ($prompt in $prompts) {
-  $body = @{ message = $prompt } | ConvertTo-Json
-  Invoke-RestMethod "$baseUrl/chat" -Method Post -ContentType "application/json" -Body $body -SkipCertificateCheck
-}
-Invoke-RestMethod "$baseUrl/usage" -SkipCertificateCheck | Format-List
-```
-
-Expected outcomes:
-
-- Each successful `POST /chat` response contains `answer`, `finish_reason`, and `usage.input_tokens`, `usage.output_tokens`, and `usage.total_tokens` when the provider supplies usage.
-- `GET /usage` shows three accounted calls and cumulative estimated-versus-actual totals.
-- Exact token counts and estimate error are provider/model-dependent; do not script fixed numbers.
-
-Reset: restart the API to clear process-local usage totals. Optional credential cleanup:
-
-```powershell
-dotnet user-secrets remove "OpenAI:ApiKey" --project TokenUsageAccounting/TokenUsageAccounting.csproj
-dotnet user-secrets remove "OpenAI:ModelId" --project TokenUsageAccounting/TokenUsageAccounting.csproj
-```
-
 ## Module reset
 
 Stop the running API. Clear temporary environment overrides if any were used:
@@ -235,4 +196,3 @@ Restarting each sample clears its process-local counters, caches, windows, histo
 ```powershell
 dotnet build OperationalizingAIAspNetCore.slnx
 dotnet test SharedBehavior.Tests/SharedBehavior.Tests.csproj
-```

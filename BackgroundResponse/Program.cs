@@ -1,10 +1,10 @@
 using Microsoft.Extensions.AI;
 using OpenAI;
+using Scalar.AspNetCore;
 using Serilog;
 using System.Collections.Concurrent;
 
 #pragma warning disable OPENAI001 // GetResponsesClient is experimental
-#pragma warning disable MEAI001  // AllowBackgroundResponses and ContinuationToken are experimental
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -21,7 +21,12 @@ builder.Services.AddChatClient(_ => new OpenAIClient(apiKey)
 
 ConcurrentDictionary<string, BackgroundJob> jobs = new();
 
+builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
+
+app.MapScalarApiReference();
+app.MapOpenApi();
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 

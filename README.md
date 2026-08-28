@@ -62,7 +62,6 @@ The deterministic recording sequence is in [MODULE01-RECORDING.md](MODULE01-RECO
 | 1 | [RateLimiting](RateLimiting/README.md) | Fake | Reject excess requests before provider work begins |
 | 2 | [SemanticPromptCache](SemanticPromptCache/README.md) | Mixed | Real OpenAI embeddings with deterministic fake chat |
 | 2 | [TokenBudgetControl](TokenBudgetControl/README.md) | Fake | Output limits and a local weighted token budget |
-| 2 | [TokenUsageAccounting](TokenUsageAccounting/README.md) | Real OpenAI | Compare local estimates with provider-reported usage |
 | 3 | [ChatContextReduction](ChatContextReduction/README.md) | Real OpenAI | Trim or summarize growing conversation history |
 | 3 | [RAG Context Control](MinimalRag/README.md) | Real OpenAI | Bound retrieved external context with top-K and similarity thresholds |
 
