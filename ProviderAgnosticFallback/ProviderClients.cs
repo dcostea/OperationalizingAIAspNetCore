@@ -24,6 +24,5 @@ internal static class ProviderClients
     return new OllamaApiClient(new Uri(endpoint), model);
   }
 
-  private static string GetRequired(IConfiguration configuration, string key) =>
-    configuration[key] ?? throw new InvalidOperationException($"{key} configuration is missing.");
+  private static string GetRequired(IConfiguration configuration, string key) => configuration[key]!;
 }

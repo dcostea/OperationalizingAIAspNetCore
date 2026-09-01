@@ -18,6 +18,7 @@ builder.Services.AddSingleton(serviceProvider =>
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>()!;
+
   FakeChatClient client = new(options);
 
   Log.Information("[CHAT CLIENT: FakeChatClient]");
@@ -35,7 +36,7 @@ builder.Services.AddChatClient(services =>
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   ResiliencyOptions options = configuration.GetSection("ResiliencyOptions")
-    .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
+    .Get<ResiliencyOptions>()!;
   Microsoft.Extensions.Logging.ILogger timeoutLogger = services.GetRequiredService<ILoggerFactory>()
     .CreateLogger("Resilience.Timeout");
 

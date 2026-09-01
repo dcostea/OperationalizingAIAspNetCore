@@ -17,7 +17,7 @@ builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
+    .Get<FakeChatClientOptions>()!;
 
   return new FakeChatClient(options);
 });
@@ -27,10 +27,8 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services.AddEmbeddingGenerator(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  string embeddingModel = configuration["OpenAI:EmbeddingModelId"]
-    ?? throw new InvalidOperationException("OpenAI:EmbeddingModelId configuration is missing.");
-  string apiKey = configuration["OpenAI:ApiKey"]
-    ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+  string embeddingModel = configuration["OpenAI:EmbeddingModelId"]!;
+  string apiKey = configuration["OpenAI:ApiKey"]!;
 
   return new OpenAIClient(apiKey)
     .GetEmbeddingClient(embeddingModel)
@@ -47,9 +45,12 @@ builder.Services.AddChatClient(services => services.GetRequiredService<FakeChatC
   {
     IConfiguration configuration = services.GetRequiredService<IConfiguration>();
     SemanticCacheOptions options = configuration.GetSection("SemanticCacheOptions")
-      .Get<SemanticCacheOptions>() ?? new SemanticCacheOptions();
+      .Get<SemanticCacheOptions>()!;
+
+    // previously registered in DI, so we can resolve it here for the hybrid cache
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator =
       services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>();
+    
     ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
 
     return innerChatClient.UseHybridPromptCache(

@@ -11,10 +11,8 @@ builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configurati
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  string model = configuration["OpenAI:ModelId"]
-    ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
-  string apiKey = configuration["OpenAI:ApiKey"]
-    ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+  string model = configuration["OpenAI:ModelId"]!;
+  string apiKey = configuration["OpenAI:ApiKey"]!;
 
   return new OpenAIClient(apiKey)
     .GetChatClient(model)

@@ -12,10 +12,8 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 builder.Services.AddEmbeddingGenerator(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  string embeddingModel = configuration["OpenAI:EmbeddingModelId"]
-    ?? throw new InvalidOperationException("OpenAI:EmbeddingModelId configuration is missing.");
-  string apiKey = configuration["OpenAI:ApiKey"]
-    ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+  string embeddingModel = configuration["OpenAI:EmbeddingModelId"]!;
+  string apiKey = configuration["OpenAI:ApiKey"]!;
 
   return new OpenAIClient(apiKey)
     .GetEmbeddingClient(embeddingModel)
@@ -25,7 +23,9 @@ builder.Services.AddEmbeddingGenerator(serviceProvider =>
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  RagOptions options = configuration.GetSection("RagOptions").Get<RagOptions>() ?? new RagOptions();
+  RagOptions options = configuration.GetSection("RagOptions").Get<RagOptions>()!;
+
+  // previously registered in DI, so we can resolve it here for the in-memory fact retriever
   IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator =
     serviceProvider.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>();
 
@@ -35,10 +35,8 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services.AddChatClient(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  string model = configuration["OpenAI:ModelId"]
-    ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
-  string apiKey = configuration["OpenAI:ApiKey"]
-    ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+  string model = configuration["OpenAI:ModelId"]!;
+  string apiKey = configuration["OpenAI:ApiKey"]!;
 
   return new OpenAIClient(apiKey)
     .GetChatClient(model)

@@ -18,7 +18,8 @@ builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
+    .Get<FakeChatClientOptions>()!;
+  
   FakeChatClient client = new(options);
 
   Log.Information("[CHAT CLIENT: FakeChatClient]");

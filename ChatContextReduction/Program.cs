@@ -13,16 +13,14 @@ builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  return configuration.GetSection("ChatContextOptions").Get<ChatContextOptions>() ?? new ChatContextOptions();
+  return configuration.GetSection("ChatContextOptions").Get<ChatContextOptions>()!;
 });
 
 builder.Services.AddChatClient(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  string model = configuration["OpenAI:ModelId"]
-    ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
-  string apiKey = configuration["OpenAI:ApiKey"]
-    ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+  string model = configuration["OpenAI:ModelId"]!;
+  string apiKey = configuration["OpenAI:ApiKey"]!;
 
   return new OpenAIClient(apiKey)
     .GetChatClient(model)

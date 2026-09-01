@@ -16,7 +16,8 @@ builder.Services.AddKeyedSingleton("PRIMARY", (services, _) =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
+    .Get<FakeChatClientOptions>()!;
+
   FakeChatClient primaryClient = new(options);
 
   Log.Information("[PRIMARY CHAT CLIENT: FakeChatClient]");
@@ -28,7 +29,7 @@ builder.Services.AddKeyedSingleton("SECONDARY", (services, _) =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptionsSecondary")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptionsSecondary section is missing.");
+    .Get<FakeChatClientOptions>()!;
   FakeChatClient secondaryClient = new(options);
 
   Log.Information("[SECONDARY CHAT CLIENT: FakeChatClient]");
@@ -52,7 +53,7 @@ builder.Services.AddKeyedChatClient("PRIMARY", services =>
   FakeChatClient secondaryChatClient = services.GetRequiredKeyedService<FakeChatClient>("SECONDARY");
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   ResiliencyOptions options = configuration.GetSection("ResiliencyOptions")
-    .Get<ResiliencyOptions>() ?? throw new InvalidOperationException("ResiliencyOptions section is missing.");
+    .Get<ResiliencyOptions>()!;
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
   Microsoft.Extensions.Logging.ILogger fallbackLogger = loggerFactory.CreateLogger("Resilience.Fallback");
   Microsoft.Extensions.Logging.ILogger circuitBreakerLogger = loggerFactory.CreateLogger("Resilience.CircuitBreaker");

@@ -8,10 +8,8 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-string model = builder.Configuration["OpenAI:ModelId"]
-  ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
-string apiKey = builder.Configuration["OpenAI:ApiKey"]
-  ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+string model = builder.Configuration["OpenAI:ModelId"]!;
+string apiKey = builder.Configuration["OpenAI:ApiKey"]!;
 
 builder.Services.AddChatClient(_ => new OpenAIClient(apiKey)
   .GetChatClient(model)

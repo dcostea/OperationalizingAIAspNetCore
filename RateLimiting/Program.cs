@@ -16,7 +16,8 @@ builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
+    .Get<FakeChatClientOptions>()!;
+
   FakeChatClient client = new(options);
 
   Log.Information("[CHAT CLIENT: FakeChatClient]");
@@ -30,7 +31,7 @@ builder.Services.AddChatClient(serviceProvider =>
 builder.Services.AddRateLimiter(options =>
 {
   RateLimiting.RateLimiterOptions limiterOptions = builder.Configuration.GetSection("RateLimiterOptions")
-    .Get<RateLimiting.RateLimiterOptions>() ?? throw new InvalidOperationException("RateLimiterOptions section is missing.");
+    .Get<RateLimiting.RateLimiterOptions>()!;
 
   options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
   options.OnRejected = async (context, cancellationToken) =>

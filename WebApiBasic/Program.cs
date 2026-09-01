@@ -15,8 +15,8 @@ builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configurati
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  string model = configuration["OpenAI:ModelId"] ?? throw new InvalidOperationException("OpenAI:ModelId configuration is missing.");
-  string apiKey = configuration["OpenAI:ApiKey"] ?? throw new InvalidOperationException("OpenAI:ApiKey configuration is missing.");
+  string model = configuration["OpenAI:ModelId"]!;
+  string apiKey = configuration["OpenAI:ApiKey"]!;
   
   Log.Information("[CHAT CLIENT: OpenAI]");
 
@@ -58,8 +58,7 @@ app.MapPost("/chat", async (
     int statusCode = exception.Status > 0
       ? exception.Status
       : StatusCodes.Status500InternalServerError;
-    Log.Error(
-      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed — {Message}",
+    Log.Error("[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed — {Message}",
       httpRequestId,
       $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
       exception.Message);

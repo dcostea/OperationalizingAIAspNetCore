@@ -41,7 +41,6 @@
     <Project Path="BackgroundResponse/BackgroundResponse.csproj" />
   </Folder>
   <Folder Name="/Module03/Clip03/">
-    <Project Path="AgentMiddleware/AgentMiddleware.csproj" />
     <Project Path="ChatClientMiddleware/ChatClientMiddleware.csproj" />
     <Project Path="GuardrailedChatPipeline/GuardrailedChatPipeline.csproj" />
     <Project Path="PromptInjectionDefense/PromptInjectionDefense.csproj" />

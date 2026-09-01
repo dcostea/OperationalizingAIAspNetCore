@@ -12,6 +12,7 @@ builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   Log.Information("[CHAT CLIENT: {ChatClient}]", ChatClientFactory.GetLabel(configuration));
+
   return ChatClientFactory.Create(configuration);
 });
 builder.Services.AddOpenApi();

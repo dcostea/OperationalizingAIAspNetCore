@@ -16,7 +16,8 @@ builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
-    .Get<FakeChatClientOptions>() ?? throw new InvalidOperationException("FakeChatClientOptions section is missing.");
+    .Get<FakeChatClientOptions>()!;
+
   FakeChatClient fakeChatClient = new(options);
 
   return fakeChatClient;
@@ -30,7 +31,8 @@ builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   TokenBudgetOptions options = configuration.GetSection("TokenBudgetOptions")
-    .Get<TokenBudgetOptions>() ?? throw new InvalidOperationException("TokenBudgetOptions section is missing.");
+    .Get<TokenBudgetOptions>()!;
+
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
 
   return services.GetRequiredService<FakeChatClient>()
