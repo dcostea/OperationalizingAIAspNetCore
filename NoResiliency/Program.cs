@@ -68,7 +68,9 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the unprotected IChatClient.");
+  .WithSummary("Send a prompt to the unprotected IChatClient.")
+  .Produces(StatusCodes.Status200OK, contentType: "application/json")
+  .ProducesProblem(StatusCodes.Status500InternalServerError);
 
 app.Run();
 

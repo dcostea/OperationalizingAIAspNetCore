@@ -1,104 +1,48 @@
-# Chat Token Cost Controls
+# Chat Token Budget Control
 
 ## Course context
 
-Module 2, Clip 2 adds output limits and a weighted token budget after request-rate control. It caps output and rejects provider-bound chat work that does not fit the remaining weighted token window, while the later context-control clip addresses growing conversation and retrieval input.
+Module 2, Clip 2 contributes to T03: admit provider-bound work using **estimated input plus an estimated output allowance**, rather than counting every HTTP request equally. The budget is shared across callers in this API process, not tracked per caller.
 
-This .NET 10 sample builds on the caching lesson and controls the chat work that still needs to reach the provider through three small `IChatClient` middleware steps:
+Keep the pipeline explicit: **token-budget middleware -> fake provider**.
 
-1. Set a maximum output-token count.
-2. Reject calls when the local chat-token budget is exhausted.
-3. Revisit exact caching so identical prompts bypass both controls and the provider.
+## Main demonstration: Scalar
 
-The previous `SemanticPromptCache` sample used a hybrid cache with exact lookup followed by semantic lookup. This sample intentionally uses `UseExactPromptCache` only: semantic lookup would add embedding spend and make the chat-token accounting lesson less deterministic.
+Run `dotnet run --project TokenBudgetControl` from the repository root, or start its Visual Studio profile. Open `https://localhost:49482/scalar` with a trusted development certificate, or `http://localhost:49483/scalar`. No provider credentials are needed. Keep the console logs visible and use the checked-in configuration with no other traffic.
 
-The implementations are intentionally simple and observable. They teach the concepts without introducing a production tokenizer, distributed cache, embedding provider, or external chat provider.
+### 1. Compare requests with different estimated costs
 
-## Connection to rate limiting
+In `POST /chat`, first send `{"message":"1234"}`. The request reserves `1 + 5 = 6` estimated tokens: one input token plus a five-token estimated output allowance.
 
-The earlier `RateLimiting` sample used a fixed window with **one permit per incoming HTTP request**. That protects endpoint capacity, but requests can have very different AI costs: a short prompt and a large prompt both consume one request permit.
+Restart the API, then send `{"message":"12345678901234567890"}`. This request reserves `5 + 5 = 10` estimated tokens. The comparison shows why token permits represent expected work more accurately than one permit per HTTP request. `EstimatedOutputTokens` is a reservation allowance, not an output cap; this sample does not override provider options or truncate the response.
 
-`UseTokenBudget` applies the same fixed-window primitive to provider-bound chat work with **weighted permits**:
+### 2. Exhaust the token window
 
-```text
-API rate limiting:  each incoming request acquires 1 permit
-Chat-token budget:  each cache miss acquires estimated input + maximum output permits
-```
+Restart the API to clear the reservations from step 1. Prepare the following values in Scalar's `message` field. Send the sequence promptly, within one 20-second window; inspect the logs after sending rather than pausing between requests.
 
-The controls are complementary rather than interchangeable. API rate limiting protects the endpoint from caller traffic. The chat-token budget protects provider quota from variable-cost calls. This sample omits API rate-limiting middleware so learners can observe chat-token exhaustion without an earlier request-count limiter rejecting the demonstration.
+| Request | Message | Expected evidence |
+| --- | --- | --- |
+| 1 | `11111111111111111111` | ADMITTED, reserving 10; `200` |
+| 2 | `22222222222222222222` | ADMITTED, reserving 10; `200` |
+| 3 | `33333333333333333333` | ADMITTED, reserving 10; `200` |
+| 4 | `44444444444444444444` | API `429`, with no provider call |
 
-## Pipeline
+Each 20-character prompt reserves `5 + 5 = 10` permits, so three fill the 30-token window. Repeating a prompt still requires a new reservation because caching is taught separately in the next project.
 
-```text
-Exact prompt cache
-  -> output limit
-    -> chat-token budget
-      -> fake provider
-```
+Inspect the final Problem Details title and `[CHAT TOKEN BUDGET]` rejection log. A single prompt whose estimate exceeds the entire window is also rejected before provider work because it can never fit.
 
-The exact cache is outermost. A hit returns immediately, so it does not configure an output limit, acquire chat-token permits, or call the provider.
+If the window rolls over while clicking, a new prompt can succeed. Restart and repeat promptly; do not call that a limiter failure.
 
-## Controls
+## Defaults and arithmetic
 
-### Output limit
+`TokenBudgetOptions` uses `TokensPerWindow = 30`, `Window = 00:00:20`, and `EstimatedOutputTokens = 5`.
 
-`UseOutputLimit` sets `ChatOptions.MaxOutputTokens`. `FakeChatClient` honors that option by truncating its echoed response and setting the finish reason to `Length`.
+For each text message, the estimator uses integer division by four, at least one token for nonblank text and zero for blank text. It sums those estimates and adds the configured estimated output allowance. Character division is a teaching approximation, **not** how real tokenizers split text.
 
-### Chat-token budget
+## MEAI and teaching boundaries
 
-`UseTokenBudget` estimates each request as:
-
-```text
-input characters / 4 + MaxOutputTokens
-```
-
-It acquires that number of permits from a fixed-window limiter. When insufficient permits remain, it returns `429 Too Many Requests` without calling the chat provider. This budget covers estimated chat input and maximum output tokens only; it does not account for embeddings or other model calls.
-
-### Exact prompt cache
-
-`UseExactPromptCache` keeps successful complete responses in memory for `CacheDuration`. Repeating exactly the same messages produces a cache hit and does not increase the provider's `TotalCalls` counter or consume another chat-token permit.
-
-The cache is intentionally process-local and exact-match only. Semantic matching was taught in the previous project and is omitted here so unique prompts have predictable budget cost.
-
-## Configuration
-
-```json
-"TokenBudgetOptions": {
-  "TokensPerWindow": 30,
-  "Window": "00:00:20",
-  "MaxOutputTokens": 5,
-  "QueueLimit": 0,
-  "CacheDuration": "00:01:00"
-}
-```
-
-`QueueLimit` is zero so exhausted chat-token budgets fail immediately and remain visible during the lesson.
-
-## Run the lesson
-
-Start the API:
-
-```powershell
-dotnet run --project TokenBudgetControl
-```
-
-In another terminal:
-
-```powershell
-./TokenBudgetControl/stress.ps1
-```
-
-The script demonstrates:
-
-1. A response being capped by the maximum output-token setting.
-2. The exact-cache behavior from the previous lesson being revisited while provider `TotalCalls` increases only once.
-3. Unique prompts consuming the local chat-token window until a request receives `429` before reaching the provider.
-
-Use `GET /stats` to compare HTTP activity with actual fake-provider calls.
-
-## Teaching boundaries
-
-- Token counts use a `characters / 4` estimate rather than the provider's tokenizer.
-- Permits are reserved from the configured maximum output, not reconciled against actual response usage.
-- The fixed-window limiter and exact cache are process-local, so multiple API instances would not share state.
-- Embedding usage is outside this sample's budget because semantic lookup is intentionally absent.
+- `EstimatedOutputTokens` reserves an output allowance for admission arithmetic. Actual output can exceed it. This sample deliberately does not set `ChatOptions.MaxOutputTokens`; provider output control is a separate concern.
+- Reservations are not actual usage or currency. Unused output allowance and failed provider calls are not refunded before replenishment. Character estimates can undercount real tokens, so this is not a hard billing or provider-quota guarantee.
+- Request-count limiting protects API admission; this weighted limiter controls estimated provider-bound work. Neither automatically synchronizes with a provider's independent quotas.
+- Embeddings, summary calls elsewhere, and tool calls are outside this budget. All state is process-local.
+- Response caching is demonstrated separately so cache hits cannot obscure whether each request acquires token permits.

@@ -1,12 +1,12 @@
 using FakeChatClientTool;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
-using ResiliencyMiddleware;
 using Polly.CircuitBreaker;
 using Polly.Timeout;
 using System.ClientModel;
 using System.Runtime.CompilerServices;
 using Xunit;
+using ResiliencyMiddleware;
 
 namespace SharedBehavior.Tests;
 
@@ -31,137 +31,6 @@ public sealed class ResiliencyMiddlewareTests
     Assert.StartsWith("[RETRY] [500 Internal Server Error]", message);
     Assert.Contains("Scheduling retry #1 in 0 ms —", message);
     Assert.EndsWith("scenario: CYCLIC SERVER ERROR.", message);
-  }
-
-  [Fact]
-  public async Task RateLimiter_RejectionDoesNotInvokeProvider()
-  {
-    FakeChatClient provider = new(new FakeChatClientOptions());
-    IChatClient client = provider.AsBuilder()
-      .UseRateLimiter(permitLimit: 1, window: TimeSpan.FromMinutes(1))
-      .Build();
-
-    await client.GetResponseAsync([new(ChatRole.User, "first")]);
-    RateLimitRejectedException exception = await Assert.ThrowsAsync<RateLimitRejectedException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "second")]));
-
-    Assert.Equal(TimeSpan.FromMinutes(1), exception.RetryAfter);
-    FakeChatClientStats stats = provider.GetStats();
-    Assert.Equal(1, stats.TotalCalls);
-    Assert.Equal(1, stats.SuccessfulCalls);
-    Assert.Equal(0, stats.FailedCalls);
-  }
-
-  [Fact]
-  public async Task OutputLimit_CapsFakeProviderResponse()
-  {
-    FakeChatClient provider = new(new FakeChatClientOptions());
-    IChatClient client = provider.AsBuilder()
-      .UseOutputLimit(maxOutputTokens: 2)
-      .Build();
-
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "123456789012")]);
-
-    Assert.Equal("12345678", response.Text);
-    Assert.Equal(ChatFinishReason.Length, response.FinishReason);
-  }
-
-  [Fact]
-  public async Task ExactPromptCache_RepeatedPromptInvokesProviderOnce()
-  {
-    DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "cached answer"))
-    {
-      FinishReason = ChatFinishReason.Stop
-    });
-    IChatClient client = provider.AsBuilder()
-      .UseExactPromptCache(TimeSpan.FromMinutes(1))
-      .Build();
-
-    await client.GetResponseAsync([new(ChatRole.User, "repeat")]);
-    await client.GetResponseAsync([new(ChatRole.User, "repeat")]);
-
-    Assert.Equal(1, provider.CallCount);
-  }
-
-  [Fact]
-  public async Task HybridPromptCache_ExtensionForwardsSettingsAndAvoidsRepeatedProviderCalls()
-  {
-    DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "provider answer"))
-    {
-      FinishReason = ChatFinishReason.Stop
-    });
-    ConstantEmbeddingGenerator embeddingGenerator = new();
-    IChatClient client = provider.UseHybridPromptCache(
-      embeddingGenerator,
-      similarityThreshold: 1,
-      cacheDuration: TimeSpan.FromMinutes(1));
-
-    ChatResponse first = await client.GetResponseAsync([new(ChatRole.User, "first prompt")]);
-    ChatResponse exact = await client.GetResponseAsync([new(ChatRole.User, "first prompt")]);
-    ChatResponse semantic = await client.GetResponseAsync([new(ChatRole.User, "paraphrased prompt")]);
-
-    Assert.Equal("miss", first.AdditionalProperties?["cacheKind"]);
-    Assert.Equal("exact", exact.AdditionalProperties?["cacheKind"]);
-    Assert.Equal("semantic", semantic.AdditionalProperties?["cacheKind"]);
-    Assert.Equal(1, provider.CallCount);
-  }
-
-  [Fact]
-  public async Task ExactPromptCache_HitBypassesTokenBudget()
-  {
-    DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "cached answer"))
-    {
-      FinishReason = ChatFinishReason.Stop
-    });
-    IChatClient client = provider.AsBuilder()
-      .UseExactPromptCache(TimeSpan.FromMinutes(1))
-      .UseTokenBudget(tokensPerWindow: 4, window: TimeSpan.FromMinutes(1), maxOutputTokens: 2)
-      .Build();
-
-    await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
-    await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
-
-    Assert.Equal(1, provider.CallCount);
-  }
-
-  [Fact]
-  public async Task TokenBudget_OversizedRequestDoesNotInvokeProvider()
-  {
-    FakeChatClient provider = new(new FakeChatClientOptions());
-    IChatClient client = provider.AsBuilder()
-      .UseTokenBudget(tokensPerWindow: 4, window: TimeSpan.FromMinutes(1), maxOutputTokens: 2)
-      .Build();
-
-    RateLimitRejectedException exception = await Assert.ThrowsAsync<RateLimitRejectedException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "123456789012")]));
-
-    Assert.Null(exception.RetryAfter);
-    FakeChatClientStats stats = provider.GetStats();
-    Assert.Equal(0, stats.TotalCalls);
-    Assert.Equal(0, stats.SuccessfulCalls);
-    Assert.Equal(0, stats.FailedCalls);
-  }
-
-  [Fact]
-  public async Task TokenBudget_ExhaustedWindowIncludesRetryAfterWithoutInvokingProviderAgain()
-  {
-    FakeChatClient provider = new(new FakeChatClientOptions());
-    IChatClient client = provider.AsBuilder()
-      .UseTokenBudget(
-        tokensPerWindow: 4,
-        window: TimeSpan.FromMinutes(1),
-        maxOutputTokens: 2)
-      .Build();
-
-    await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
-    RateLimitRejectedException exception = await Assert.ThrowsAsync<RateLimitRejectedException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "12345678")]));
-
-    Assert.Equal(TimeSpan.FromMinutes(1), exception.RetryAfter);
-    FakeChatClientStats stats = provider.GetStats();
-    Assert.Equal(1, stats.TotalCalls);
-    Assert.Equal(1, stats.SuccessfulCalls);
-    Assert.Equal(0, stats.FailedCalls);
   }
 
   [Fact]
@@ -502,29 +371,6 @@ public sealed class ResiliencyMiddlewareTests
     }
 
     public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-    public void Dispose()
-    {
-    }
-  }
-
-  private sealed class ConstantEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
-  {
-    public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
-      IEnumerable<string> values,
-      EmbeddingGenerationOptions? options = null,
-      CancellationToken cancellationToken = default)
-    {
-      GeneratedEmbeddings<Embedding<float>> embeddings =
-      [
-        .. values.Select(_ => new Embedding<float>(new float[] { 1, 0 }))
-      ];
-
-      return Task.FromResult(embeddings);
-    }
-
-    public object? GetService(Type serviceType, object? serviceKey = null) =>
-      serviceType.IsInstanceOfType(this) ? this : null;
 
     public void Dispose()
     {

@@ -1,5 +1,4 @@
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Logging;
 using System.ClientModel;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;

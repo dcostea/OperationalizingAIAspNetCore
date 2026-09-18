@@ -29,7 +29,25 @@ The APIs used for background responses and continuation tokens are experimental 
 dotnet run --project BackgroundResponse
 ```
 
-Open `http://localhost:5012`, or start a job directly:
+Open `http://localhost:5012` for the browser demonstration. Scalar remains available at `/scalar/v1` for individual API calls.
+
+## Browser demonstration
+
+1. Keep the default prompt and select **Start background request**. The submitting state lasts until the API replies; the demo does not invent a delay or percentage complete.
+2. Observe **202 Accepted**, the job ID, the `Location` status URL, and the measured time to acceptance. These remain visible while the job is polled.
+3. Follow the **HTTP activity** table. The compact controls and bounded log keep polling visible together on laptop screens; only the answer grows down the page. The log has a sticky header and follows new requests until you scroll back to inspect earlier ones. The browser follows the returned `Location`, waits one second after each completed check, and never overlaps its polling requests. A poll can return **HTTP 200** with **InProgress**: the check succeeded, but the answer is not ready.
+4. On **Completed**, polling stops and the final answer appears as plain text. The table, elapsed time, and poll count remain available for narration.
+5. Optionally select **Stop polling**, then **Resume polling**. Stopping prevents future checks; one already in flight may finish. It does **not** cancel provider work. Resume checks the same job without submitting another POST. Starting a new request creates a separate job and clears the displayed history, not the previous provider job.
+
+Network and HTTP errors are shown explicitly. A failed status check does not mean the provider job failed; resume polling when appropriate. A `404` means the local job is unavailable, for example after restarting the API. A lost POST response leaves acceptance uncertain, so check the API before submitting again.
+
+The interface uses locally served **Bootstrap 5.3.8 CSS** and plain `app.js`, with no Bootstrap JavaScript bundle, jQuery, icon pack, Markdown renderer, or frontend build step. The stylesheet and its MIT license are under `wwwroot\lib\bootstrap`; styling does not depend on a CDN during recording. Bootstrap provides the layout, cards, form controls, badges, table, and spinner. Small custom CSS bounds the activity/error areas and wraps answer text. Form labels, live status announcements, keyboard-scrollable activity, and responsive layout keep the same demo usable with a keyboard or a small screen.
+
+The browser deliberately shows polling rather than streamed tokens. The provider continuation token stays inside the API; the browser only needs the job ID and status URL. Use one page per demo job. Refreshing stops the page's polling and clears its displayed activity, but does not cancel the provider operation.
+
+## Direct API calls
+
+Start a job directly:
 
 ```powershell
 curl.exe -X POST "http://localhost:5012/background?message=Explain%20how%20circuit%20breakers%20improve%20API%20reliability."

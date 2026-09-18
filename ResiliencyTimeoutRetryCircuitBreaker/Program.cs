@@ -6,9 +6,9 @@ using Polly.CircuitBreaker;
 using Polly.Timeout;
 using Scalar.AspNetCore;
 using Serilog;
-using ResiliencyMiddleware;
 using System.ClientModel;
 using ResiliencyTimeoutRetryCircuitBreaker;
+using ResiliencyMiddleware;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -126,12 +126,17 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the protected IChatClient.");
+  .WithSummary("Send a prompt to the protected IChatClient.")
+  .Produces(StatusCodes.Status200OK, contentType: "application/json")
+  .ProducesProblem(StatusCodes.Status500InternalServerError)
+  .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+  .ProducesProblem(StatusCodes.Status504GatewayTimeout);
 
 app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
     Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
-  .WithSummary("Read the fake provider's call statistics.");
+  .WithSummary("Read the fake provider's call statistics.")
+  .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 

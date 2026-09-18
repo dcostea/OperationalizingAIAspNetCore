@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "ResponseCache": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:59158;http://localhost:59159"
+    }
+  }
+}

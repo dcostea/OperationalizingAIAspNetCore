@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using ProviderAgnosticFallback;
-using ResiliencyMiddleware;
 using Scalar.AspNetCore;
 using Serilog;
+using ResiliencyMiddleware;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 

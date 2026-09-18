@@ -15,7 +15,7 @@ The sample uses `FakeChatClient` with `StreamingChunkDelayMs` so chunk pacing is
 dotnet run --project ControlledResponseStreaming
 ```
 
-Open `http://localhost:5106`. The minimal page uses `EventSource` and provides a slow-consumer simulation toggle.
+Open `http://localhost:5106`. The page uses local Bootstrap 5.3.8 CSS and native `EventSource`, matching the compact UI in `ResponseStreaming`. No credentials, external CDN, additional frontend library, or Bootstrap JavaScript bundle are needed. The Bootstrap license is included under `wwwroot\lib\bootstrap`.
 
 You can also stream normally from a terminal:
 
@@ -33,8 +33,17 @@ The `-N` option disables curl output buffering so each SSE event is visible as i
 
 ## Demonstration scenarios
 
-1. **Baseline**: leave slow-consumer simulation cleared and select **Stream**.
-2. **Backpressure**: select **Simulate a slow consumer**, then select **Stream**. The channel fills and the producer waits for capacity.
+1. **Baseline**: leave **Simulate a slow consumer** cleared and select **Start streaming**. Watch Connecting → Connected → Streaming → Completed, alongside first-text latency, elapsed time, and received chunk count.
+2. **Backpressure**: enable **Simulate a slow consumer**, then send the same prompt. The server's SSE writer waits 500 ms per chunk; the channel holds at most four queued chunks. Compare arrival times in **Stream activity** and watch the existing `[BACKPRESSURE] Channel full` logs to see when producer writes must wait. The page does not invent a live queue depth or infer producer waits from chunk timing.
+3. **Cancellation**: select **Cancel stream** during a slow run. The browser closes the connection and preserves partial text. The request cancellation token flows to the channel operations, consumer delay, and fake provider. The prompt and mode switch are locked while streaming and restored on completion, cancellation, or error.
+
+## Browser behavior
+
+- **Stream activity** and **Response** share a 1:2 Bootstrap grid from 768 px upward, filling the remaining viewport height on laptop-sized screens. Each panel scrolls independently and follows new content unless you scroll back. Phones stack the panels; narrow or very short screens may need page scrolling.
+- Metrics measure browser-observed delivery, not internal channel occupancy. **Chunks** counts non-empty SSE text events, not model tokens. Each activity row belongs to the same HTTP stream; these are not polling requests.
+- Text is rendered as plain text, not HTML or Markdown. Live status announcements do not read every chunk aloud.
+- After the channel drains and the producer completes successfully, the server emits one named `completed` event with an empty payload. Existing text events remain unchanged. Only this signal marks **Completed**; errors or unexpected connection closures show **Failed** or **Interrupted**, retaining any partial output.
+- The client closes `EventSource` on completion, cancellation, and error, preventing automatic reconnects from silently starting another generation. There is no resume or automatic retry. `EventSource` does not expose HTTP error details to JavaScript; inspect the server logs for the cause.
 
 ## Why these controls matter
 

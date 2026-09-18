@@ -1,198 +1,89 @@
 # Module 2 recording runbook
 
-Use PowerShell 7. Start only one project at a time. Commands assume the repository root unless a block changes directory. Fake-provider demos are deterministic and credential-free. Mixed and real-provider demos can incur cost; response text, latency, usage, and similarity scores can vary by model.
+Start only one project at a time. **Scalar and existing Serilog logs are the primary recording surface.** Do not include `/stats` unless a specific teaching question cannot be answered from responses and logs. Use synthetic prompts and keep keys out of recordings.
+
+Fake-provider samples are credential-free. Mixed and real-provider samples incur cost; generated text, summary quality, and embedding scores are model-dependent. The automated tests use doubles to verify mechanics, not to establish real-model quality or savings.
 
 ## Demo classification
 
 | Clip | Project | Provider mode | Recording use |
 | --- | --- | --- | --- |
 | 1 | `RateLimiting` | Deterministic fake chat | Preferred deterministic take |
-| 2 | `SemanticPromptCache` | Real OpenAI embeddings + fake chat | Mixed; cache behavior is visible, similarity is model-dependent |
-| 3 | `ChatContextReduction` | Real OpenAI chat | Real-provider take |
-| 4 | `MinimalRag/RagContextControl.csproj` | Real OpenAI embeddings + chat | Real-provider take |
-| 5 | `TokenBudgetControl` | Deterministic fake chat | Preferred deterministic take |
+| 2 | `TokenBudgetControl` | Deterministic fake chat | Weighted token admission |
+| 3 | `ResponseCache` | Deterministic fake chat | Exact answer reuse: miss, insertion, hit |
+| 3 | `SemanticResponseCache` | Real OpenAI embeddings + fake chat | Exact-first hybrid answer reuse using cosine similarity |
+| 4 | `ChatContextReduction` | Real OpenAI chat | Compare complete, trimmed, and summarized input |
+| 5 | `RagContextControl\RagContextControl.csproj` | Real OpenAI embeddings + chat | Select external facts without sending the full index |
 
 ## Clip 1: request rate limiting — deterministic fake provider
 
-Start the API:
+Follow [RateLimiting/README.md](RateLimiting/README.md). Open Scalar at `http://localhost:49481/scalar` or the profile's trusted HTTPS address.
 
-```powershell
-dotnet run --project RateLimiting/RateLimiting.csproj
-```
+- Start fresh. Send six unprotected requests inside ten seconds: five successes, then provider `429`.
+- Wait at least eleven seconds with no traffic. Send four protected requests inside one window: three successes, then API `429`.
+- Show response source, `Retry-After`, and the middleware rejection log without a handler request log.
 
-In another terminal:
+This is a shared per-process limiter, not per-caller fairness. Restart for a clean repeat; independent API/provider windows can produce different outcomes if the sequence spans a boundary.
 
-```powershell
-./RateLimiting/stress.ps1
-```
+## Clip 2: weighted chat-token admission — deterministic fake provider
 
-The script targets `https://localhost:49480`. Current defaults are a provider limit of 30 requests/minute evaluated over 10 seconds, which permits five provider calls in that window, and an API fixed window of three requests per 10 seconds with no queue.
+Follow [TokenBudgetControl/README.md](TokenBudgetControl/README.md). Open Scalar at `http://localhost:49483/scalar` or trusted HTTPS.
 
-Expected outcomes:
+- Compare a four-character prompt (six reserved tokens) with a 20-character prompt (ten reserved tokens), restarting between them.
+- Restart, then send three distinct 20-character prompts inside one 20-second window to fill the 30-token budget.
+- Send a fourth prompt, or repeat an earlier one: either is rejected locally because this sample has no response cache.
+- Inspect admission/rejection logs and Problem Details; no `/stats` call or script is needed.
 
-- `POST /chat/unprotected` reaches the fake provider on every attempt. Calls after the provider's fifth call in the window return provider `429` responses.
-- After the script waits 10 seconds, five calls go to `POST /chat/protected`.
-- The first three protected requests enter the endpoint. Requests four and five receive API `429` responses before the endpoint and provider run.
-- `GET /stats` confirms that API-level rejections do not increase `totalCalls`.
+The output allowance is an estimate, not an output cap. Keep caching separate until Clip 3 so hits cannot hide whether the token budget admitted provider-bound work.
 
-Reset: stop and restart the API to clear fake-provider counters and both fixed windows.
+## Clip 3: exact response cache — deterministic fake provider
 
-## Clip 2: hybrid prompt cache — mixed provider demo
+Follow [ResponseCache/README.md](ResponseCache/README.md). No credentials are needed. Open Scalar at `http://localhost:59159/scalar` or trusted HTTPS.
 
-This sample uses real OpenAI embeddings and deterministic fake chat. Configure only the embedding credential; `text-embedding-3-small` is the current default.
+- Fresh cache: `Explain exponential backoff` produces `MISS` and `ITEM CACHED` logs.
+- Exact repeat: inspect the `HIT` log; the provider call is skipped.
+- Paraphrase: `How do retry delays grow exponentially?` is a different key and produces another miss and insertion.
 
-```powershell
-dotnet user-secrets set "OpenAI:ApiKey" "<your-api-key>" --project SemanticPromptCache/SemanticPromptCache.csproj
-dotnet run --project SemanticPromptCache/SemanticPromptCache.csproj
-```
+Show `CostControlMiddleware\ExactResponseCacheExtensions.cs`: lookup first, provider only on miss, store the completed answer. Restart to clear the five-minute cache. Do not use `/stats`.
 
-In another terminal:
+## Clip 3: semantic response cache — exact-first hybrid
 
-```powershell
-$baseUrl = "https://localhost:49484"
-function Send-CachePrompt([string]$message) {
-  $body = @{ message = $message } | ConvertTo-Json
-  Invoke-RestMethod "$baseUrl/chat" -Method Post -ContentType "application/json" -Body $body -SkipCertificateCheck
-}
+Follow [SemanticResponseCache/README.md](SemanticResponseCache/README.md). Configure the embedding credential through user secrets, then open Scalar at `http://localhost:49485/scalar` or trusted HTTPS.
 
-Send-CachePrompt "Explain exponential backoff"
-Invoke-RestMethod "$baseUrl/stats" -SkipCertificateCheck
-Send-CachePrompt "Explain exponential backoff"
-Invoke-RestMethod "$baseUrl/stats" -SkipCertificateCheck
-Send-CachePrompt "How do retry delays grow exponentially?"
-Invoke-RestMethod "$baseUrl/stats" -SkipCertificateCheck
-```
+- Fresh cache: `Explain exponential backoff` produces `EXACT MISS`, `SEMANTIC MISS`, and `ITEM CACHED`.
+- Exact repeat: inspect the `EXACT HIT` log; both embedding and chat calls are skipped.
+- Candidate paraphrase: `How do retry delays grow exponentially?`. A semantic hit returns the original echo; inspect the actual score and `SEMANTIC HIT` rather than promising a result.
 
-Expected outcomes:
+Use one sequential caller and wait for each response; the hybrid cache's list is not synchronized. Both samples use `ChatClientBuilder.Use` middleware in `CostControlMiddleware`. The hybrid keeps a single list containing prompts, embeddings, answer text, and expiry; do not add another exact cache around it. Semantic lookup still incurs embedding work. A semantic hit does not insert an exact alias or extend the original expiry. There is no `/stats` endpoint.
 
-- First call: `cache_kind` is `miss`; the fake chat provider echoes the original prompt; `totalCalls` becomes 1.
-- Exact repeat: `cache_kind` is `exact`; neither embedding generation nor fake chat runs; `totalCalls` remains 1.
-- Paraphrase: with the documented model and current `0.9` threshold, this is intended to be a `semantic` hit and return the cached original echo while `totalCalls` remains 1. Similarity is a real-provider measurement, so verify it in rehearsal rather than promising an exact score.
+## Clip 4: conversation context reduction — real provider
 
-Optional anchor-defense calls:
+Follow [ChatContextReduction/README.md](ChatContextReduction/README.md). Configure chat credentials and open Scalar at `http://localhost:49321/scalar` or trusted HTTPS.
 
-```powershell
-Send-CachePrompt "What is the stock price for Nvidia?"
-Send-CachePrompt "What is the stock price for Microsoft?"
-```
+- Send the six documented turns as `{"message":"..."}` in each mode. Three explicit lists in `Program.cs` retain the histories; there is no conversation ID or session store. Requests reuse `ChatDomain.ChatRequest`.
+- With one assistant message per turn, trimming starts on turn four (seven pending messages) and summarization on turn six (eleven exceeds six plus four).
+- Inspect the last response's `sentMessages` and counts, not every generated answer. Prefill early turns off-camera when appropriate.
+- Reset in Scalar with `DELETE /chat/{mode}`; sending another message without resetting appends. Restart to clear all modes. Use one sequential caller and never reset while a request is in flight.
 
-Both should be misses because answer-sensitive proper-name anchors differ, even if embedding similarity is high.
+Full history remains stored. Summaries can be regenerated on later requests, and final-input counts exclude the summarizer's own traffic. All callers share each mode's history; do not claim session isolation, concurrent request handling, a hard token bound, perfect recall, or measured savings. Built-in MEAI reducers remain experimental. The optional replay script clears each mode's shared history before replaying; do not use Scalar at the same time.
 
-Reset: stop and restart the API to clear the five-minute process-local cache and fake-provider counters. Remove secrets when the recording environment must be cleaned:
+## Clip 5: retrieved fact selection — real provider
 
-```powershell
-dotnet user-secrets remove "OpenAI:ApiKey" --project SemanticPromptCache/SemanticPromptCache.csproj
-```
+Follow [RagContextControl/README.md](RagContextControl/README.md). Configure chat and embedding credentials, then open Scalar at `http://localhost:49323/scalar` or trusted HTTPS.
 
-## Clip 3: conversation context reduction — real provider
+- Ingest the three short documented facts, optionally before the recorded comparison.
+- Ask a related question, then the candidate unrelated database question. Show the selected facts, scores, and provider prompt.
+- At most two facts are selected with the defaults. No-match outcomes depend on the model; an empty-index query is a separate deterministic no-context branch, not evidence of threshold filtering.
 
-Configure OpenAI chat credentials:
-
-```powershell
-dotnet user-secrets set "OpenAI:ApiKey" "<your-api-key>" --project ChatContextReduction/ChatContextReduction.csproj
-dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>" --project ChatContextReduction/ChatContextReduction.csproj
-dotnet run --project ChatContextReduction/ChatContextReduction.csproj
-```
-
-In another terminal:
-
-```powershell
-./ChatContextReduction/demo.ps1
-```
-
-The script targets `https://localhost:49320` and sends eight turns to each of `POST /chat/unreduced`, `POST /chat/trimmed`, and `POST /chat/summarized`. Current defaults retain six recent messages and trigger summarization after the history exceeds that target by four messages.
-
-Expected outcomes:
-
-- Every response contains `answer`, `storedMessageCount`, `sentMessageCount`, `estimatedStoredCharacters`, and `estimatedSentCharacters`.
-- Unreduced context grows with the complete conversation.
-- Trimmed context remains bounded to recent messages after reduction begins.
-- Summarized context compacts older turns and can make an additional real model call when its threshold is crossed.
-- Exact answer wording and whether every detail is recalled are model-dependent; record the counts and logs as the stable evidence.
-
-Reset one history:
-
-```powershell
-Invoke-RestMethod "https://localhost:49320/chat/trimmed/demo-trimmed" -Method Delete -SkipCertificateCheck
-```
-
-Restart the API to clear all process-local histories. Optional credential cleanup:
-
-```powershell
-dotnet user-secrets remove "OpenAI:ApiKey" --project ChatContextReduction/ChatContextReduction.csproj
-dotnet user-secrets remove "OpenAI:ModelId" --project ChatContextReduction/ChatContextReduction.csproj
-```
-
-## Clip 4: bounded RAG context — real provider
-
-This demo makes real embedding calls for ingestion and questions, plus real chat calls for answers.
-
-```powershell
-dotnet user-secrets set "OpenAI:ApiKey" "<your-api-key>" --project MinimalRag/RagContextControl.csproj
-dotnet user-secrets set "OpenAI:ModelId" "<chat-model-id>" --project MinimalRag/RagContextControl.csproj
-dotnet user-secrets set "OpenAI:EmbeddingModelId" "<embedding-model-id>" --project MinimalRag/RagContextControl.csproj
-dotnet run --project MinimalRag/RagContextControl.csproj
-```
-
-In another terminal:
-
-```powershell
-./MinimalRag/demo.ps1
-```
-
-The script targets `https://localhost:49322`, ingests nine facts through `POST /ingest`, then calls `POST /chat`. Current retrieval defaults are `TopK = 2` and `MinimumSimilarity = 0.78`.
-
-Expected outcomes:
-
-- Each ingestion returns HTTP `201` with `id`, `text`, and increasing `totalFactCount` up to 9.
-- Every chat response exposes `retrievedFactCount`, `totalFactCount`, `retrievedContextCharacters`, `retrievedFacts`, and `providerPrompt`.
-- No response can include more than two retrieved facts.
-- Related questions should retrieve relevant facts; the unrelated database question is intended to retrieve none. Scores and borderline matches depend on the embedding model, so rehearse after changing models.
-- The model answer is variable; the returned retrieval metadata is the stable operational evidence.
-
-Reset: stop and restart the API to clear the process-local fact index. Optional credential cleanup:
-
-```powershell
-dotnet user-secrets remove "OpenAI:ApiKey" --project MinimalRag/RagContextControl.csproj
-dotnet user-secrets remove "OpenAI:ModelId" --project MinimalRag/RagContextControl.csproj
-dotnet user-secrets remove "OpenAI:EmbeddingModelId" --project MinimalRag/RagContextControl.csproj
-```
-
-## Clip 5: local token controls — deterministic fake provider
-
-```powershell
-dotnet run --project TokenBudgetControl/TokenBudgetControl.csproj
-```
-
-In another terminal:
-
-```powershell
-./TokenBudgetControl/stress.ps1
-```
-
-The script targets `https://localhost:49482`. Current defaults are 30 weighted token permits per 20 seconds, a five-token output limit, no queue, and a one-minute exact-cache lifetime.
-
-Expected outcomes:
-
-- The long first prompt returns `200`; `answer` is capped at 20 characters and `finish_reason` is `Length`.
-- The repeated exact prompt calls the fake provider only once; the second response is a cache hit and does not consume another budget permit.
-- After a fresh 20-second window, unique prompts consume weighted permits until a request receives local `429` without increasing provider `totalCalls`.
-
-Reset: stop and restart the API to clear the exact cache, token window, and provider counters.
+Top-K caps fact count, not characters or tokens. The final prompt also contains the question, labels, delimiters, and system instructions. Query embeddings and chat have separate costs. Restart for an empty index; duplicate IDs return HTTP 409 without replacing the original fact or generating another embedding. The nine-fact bulk script is optional off-camera rehearsal only.
 
 ## Module reset
 
-Stop the running API. Clear temporary environment overrides if any were used:
-
-```powershell
-Remove-Item Env:FakeChatClientOptions__Scenario -ErrorAction SilentlyContinue
-Remove-Item Env:FakeChatClientOptions__Randomness -ErrorAction SilentlyContinue
-```
-
-Restarting each sample clears its process-local counters, caches, windows, histories, indexes, and usage totals.
+Stop the running API and clear only temporary overrides introduced for the take. Restarting clears process-local state. These real-provider projects currently share a user-secrets ID: removing credentials through one project also affects the others. Do not automatically clear shared credentials as part of a demo reset.
 
 ## Pre-recording validation
 
 ```powershell
-dotnet build OperationalizingAIAspNetCore.slnx
-dotnet test SharedBehavior.Tests/SharedBehavior.Tests.csproj
+dotnet build .\OperationalizingAIAspNetCore.slnx
+dotnet test .\SharedBehavior.Tests\SharedBehavior.Tests.csproj
+```

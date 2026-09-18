@@ -1,5 +1,4 @@
 using FakeChatClientTool;
-using ResiliencyMiddleware;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
@@ -7,6 +6,7 @@ using ResiliencyTimeoutRetryCircuitBreakerFallback;
 using Scalar.AspNetCore;
 using Serilog;
 using System.ClientModel;
+using ResiliencyMiddleware;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -30,6 +30,7 @@ builder.Services.AddKeyedSingleton("SECONDARY", (services, _) =>
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptionsSecondary")
     .Get<FakeChatClientOptions>()!;
+
   FakeChatClient secondaryClient = new(options);
 
   Log.Information("[SECONDARY CHAT CLIENT: FakeChatClient]");
@@ -125,7 +126,9 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the protected IChatClient.");
+  .WithSummary("Send a prompt to the protected IChatClient.")
+  .Produces(StatusCodes.Status200OK, contentType: "application/json")
+  .ProducesProblem(StatusCodes.Status500InternalServerError);
 
 app.MapGet("/stats", (
   [FromKeyedServices("PRIMARY")] FakeChatClient primary,
@@ -136,6 +139,7 @@ app.MapGet("/stats", (
       Secondary = secondary.GetStats()
     }))
   .WithName("Stats")
-  .WithSummary("Read call statistics for both providers.");
+  .WithSummary("Read call statistics for both providers.")
+  .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 app.Run();

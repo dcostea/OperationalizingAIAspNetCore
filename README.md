@@ -60,12 +60,13 @@ The deterministic recording sequence is in [MODULE01-RECORDING.md](MODULE01-RECO
 | Clip | Project | Provider | Focus |
 | --- | --- | --- | --- |
 | 1 | [RateLimiting](RateLimiting/README.md) | Fake | Reject excess requests before provider work begins |
-| 2 | [SemanticPromptCache](SemanticPromptCache/README.md) | Mixed | Real OpenAI embeddings with deterministic fake chat |
-| 2 | [TokenBudgetControl](TokenBudgetControl/README.md) | Fake | Output limits and a local weighted token budget |
-| 3 | [ChatContextReduction](ChatContextReduction/README.md) | Real OpenAI | Trim or summarize growing conversation history |
-| 3 | [RAG Context Control](MinimalRag/README.md) | Real OpenAI | Bound retrieved external context with top-K and similarity thresholds |
+| 2 | [TokenBudgetControl](TokenBudgetControl/README.md) | Fake | Estimated input/output token admission before provider work |
+| 3 | [ResponseCache](ResponseCache/README.md) | Fake | Exact in-memory answer reuse with explicit hit, miss, and insertion logs |
+| 3 | [SemanticResponseCache](SemanticResponseCache/README.md) | Mixed | Exact-first hybrid answer reuse with real embeddings and cosine similarity |
+| 4 | [ChatContextReduction](ChatContextReduction/README.md) | Real OpenAI | Compare full, trimmed, and summarized input using one shared demo history per mode |
+| 5 | [RAG Context Control](RagContextControl/README.md) | Real OpenAI | Bound retrieved external context with top-K and similarity thresholds |
 
-The Module 2 RAG sample intentionally keeps the folder name `MinimalRag`, while its project file and assembly identity are `RagContextControl` (`MinimalRag/RagContextControl.csproj`).
+The Module 2 RAG sample is in `RagContextControl`, with project file `RagContextControl\RagContextControl.csproj` and assembly identity `RagContextControl`.
 
 ### Module 3 — Streaming, background responses, security, and provider-neutral clients
 

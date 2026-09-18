@@ -1,3 +1,4 @@
+using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using FakeChatClientTool;
@@ -41,7 +42,7 @@ app.MapGet("/stream", (
   const int ChannelCapacity = 4;
   const int SlowConsumerDelayMs = 500;
 
-  async IAsyncEnumerable<string> StreamWithBackpressureAsync(
+  async IAsyncEnumerable<SseItem<string>> StreamWithBackpressureAsync(
     [EnumeratorCancellation] CancellationToken enumeratorToken)
   {
     Channel<string> channel = Channel.CreateBounded<string>(new BoundedChannelOptions(ChannelCapacity)
@@ -83,10 +84,12 @@ app.MapGet("/stream", (
         await Task.Delay(SlowConsumerDelayMs, enumeratorToken);
       }
 
-      yield return chunk;
+      yield return new SseItem<string>(chunk);
     }
 
     await producer;
+    enumeratorToken.ThrowIfCancellationRequested();
+    yield return new SseItem<string>(string.Empty, eventType: "completed");
   }
 
   return TypedResults.ServerSentEvents(StreamWithBackpressureAsync(cancellationToken));

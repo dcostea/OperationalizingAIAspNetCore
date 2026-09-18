@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using FakeChatClientTool;
+using RateLimiting;
 using Scalar.AspNetCore;
 using Serilog;
 using System.Threading.RateLimiting;
@@ -25,38 +26,39 @@ builder.Services.AddSingleton(serviceProvider =>
   return client;
 });
 
-builder.Services.AddChatClient(serviceProvider =>
-  serviceProvider.GetRequiredService<FakeChatClient>());
+builder.Services.AddChatClient(services =>
+{
+  return services.GetRequiredService<FakeChatClient>();
+});
 
 builder.Services.AddRateLimiter(options =>
 {
-  RateLimiting.RateLimiterOptions limiterOptions = builder.Configuration.GetSection("RateLimiterOptions")
-    .Get<RateLimiting.RateLimiterOptions>()!;
+  RateLimitingOptions limitingOptions = builder.Configuration.GetSection("RateLimitingOptions")
+    .Get<RateLimitingOptions>()!;
 
-  options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
   options.OnRejected = async (context, cancellationToken) =>
   {
     Log.Warning("[API RATE LIMIT] Request was rejected before the endpoint ran");
-    int? retryAfterSeconds = null;
+    context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+
     if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter))
     {
-      retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
-      context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.Value.ToString();
+      int retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
+      context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString();
     }
 
-    await context.HttpContext.Response.WriteAsJsonAsync(new
-    {
-      code = "api_rate_limit",
-      source = "api",
-      retry_after_seconds = retryAfterSeconds
-    }, cancellationToken);
+    await Results.Problem(
+      title: "The request was rejected by the API rate limit - the provider was not called.",
+      statusCode: StatusCodes.Status429TooManyRequests,
+      extensions: new Dictionary<string, object?> { ["source"] = "api" })
+      .ExecuteAsync(context.HttpContext);
   };
 
-  options.AddFixedWindowLimiter("fixed", fixedWindowOptions =>
+  // Add a fixed window rate limiter policy for /protected endpoint
+  options.AddFixedWindowLimiter("api-fixed-window", fixedWindowOptions =>
   {
-    fixedWindowOptions.PermitLimit = limiterOptions.PermitLimit;
-    fixedWindowOptions.Window = limiterOptions.Window;
-    fixedWindowOptions.QueueLimit = limiterOptions.QueueLimit;
+    fixedWindowOptions.PermitLimit = limitingOptions.PermitLimit;
+    fixedWindowOptions.Window = limitingOptions.Window;
   });
 });
 
@@ -66,16 +68,23 @@ WebApplication app = builder.Build();
 app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseRateLimiter();
+
 int httpRequestCount = 0;
 
 app.MapPost("/chat/unprotected", ChatAsync)
   .WithName("UnprotectedChat")
-  .WithSummary("Send a prompt without API-level rate limiting.");
+  .WithSummary("Call the provider without API-level rate limiting.")
+  .WithDescription("Excess requests reach the provider and return 429 with source: provider.")
+  .Produces(StatusCodes.Status200OK, contentType: "application/json")
+  .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
 app.MapPost("/chat/protected", ChatAsync)
   .WithName("ProtectedChat")
-  .WithSummary("Send a prompt with API-level rate limiting.")
-  .RequireRateLimiting("fixed");
+  .WithSummary("Reject excess requests before calling the provider.")
+  .WithDescription("Excess requests return 429 with Retry-After before the provider runs.")
+  .Produces(StatusCodes.Status200OK, contentType: "application/json")
+  .ProducesProblem(StatusCodes.Status429TooManyRequests)
+  .RequireRateLimiting("api-fixed-window");
 
 async Task<IResult> ChatAsync(
   [FromBody] ChatDomain.ChatRequest request,
@@ -90,10 +99,10 @@ async Task<IResult> ChatAsync(
   {
     ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] {Answer}",
-      httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] {Answer}",
+      httpRequestId, response.Text);
 
-    return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
+    return Results.Ok(new { answer = response.Text });
   }
   catch (ClientResultException exception) when (exception.Status == StatusCodes.Status429TooManyRequests)
   {
@@ -102,12 +111,11 @@ async Task<IResult> ChatAsync(
       httpRequestId,
       exception.Message);
 
-    return Results.Json(new
-    {
-      code = "provider_rate_limit",
-      source = "provider",
-      message = "The AI provider quota is exhausted."
-    }, statusCode: StatusCodes.Status429TooManyRequests);
+    return Results.Problem(
+      title: "The AI provider rejected the request with 429 Too Many Requests.",
+      detail: exception.Message,
+      statusCode: StatusCodes.Status429TooManyRequests,
+      extensions: new Dictionary<string, object?> { ["source"] = "provider" });
   }
   catch (ClientResultException exception)
   {
@@ -126,11 +134,6 @@ async Task<IResult> ChatAsync(
       statusCode: statusCode);
   }
 };
-
-app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
-    Results.Ok(fakeChatClient.GetStats()))
-  .WithName("Stats")
-  .WithSummary("Compare HTTP requests with provider calls to verify local rate limiting.");
 
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);
 

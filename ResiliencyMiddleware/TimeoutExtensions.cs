@@ -32,9 +32,7 @@ public static class TimeoutExtensions
         Timeout = timeout,
         OnTimeout = args =>
         {
-          logger?.LogWarning(
-            "[TIMEOUT] [504 Gateway Timeout] {Message}",
-            timeoutMessage);
+          logger?.LogWarning("[TIMEOUT] [504 Gateway Timeout] {Message}", timeoutMessage);
           return ValueTask.CompletedTask;
         }
       })

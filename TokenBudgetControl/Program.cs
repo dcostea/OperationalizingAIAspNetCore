@@ -1,11 +1,9 @@
-using System.ClientModel;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using FakeChatClientTool;
+using CostControlMiddleware;
 using Scalar.AspNetCore;
 using Serilog;
-using ResiliencyMiddleware;
 using TokenBudgetControl;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -23,31 +21,19 @@ builder.Services.AddSingleton(serviceProvider =>
   return fakeChatClient;
 });
 
-// The earlier RateLimiting lesson acquired one permit per incoming HTTP request. This lesson
-// uses the same fixed-window idea for provider-bound work, acquiring a variable number of
-// permits from estimated chat-token cost. Exact hits bypass output setup, that budget, and
-// the provider; semantic lookup is omitted so embedding spend does not obscure the result.
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   TokenBudgetOptions options = configuration.GetSection("TokenBudgetOptions")
     .Get<TokenBudgetOptions>()!;
-
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
 
   return services.GetRequiredService<FakeChatClient>()
     .AsBuilder()
-      .UseExactPromptCache(
-        options.CacheDuration,
-        loggerFactory.CreateLogger("Cost.ExactPromptCache"))
-      .UseOutputLimit(
-        options.MaxOutputTokens,
-        loggerFactory.CreateLogger("Cost.OutputLimit"))
       .UseTokenBudget(
         options.TokensPerWindow,
         options.Window,
-        options.MaxOutputTokens,
-        options.QueueLimit,
+        options.EstimatedOutputTokens,
         loggerFactory.CreateLogger("Cost.TokenBudget"))
     .Build();
 });
@@ -62,7 +48,6 @@ int httpRequestCount = 0;
 app.MapPost("/chat", async (
   [FromBody] ChatDomain.ChatRequest request,
   IChatClient chatClient,
-  HttpContext httpContext,
   CancellationToken cancellationToken) =>
 {
   int httpRequestId = Interlocked.Increment(ref httpRequestCount);
@@ -78,65 +63,24 @@ app.MapPost("/chat", async (
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
-  catch (RateLimitRejectedException exception)
+  catch (TokenBudgetRejectedException exception)
   {
     Log.Warning(
-      "[HTTP RESPONSE #{HttpRequestId}] [429 Too Many Requests] Rejected locally — {Message}",
-      httpRequestId,
-      exception.Message);
-
-    int? retryAfterSeconds = null;
-    if (exception.RetryAfter is TimeSpan retryAfter)
-    {
-      retryAfterSeconds = (int)Math.Ceiling(retryAfter.TotalSeconds);
-      httpContext.Response.Headers.RetryAfter = retryAfterSeconds.Value.ToString();
-    }
-
-    return Results.Problem(
-      title: "The request was rejected by the local chat-token budget - the provider was not called.",
-      detail: exception.Message,
-      statusCode: StatusCodes.Status429TooManyRequests,
-      extensions: new Dictionary<string, object?>
-      {
-        ["retryAfterSeconds"] = retryAfterSeconds
-      });
-  }
-  catch (ClientResultException exception) when (exception.Status == StatusCodes.Status429TooManyRequests)
-  {
-    Log.Error(
-      "[HTTP RESPONSE #{HttpRequestId}] [429 Too Many Requests] Rejected by provider — {Message}",
+      "[HTTP RESPONSE #{HttpRequestId}] [429 Too Many Requests] Rejected by API token budget — {Message}",
       httpRequestId,
       exception.Message);
 
     return Results.Problem(
-      title: "The AI provider rejected the request - provider quota exhausted.",
+      title: "The request was rejected by the API chat-token budget - the provider was not called.",
       detail: exception.Message,
       statusCode: StatusCodes.Status429TooManyRequests);
   }
-  catch (ClientResultException exception)
-  {
-    int statusCode = exception.Status > 0
-      ? exception.Status
-      : StatusCodes.Status500InternalServerError;
-    Log.Error(
-      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Provider failed — {Message}",
-      httpRequestId,
-      $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
-      exception.Message);
-
-    return Results.Problem(
-      title: "The AI provider call failed.",
-      detail: exception.Message,
-      statusCode: statusCode);
-  }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt through exact caching, output limiting, and local chat-token controls.");
-
-app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
-    Results.Ok(fakeChatClient.GetStats()))
-  .WithName("Stats")
-  .WithSummary("Compare HTTP requests with provider calls to observe exact-cache bypass and local chat-token rejection.");
+  .WithSummary("Reserve estimated chat tokens before provider work.")
+  .WithDescription("Exhausted token budgets return 429 before the provider runs.")
+  .Produces(StatusCodes.Status200OK, contentType: "application/json")
+  .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
 Log.Information("[CHAT CLIENT: FakeChatClient]");
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);

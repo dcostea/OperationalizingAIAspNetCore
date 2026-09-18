@@ -1,36 +1,37 @@
 <Solution>
   <Folder Name="/Module01/" />
-  <Folder Name="/Module01/Clip02/">
+  <Folder Name="/Module01/Clip03/">
     <Project Path="NoResiliency/NoResiliency.csproj" />
     <Project Path="WebApiBasic/WebApiBasic.csproj" />
   </Folder>
-  <Folder Name="/Module01/Clip04/">
+  <Folder Name="/Module01/Clip06/">
     <Project Path="ResiliencyTimeout/ResiliencyTimeout.csproj" />
   </Folder>
-  <Folder Name="/Module01/Clip05/">
+  <Folder Name="/Module01/Clip08/">
     <Project Path="ResiliencyTimeoutRetry/ResiliencyTimeoutRetry.csproj" />
   </Folder>
-  <Folder Name="/Module01/Clip06/">
+  <Folder Name="/Module01/Clip10/">
     <Project Path="ResiliencyTimeoutRetryCircuitBreaker/ResiliencyTimeoutRetryCircuitBreaker.csproj" />
   </Folder>
-  <Folder Name="/Module01/Clip07/">
+  <Folder Name="/Module01/Clip12/">
     <Project Path="ResiliencyTimeoutRetryCircuitBreakerFallback/ResiliencyTimeoutRetryCircuitBreakerFallback.csproj" />
   </Folder>
   <Folder Name="/Module02/" />
-  <Folder Name="/Module02/Clip01/">
+  <Folder Name="/Module02/Clip02/">
     <Project Path="RateLimiting/RateLimiting.csproj" />
   </Folder>
-  <Folder Name="/Module02/Clip02/">
-    <Project Path="SemanticPromptCache/SemanticPromptCache.csproj" />
-  </Folder>
-  <Folder Name="/Module02/Clip03/">
+  <Folder Name="/Module02/Clip04/">
     <Project Path="TokenBudgetControl/TokenBudgetControl.csproj" />
   </Folder>
-  <Folder Name="/Module02/Clip04/">
+  <Folder Name="/Module02/Clip06/">
+    <Project Path="ResponseCache/ResponseCache.csproj" />
+    <Project Path="SemanticResponseCache/SemanticResponseCache.csproj" />
+  </Folder>
+  <Folder Name="/Module02/Clip08/">
     <Project Path="ChatContextReduction/ChatContextReduction.csproj" />
   </Folder>
-  <Folder Name="/Module02/Clip05/">
-    <Project Path="MinimalRag/RagContextControl.csproj" />
+  <Folder Name="/Module02/Clip10/">
+    <Project Path="RagContextControl/RagContextControl.csproj" />
   </Folder>
   <Folder Name="/Module03/" />
   <Folder Name="/Module03/Clip01/">
@@ -62,6 +63,7 @@
   </Folder>
   <Folder Name="/Shared/">
     <Project Path="ChatDomain/ChatDomain.csproj" />
+    <Project Path="CostControlMiddleware/CostControlMiddleware.csproj" />
     <Project Path="FakeChatClientTool/FakeChatClientTool.csproj" />
     <Project Path="ResiliencyMiddleware/ResiliencyMiddleware.csproj" />
     <Project Path="SharedBehavior.Tests/SharedBehavior.Tests.csproj" />

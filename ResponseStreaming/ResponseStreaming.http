@@ -1,6 +1,0 @@
-@AgentStreaming_HostAddress = http://localhost:5099
-
-GET {{AgentStreaming_HostAddress}}/stream?message=Explain%20why%20cancellation%20matters%20for%20streaming%20APIs.
-Accept: text/event-stream
-
-###

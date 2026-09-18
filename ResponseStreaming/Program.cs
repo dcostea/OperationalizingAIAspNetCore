@@ -2,6 +2,7 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
+using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -29,16 +30,19 @@ app.MapGet("/stream", (
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
-  async IAsyncEnumerable<string> StreamTextAsync([EnumeratorCancellation] CancellationToken ct)
+  async IAsyncEnumerable<SseItem<string>> StreamTextAsync([EnumeratorCancellation] CancellationToken ct)
   {
     await foreach (ChatResponseUpdate update in chatClient.GetStreamingResponseAsync(
       [new(ChatRole.User, message)], cancellationToken: ct))
     {
       if (!string.IsNullOrEmpty(update.Text))
       {
-        yield return update.Text;
+        yield return new SseItem<string>(update.Text);
       }
     }
+
+    ct.ThrowIfCancellationRequested();
+    yield return new SseItem<string>(string.Empty, eventType: "completed");
   }
 
   return TypedResults.ServerSentEvents(StreamTextAsync(cancellationToken));
