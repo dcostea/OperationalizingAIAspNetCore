@@ -58,17 +58,16 @@ app.MapPost("/chat", async (
   {
     ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
       cancellationToken: cancellationToken);
-    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] [FINISH REASON: {FinishReason}] {Answer}",
-      httpRequestId, response.FinishReason?.ToString().ToLowerInvariant(), response.Text);
+    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] {Answer}",
+      httpRequestId, response.Text);
 
     return Results.Ok(new { answer = response.Text, finish_reason = response.FinishReason });
   }
   catch (TokenBudgetRejectedException exception)
   {
     Log.Warning(
-      "[HTTP RESPONSE #{HttpRequestId}] [429 Too Many Requests] Rejected by API token budget — {Message}",
-      httpRequestId,
-      exception.Message);
+      "[HTTP RESPONSE #{HttpRequestId}] [429] TOKEN BUDGET REJECTED — provider skipped",
+      httpRequestId);
 
     return Results.Problem(
       title: "The request was rejected by the API chat-token budget - the provider was not called.",
@@ -77,7 +76,6 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Reserve estimated chat tokens before provider work.")
   .WithDescription("Exhausted token budgets return 429 before the provider runs.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json")
   .ProducesProblem(StatusCodes.Status429TooManyRequests);

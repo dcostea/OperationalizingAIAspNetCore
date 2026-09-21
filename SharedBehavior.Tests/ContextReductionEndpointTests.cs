@@ -95,55 +95,6 @@ public sealed class ContextReductionEndpointTests
     AssertSentMessages(final, answerInput);
   }
 
-  [Theory]
-  [InlineData("Unreduced")]
-  [InlineData("Trimmed")]
-  [InlineData("Summarized")]
-  public async Task Reset_ClearsOnlySelectedModeAndNextRequestSendsOneMessage(string selectedMode)
-  {
-    string modeName = selectedMode.ToLowerInvariant();
-    TrackingChatClient provider = new();
-    await using ContextFactory factory = new(provider);
-    using HttpClient client = factory.CreateClient();
-    string[] modes = ["unreduced", "trimmed", "summarized"];
-    foreach (string mode in modes)
-    {
-      JsonElement seeded = await SendAsync(client, mode, $"{mode} history");
-      Assert.Equal(1, seeded.GetProperty("sentMessageCount").GetInt32());
-      Assert.Equal(2, seeded.GetProperty("storedMessageCount").GetInt32());
-    }
-
-    using HttpResponseMessage response = await client.DeleteAsync($"/chat/{selectedMode}");
-    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    JsonElement reset = await response.Content.ReadFromJsonAsync<JsonElement>();
-    Assert.Equal(2, reset.EnumerateObject().Count());
-    Assert.Equal(modeName, reset.GetProperty("mode").GetString());
-    Assert.Equal(2, reset.GetProperty("removedMessageCount").GetInt32());
-
-    using HttpResponseMessage emptyReset = await client.DeleteAsync($"/chat/{selectedMode}");
-    Assert.Equal(HttpStatusCode.OK, emptyReset.StatusCode);
-    JsonElement empty = await emptyReset.Content.ReadFromJsonAsync<JsonElement>();
-    Assert.Equal(0, empty.GetProperty("removedMessageCount").GetInt32());
-    Assert.Equal(3, provider.GenerationCallCount);
-
-    JsonElement fresh = await SendAsync(client, modeName, "fresh turn");
-    Assert.Equal(new MessageSnapshot(ChatRole.User, "fresh turn"), Assert.Single(provider.Calls[^1]));
-    Assert.Equal(1, fresh.GetProperty("sentMessageCount").GetInt32());
-    Assert.Equal(2, fresh.GetProperty("storedMessageCount").GetInt32());
-    AssertSentMessages(fresh, provider.Calls[^1]);
-
-    foreach (string mode in modes.Where(mode => mode != modeName))
-    {
-      JsonElement retained = await SendAsync(client, mode, "next turn");
-      Assert.Equal(3, provider.Calls[^1].Length);
-      Assert.Equal($"{mode} history", provider.Calls[^1][0].Text);
-      Assert.Equal(4, retained.GetProperty("storedMessageCount").GetInt32());
-      AssertSentMessages(retained, provider.Calls[^1]);
-    }
-
-    Assert.Equal(6, provider.GenerationCallCount);
-  }
-
   [Fact]
   public async Task Unreduced_FailedProviderCallDoesNotCommitPendingTurn()
   {
@@ -155,7 +106,7 @@ public sealed class ContextReductionEndpointTests
     InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
     {
       using HttpResponseMessage response = await client.PostAsJsonAsync(
-        "/chat/unreduced", new ChatDomain.ChatRequest("failed turn"));
+        "/chat/unreduced", new ChatDomain.ChatRequest("failed turn"), cancellationToken: TestContext.Current.CancellationToken);
     });
 
     Assert.Equal("Configured provider failure.", exception.Message);
@@ -199,40 +150,25 @@ public sealed class ContextReductionEndpointTests
   }
 
   [Fact]
-  public async Task Reset_UndefinedModeDoesNotClearAnyHistory()
-  {
-    TrackingChatClient provider = new();
-    await using ContextFactory factory = new(provider);
-    using HttpClient client = factory.CreateClient();
-    await SendAsync(client, "unreduced", "retained turn");
-
-    using HttpResponseMessage response = await client.DeleteAsync("/chat/999");
-    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    JsonElement next = await SendAsync(client, "unreduced", "next turn");
-    Assert.Equal(4, next.GetProperty("storedMessageCount").GetInt32());
-    Assert.Equal("retained turn", provider.Calls[^1][0].Text);
-    Assert.Equal(2, provider.GenerationCallCount);
-  }
-
-  [Fact]
-  public async Task ScalarAndOpenApi_DescribeMessageOnlyRequestsAndModeOnlyReset()
+  public async Task ScalarAndOpenApi_DescribeMessageOnlyRequests()
   {
     TrackingChatClient provider = new();
     await using ContextFactory factory = new(provider);
     using HttpClient client = factory.CreateClient();
 
-    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1");
+    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, scalar.StatusCode);
     Assert.Equal("text/html", scalar.Content.Headers.ContentType?.MediaType);
-    Assert.Contains("openapi/v1.json", await scalar.Content.ReadAsStringAsync());
+    Assert.Contains("openapi/v1.json", await scalar.Content.ReadAsStringAsync(cancellationToken: TestContext.Current.CancellationToken));
 
-    using HttpResponseMessage openApi = await client.GetAsync("/openapi/v1.json");
+    using HttpResponseMessage openApi = await client.GetAsync("/openapi/v1.json", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
-    JsonElement document = await openApi.Content.ReadFromJsonAsync<JsonElement>();
+    JsonElement document = await openApi.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
     JsonElement paths = document.GetProperty("paths");
     foreach (string mode in new[] { "unreduced", "trimmed", "summarized" })
     {
       JsonElement operation = paths.GetProperty($"/chat/{mode}").GetProperty("post");
+      Assert.False(operation.TryGetProperty("summary", out _));
       JsonElement schema = operation.GetProperty("requestBody").GetProperty("content")
         .GetProperty("application/json").GetProperty("schema");
       string schemaName = schema.GetProperty("$ref").GetString()!.Split('/')[^1];
@@ -241,11 +177,13 @@ public sealed class ContextReductionEndpointTests
       Assert.True(operation.GetProperty("responses").TryGetProperty("200", out _));
     }
 
-    JsonElement reset = paths.GetProperty("/chat/{mode}").GetProperty("delete");
-    JsonElement parameter = Assert.Single(reset.GetProperty("parameters").EnumerateArray());
-    Assert.Equal("mode", parameter.GetProperty("name").GetString());
-    Assert.Equal("Send sequential messages and inspect the complete history sent to the provider.",
+    Assert.False(paths.TryGetProperty("/chat/{mode}", out _));
+    Assert.Equal("Send the latest message with full history. Inspect sentMessages; storedMessageCount includes the new answer. Use one sequential caller.",
       paths.GetProperty("/chat/unreduced").GetProperty("post").GetProperty("description").GetString());
+    Assert.Equal("Send the latest message with recent history. Inspect sentMessages; full history stays stored. Trimming needs no extra model call.",
+      paths.GetProperty("/chat/trimmed").GetProperty("post").GetProperty("description").GetString());
+    Assert.Equal("Summarize older history when the threshold is exceeded, using an extra model call before the answer. Inspect sentMessages; full history stays stored.",
+      paths.GetProperty("/chat/summarized").GetProperty("post").GetProperty("description").GetString());
     Assert.DoesNotContain("conversationId", document.GetRawText());
     Assert.Equal(0, provider.GenerationCallCount);
   }
@@ -266,7 +204,7 @@ public sealed class ContextReductionEndpointTests
 
   private static void AssertSentMessages(JsonElement result, MessageSnapshot[] actual)
   {
-    JsonElement[] reported = result.GetProperty("sentMessages").EnumerateArray().ToArray();
+    JsonElement[] reported = [.. result.GetProperty("sentMessages").EnumerateArray()];
     Assert.Equal(actual.Length, result.GetProperty("sentMessageCount").GetInt32());
     Assert.Equal(actual.Length, reported.Length);
     for (int index = 0; index < actual.Length; index++)

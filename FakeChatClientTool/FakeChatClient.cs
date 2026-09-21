@@ -187,9 +187,10 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
       case FakeChatClientScenario.RequestRateLimited:
         if (ShouldRateLimitRequest())
         {
+          int requestLimitForWindow = GetRequestLimitForWindow();
           throw CreateProviderException(
             status: 429,
-            message: $"Rate limit reached for requests. Limit: {options.RequestLimitPerMinute} requests per minute.");
+            message: $"Rate limit reached for requests. Effective limit: {requestLimitForWindow} requests per {options.RequestEvaluationWindowSeconds}-second evaluation window (configured rate: {options.RequestLimitPerMinute} requests per minute).");
         }
         break;
 
@@ -251,12 +252,12 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 
       _callsInCurrentRequestWindow++;
 
-      int requestLimitForWindow = Math.Max(1,
-        (int)Math.Floor(options.RequestLimitPerMinute * (options.RequestEvaluationWindowSeconds / 60d)));
-
-      return options.RequestLimitPerMinute > 0 && _callsInCurrentRequestWindow > requestLimitForWindow;
+      return options.RequestLimitPerMinute > 0 && _callsInCurrentRequestWindow > GetRequestLimitForWindow();
     }
   }
+
+  private int GetRequestLimitForWindow() => Math.Max(1,
+    (int)Math.Floor(options.RequestLimitPerMinute * (options.RequestEvaluationWindowSeconds / 60d)));
 
   private bool ShouldRateLimitTokens(int totalEstimatedTokensForRequest)
   {

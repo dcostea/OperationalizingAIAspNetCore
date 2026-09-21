@@ -104,7 +104,7 @@ public sealed class RagContextControlTests
       Assert.Equal(0, retriever.TotalFactCount);
       Task<bool>[] duplicates = [.. Enumerable.Range(0, 8)
         .Select(_ => retriever.IngestAsync(new RagFact("a", "Replacement fact."), CancellationToken.None))];
-      bool[] results = await Task.WhenAll(duplicates).WaitAsync(TimeSpan.FromSeconds(5));
+      bool[] results = await Task.WhenAll(duplicates).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
       Assert.All(results, result => Assert.False(result));
       Assert.Equal(2, embeddings.GenerationCallCount);
       Assert.Equal(0, retriever.TotalFactCount);
@@ -228,9 +228,7 @@ public sealed class RagContextControlTests
     public void Dispose() { }
   }
 
-  // Deterministic keyword-projection stub so retriever mechanics (threshold
-  // filtering, Top-K bounding, ordering) can be tested offline without a
-  // real embedding provider.
+  // Keyword vectors test retrieval mechanics offline, not real embedding quality.
   private sealed class StubEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
   {
     private static readonly string[][] KeywordDimensions =

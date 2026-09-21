@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI.Evaluation;
 using Microsoft.Extensions.AI.Evaluation.Quality;
 using Microsoft.Extensions.Configuration;
 using OpenAI;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace AIBehaviorEvaluations;
@@ -49,6 +50,16 @@ public sealed class RealOpenAIEvaluationTests
 public sealed class RealOpenAIFactAttribute : FactAttribute
 {
   public RealOpenAIFactAttribute()
+  {
+    IConfiguration configuration = CreateConfiguration();
+    if (string.IsNullOrWhiteSpace(configuration["OpenAI:ApiKey"]) ||
+        string.IsNullOrWhiteSpace(configuration["OpenAI:ModelId"]))
+    {
+      Skip = "Set OpenAI:ApiKey and OpenAI:ModelId to run the opt-in real-provider evaluation.";
+    }
+  }
+
+  public RealOpenAIFactAttribute([CallerFilePath] string? sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = -1) : base(sourceFilePath, sourceLineNumber)
   {
     IConfiguration configuration = CreateConfiguration();
     if (string.IsNullOrWhiteSpace(configuration["OpenAI:ApiKey"]) ||

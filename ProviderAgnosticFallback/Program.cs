@@ -59,7 +59,7 @@ app.MapPost("/chat", async (
   return Results.Ok(new { answer = response.Text, provider });
 })
   .WithName("ProviderAgnosticFallbackChat")
-  .WithSummary("Use OpenAI normally and fall back to Ollama for eligible transient failures.");
+  .WithDescription("Returns a response from the primary chat client, falling back to secondary clients if necessary.");
 
 Log.Information("[PRIMARY CHAT CLIENT: OpenAI] [SECONDARY CHAT CLIENT: Ollama]");
 

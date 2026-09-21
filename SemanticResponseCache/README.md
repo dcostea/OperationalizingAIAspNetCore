@@ -23,11 +23,21 @@ dotnet run --project .\SemanticResponseCache\SemanticResponseCache.csproj
 | --- | --- | --- |
 | 1. Miss | `Explain exponential backoff` | `EXACT MISS`, `SEMANTIC MISS`, then `ITEM CACHED` in the console |
 | 2. Exact hit | Repeat the exact same text | `EXACT HIT` in the console; neither embedding nor chat work |
-| 3. Candidate semantic hit | `How do retry delays grow exponentially?` | If similarity meets the threshold, the original answer is returned and `SEMANTIC HIT` reports the similarity; no chat call |
+| 3. Candidate reuse | `How do retry delays grow exponentially?` | If similarity meets the threshold, the original answer is returned and `THRESHOLD MATCH` reports the similarity; no chat call |
 
-The logs use the `[SEMANTIC RESPONSE CACHE]` prefix. `EXACT MISS` explicitly announces embedding work; `SEMANTIC MISS` announces a chat-provider call; `ITEM CACHED` confirms insertion and shows the expiry duration. Scalar and Serilog are the whole demonstration: no `/stats` endpoint or stress script is needed.
+Logs use `[SEMANTIC RESPONSE CACHE]` between `[HTTP REQUEST #n]` and `[HTTP RESPONSE #n]`; hits still get an HTTP request number. `EXACT MISS` announces embedding work; `SEMANTIC MISS` shows the best similarity (`none` for an empty cache), threshold, and a chat call. `ITEM CACHED` shows the expiry duration. `THRESHOLD MATCH` shows similarity >= threshold and skips chat, not the embedding already generated. It is a semantic cache hit, not proof of answer equivalence. Scalar and Serilog are the whole demonstration: no `/stats` endpoint or stress script is needed.
 
-**Rehearse the paraphrase.** Real similarity scores depend on the embedding model and input. A miss is a valid outcome; do not promise a hit, relabel a miss, or lower the threshold merely to force the recording. Complete the sequence before the five-minute expiry.
+Three safe-use variants to rehearse (restart before each pair):
+
+| Cached prompt | Candidate prompt |
+| --- | --- |
+| `Explain exponential backoff` | `How do retry delays grow exponentially?` |
+| `What is an API rate limit?` | `Explain API request rate limiting` |
+| `Why use a circuit breaker?` | `What problem does the circuit breaker pattern solve?` |
+
+Then demonstrate the unsafe counterexample: cache `I am from Tokyo`, followed by `I am from Osaka`. The texts can exceed the threshold even though the city changes the answer. If they match, the second response incorrectly echoes Tokyo: similarity is not answer equivalence. This sample deliberately has no answer-equivalence guard.
+
+**Rehearse each pair.** Real similarity scores depend on the embedding model and input. A miss is a valid outcome; do not promise a match, relabel a miss, or lower the threshold merely to force the recording. Complete each sequence before the five-minute expiry.
 
 ## Read the flow
 
@@ -42,8 +52,8 @@ The logs use the `[SEMANTIC RESPONSE CACHE]` prefix. `EXACT MISS` explicitly ann
 
 - Both cache samples assume one user text message with fixed provider settings. They do not handle varying options, histories, or nontext input as separate cache keys. Failed, cancelled, truncated, filtered, and blank responses are not stored.
 - These endpoints use non-streaming calls. With `getStreamingResponseFunc: null`, the builder implements streaming through the non-streaming delegate, not by forwarding to provider streaming.
-- Every exact miss generates an embedding, including when the cache is empty. Semantic hits therefore avoid chat work, not all provider work.
-- A semantic hit does not insert a new exact entry for the paraphrase. Repeating it still requires an embedding and does not restart the original answer's expiry.
+- Every exact miss generates an embedding, including when the cache is empty. Threshold matches therefore avoid chat work, not all provider work.
+- A threshold match does not insert a new exact entry for the paraphrase. Repeating it still requires an embedding and does not restart the original answer's expiry.
 - Similarity is not proof that two prompts should share an answer; production reuse needs domain-specific safety rules.
 - Use one sequential demo caller and wait for each response. The singleton cache uses an unsynchronized list; concurrent access is not supported. There is no vector database, distributed coordination, tenant isolation, or capacity policy.
 

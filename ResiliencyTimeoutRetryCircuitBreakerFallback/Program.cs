@@ -126,7 +126,7 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the protected IChatClient.")
+  .WithDescription("Returns a response from the primary chat client, with resiliency strategies configured.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json")
   .ProducesProblem(StatusCodes.Status500InternalServerError);
 
@@ -139,7 +139,7 @@ app.MapGet("/stats", (
       Secondary = secondary.GetStats()
     }))
   .WithName("Stats")
-  .WithSummary("Read call statistics for both providers.")
+  .WithDescription("Returns statistics for the primary and secondary chat clients.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 app.Run();

@@ -10,13 +10,9 @@ namespace CostControlMiddleware;
 public static class ExactResponseCacheExtensions
 {
   /// <summary>
-  /// Adds an exact response cache to the chat client builder.
+  /// Caches completed answer text by exact prompt, with absolute expiry.
+  /// Assumes one user text message and fixed chat options.
   /// </summary>
-  /// <param name="builder"></param>
-  /// <param name="cache"></param>
-  /// <param name="cacheDuration"></param>
-  /// <param name="logger"></param>
-  /// <returns></returns>
   public static ChatClientBuilder UseExactResponseCache(
     this ChatClientBuilder builder,
     IMemoryCache cache,
@@ -31,14 +27,14 @@ public static class ExactResponseCacheExtensions
 
         if (cache.TryGetValue(prompt, out string? cachedAnswer))
         {
-          logger?.LogInformation("[RESPONSE CACHE] HIT — provider call skipped.");
+          logger?.LogInformation("[RESPONSE CACHE] HIT — chat skipped.");
           return new ChatResponse(new ChatMessage(ChatRole.Assistant, cachedAnswer))
           {
             FinishReason = ChatFinishReason.Stop
           };
         }
 
-        logger?.LogInformation("[RESPONSE CACHE] MISS — calling provider.");
+        logger?.LogInformation("[RESPONSE CACHE] MISS — calling chat client.");
 
         ChatResponse response = await innerClient.GetResponseAsync(messageList, options, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();

@@ -24,17 +24,17 @@ public sealed class ResponseCacheEndpointTests
     Assert.Empty(factory.Services.GetServices<IEmbeddingGenerator<string, Embedding<float>>>());
     Assert.Equal(0, provider.GetStats().TotalCalls);
 
-    using HttpResponseMessage first = await firstClient.PostAsJsonAsync("/chat", new { message = "explain retries" });
+    using HttpResponseMessage first = await firstClient.PostAsJsonAsync("/chat", new { message = "explain retries" }, cancellationToken: TestContext.Current.CancellationToken);
     await AssertChatResponseAsync(first, "explain retries");
     FakeChatClientStats afterFirst = provider.GetStats();
     Assert.Equal(1, afterFirst.TotalCalls);
     Assert.Equal(1, afterFirst.SuccessfulCalls);
 
-    using HttpResponseMessage exact = await secondClient.PostAsJsonAsync("/chat", new { message = "explain retries" });
+    using HttpResponseMessage exact = await secondClient.PostAsJsonAsync("/chat", new { message = "explain retries" }, cancellationToken: TestContext.Current.CancellationToken);
     await AssertChatResponseAsync(exact, "explain retries");
     Assert.Equal(afterFirst, provider.GetStats());
 
-    using HttpResponseMessage paraphrase = await firstClient.PostAsJsonAsync("/chat", new { message = "describe retries" });
+    using HttpResponseMessage paraphrase = await firstClient.PostAsJsonAsync("/chat", new { message = "describe retries" }, cancellationToken: TestContext.Current.CancellationToken);
     await AssertChatResponseAsync(paraphrase, "describe retries");
     Assert.Equal(2, provider.GetStats().TotalCalls);
     Assert.Equal(2, provider.GetStats().SuccessfulCalls);
@@ -52,7 +52,7 @@ public sealed class ResponseCacheEndpointTests
 
     for (int call = 1; call <= 2; call++)
     {
-      using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = "explain retries" });
+      using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = "explain retries" }, cancellationToken: TestContext.Current.CancellationToken);
       await AssertChatResponseAsync(response, answer);
       Assert.Equal(call, provider.GetStats().TotalCalls);
     }
@@ -65,18 +65,19 @@ public sealed class ResponseCacheEndpointTests
     using HttpClient client = factory.CreateClient();
     FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
 
-    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1");
+    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, scalar.StatusCode);
     Assert.Equal("text/html", scalar.Content.Headers.ContentType?.MediaType);
-    Assert.Contains("openapi/v1.json", await scalar.Content.ReadAsStringAsync());
+    Assert.Contains("openapi/v1.json", await scalar.Content.ReadAsStringAsync(cancellationToken: TestContext.Current.CancellationToken));
 
-    using HttpResponseMessage openApi = await client.GetAsync("/openapi/v1.json");
+    using HttpResponseMessage openApi = await client.GetAsync("/openapi/v1.json", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
-    JsonElement document = await openApi.Content.ReadFromJsonAsync<JsonElement>();
+    JsonElement document = await openApi.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
     JsonElement paths = document.GetProperty("paths");
     JsonElement operation = paths.GetProperty("/chat").GetProperty("post");
-    Assert.Equal("Reuse a cached answer for an identical prompt.", operation.GetProperty("summary").GetString());
-    Assert.Equal("Repeat a prompt and inspect the MISS, ITEM CACHED, and HIT console logs.",
+    Assert.Equal("Chat", operation.GetProperty("operationId").GetString());
+    Assert.False(operation.TryGetProperty("summary", out _));
+    Assert.Equal("Repeat identical text: MISS calls the fake chat client, ITEM CACHED stores the answer, and HIT skips chat work. No real AI calls.",
       operation.GetProperty("description").GetString());
     Assert.True(operation.GetProperty("responses").TryGetProperty("200", out _));
     Assert.False(paths.TryGetProperty("/stats", out _));

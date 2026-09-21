@@ -92,6 +92,6 @@ app.MapPost("/chat", async (
   });
 })
   .WithName("ObservedChat")
-  .WithSummary("Send a prompt through an OpenTelemetry-instrumented IChatClient.");
+  .WithDescription("Send a message to the observed chat client and receive a response. Use the 'scenario' query parameter to trigger demo scenarios (e.g., 'error' or 'fallback').");
 
 app.Run();

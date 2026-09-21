@@ -12,9 +12,9 @@ public sealed class FakeChatClientTests
     FakeChatClient client = new(new FakeChatClientOptions(StreamingChunkDelayMs: 0));
     ChatMessage[] messages = [new(ChatRole.User, "stream this deterministic response")];
 
-    ChatResponse response = await client.GetResponseAsync(messages);
+    ChatResponse response = await client.GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
     List<ChatResponseUpdate> updates = [];
-    await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages))
+    await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken))
     {
       updates.Add(update);
     }
@@ -52,7 +52,7 @@ public sealed class FakeChatClientTests
   {
     FakeChatClient client = new(new FakeChatClientOptions());
 
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("hello", response.Text);
   }
@@ -65,7 +65,7 @@ public sealed class FakeChatClientTests
       Randomness: 1));
 
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(500, exception.Status);
     Assert.Null(exception.ErrorCode);
@@ -81,14 +81,16 @@ public sealed class FakeChatClientTests
       RequestLimitPerMinute: 1,
       RequestEvaluationWindowSeconds: 60));
 
-    await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(429, exception.Status);
     Assert.Null(exception.ErrorCode);
     Assert.False(exception.Data.Contains(FakeClientResultException.ErrorCodeDataKey));
     Assert.DoesNotContain("429 Too Many Requests", exception.Message);
+    Assert.Contains("Effective limit: 1 requests per 60-second evaluation window", exception.Message);
+    Assert.Contains("configured rate: 1 requests per minute", exception.Message);
 
     FakeChatClientStats stats = client.GetStats();
     Assert.Equal(2, stats.TotalCalls);
@@ -107,12 +109,12 @@ public sealed class FakeChatClientTests
       RequestLimitPerMinute: 1,
       RequestEvaluationWindowSeconds: 1));
 
-    await Task.Delay(TimeSpan.FromMilliseconds(750));
-    await client.GetResponseAsync([new(ChatRole.User, "hello")]);
-    await Task.Delay(TimeSpan.FromMilliseconds(400));
+    await Task.Delay(TimeSpan.FromMilliseconds(750), cancellationToken: TestContext.Current.CancellationToken);
+    await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
+    await Task.Delay(TimeSpan.FromMilliseconds(400), cancellationToken: TestContext.Current.CancellationToken);
 
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(429, exception.Status);
   }
@@ -125,9 +127,9 @@ public sealed class FakeChatClientTests
       TokenLimit: 4,
       TokenEvaluationWindow: TimeSpan.FromMinutes(1)));
 
-    await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
+    await client.GetResponseAsync([new(ChatRole.User, "12345678")], cancellationToken: TestContext.Current.CancellationToken);
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "12345678")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "12345678")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(429, exception.Status);
     Assert.Null(exception.ErrorCode);
@@ -150,12 +152,12 @@ public sealed class FakeChatClientTests
       TokenLimit: 2,
       TokenEvaluationWindow: TimeSpan.FromSeconds(1)));
 
-    await Task.Delay(TimeSpan.FromMilliseconds(750));
-    await client.GetResponseAsync([new(ChatRole.User, "1234")]);
-    await Task.Delay(TimeSpan.FromMilliseconds(400));
+    await Task.Delay(TimeSpan.FromMilliseconds(750), cancellationToken: TestContext.Current.CancellationToken);
+    await client.GetResponseAsync([new(ChatRole.User, "1234")], cancellationToken: TestContext.Current.CancellationToken);
+    await Task.Delay(TimeSpan.FromMilliseconds(400), cancellationToken: TestContext.Current.CancellationToken);
 
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "1234")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "1234")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(429, exception.Status);
   }
@@ -167,7 +169,7 @@ public sealed class FakeChatClientTests
       Scenario: FakeChatClientScenario.InsufficientQuota));
 
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(429, exception.Status);
     Assert.Equal("insufficient_quota", exception.ErrorCode);
@@ -181,7 +183,7 @@ public sealed class FakeChatClientTests
       Scenario: FakeChatClientScenario.ServiceUnavailable));
 
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(503, exception.Status);
     Assert.Null(exception.ErrorCode);
@@ -195,7 +197,7 @@ public sealed class FakeChatClientTests
       Scenario: FakeChatClientScenario.TruncatedResponse,
       TruncatedResponseCharacterLimit: 5));
 
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal(ChatFinishReason.Length, response.FinishReason);
     Assert.Equal(5, response.Text.Length);
@@ -208,7 +210,7 @@ public sealed class FakeChatClientTests
       Scenario: FakeChatClientScenario.ContentFilteredResponse));
 
     ChatResponse response = await client.GetResponseAsync(
-      [new(ChatRole.User, "filtered prompt")]);
+      [new(ChatRole.User, "filtered prompt")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal(ChatFinishReason.ContentFilter, response.FinishReason);
     Assert.Empty(response.Text);

@@ -2,13 +2,13 @@
 
 ## Course context
 
-Module 2, Clip 5 contributes to T03 by selecting external facts instead of sending an entire knowledge base. This is **retrieved input selection**, not a RAG introduction, document-ingestion system, or hard token budget. It complements the separate conversation-reduction lesson without composing the two pipelines.
+Module 2, Clip 5 (T03): select **external facts** instead of sending the whole knowledge base. This is input selection, not a hard token budget.
 
-The API stores fact embeddings locally, ranks them by cosine similarity for each question, filters with `MinimumSimilarity`, and keeps at most `TopK`. The returned fact list and `providerPrompt`, together with existing Serilog logs, make selection visible. No statistics endpoint or script is needed for the main lesson.
+The API ranks in-memory fact embeddings by cosine similarity, filters with `MinimumSimilarity`, and keeps at most `TopK`. Inspect `retrievedFacts`, `providerPrompt`, and `[HTTP REQUEST #n]`/`[HTTP RESPONSE #n]` Serilog logs. Numbers count chat handler entries, including failures, not ingestion. Requests are logged before retrieval; response logs follow successful chat calls. Restart resets numbering.
 
 ## Setup
 
-The folder, project, and assembly are named `RagContextControl`. Configure `OpenAI:ApiKey`, `OpenAI:ModelId`, and `OpenAI:EmbeddingModelId` with user secrets for `RagContextControl\RagContextControl.csproj`. Both embeddings and chat use real OpenAI services and incur cost. Keep credentials out of source and demo requests.
+Configure `OpenAI:ApiKey`, `OpenAI:ModelId`, and `OpenAI:EmbeddingModelId` with project user secrets. Embeddings and chat use **real OpenAI calls**, not `FakeChatClient`. Offline tests substitute deterministic clients and vectors. Keep credentials out of source and requests.
 
 From the repository root, run `dotnet run --project .\RagContextControl\RagContextControl.csproj`. Open Scalar at `https://localhost:49322/scalar` with a trusted development certificate, or `http://localhost:49323/scalar`. Restart before the demonstration for an empty index.
 
@@ -24,30 +24,30 @@ Use `POST /ingest` with `id` and `text`, for example `{"id":"retries","text":"Re
 | `timeouts` | Each AI provider attempt needs a timeout so slow calls do not consume server resources indefinitely. |
 | `weather` | The sample weather station reports sunny conditions and a temperature of 24 degrees Celsius. |
 
-Each successful ingestion embeds one fact and returns HTTP 201 with its ID/text and `totalFactCount`. Reusing an ID returns HTTP 409 Conflict without embedding again or changing the original text, vector, or count. This also applies while the first ingestion for that ID is in progress. Failed or canceled embedding calls release the ID so ingestion can be retried. IDs are case-sensitive and unique only within this process; restarting clears the index. There is no need to narrate all ingestion output; prepare facts before the query comparison if that keeps the recording shorter.
+A new ID generates one embedding and returns **201** with `id`, `text`, and `totalFactCount`. An existing or in-progress ID returns **409**: no new embedding and no replacement, even if the text differs. Failed or canceled embedding calls release the ID for retry. IDs are case-sensitive; restart to clear the index. Blank IDs or text return **400**. `[INGEST]` logs show success or duplicates.
 
 ### 2. Inspect selected input, not just the generated answer
 
-In `POST /chat`, send `{"message":"How should retries handle transient failures?"}`. Inspect `retrievedFacts`, scores, `retrievedFactCount`, and `providerPrompt`. No more than two facts can be selected with the defaults; the entire three-fact index is not sent. The context log shows selected versus total fact count.
+Send `{"message":"How should retries handle transient failures?"}` to `POST /chat`. Inspect `retrievedFacts`, scores, `retrievedFactCount`, and `providerPrompt`. Defaults select at most two of the three facts; `[RAG #n] SELECTED` shows selected/total counts and context characters before calling chat.
 
-Then ask `Which database engine supports spatial indexes?`. If no fact reaches the threshold, the response shows an empty retrieved list and the prompt contains `No relevant facts were retrieved.` The model is instructed to acknowledge missing knowledge, but generated wording is not guaranteed. For a guaranteed **empty-index** branch demonstration, restart and query before ingesting; label this separately from threshold filtering.
+Then ask `Which database engine supports spatial indexes?`. If nothing meets the threshold, the list is empty and the prompt says `No relevant facts were retrieved.` **Chat still runs**; its instructions ask it to acknowledge missing knowledge. Wording is not guaranteed.
 
-Rehearse with the actual embedding model. Scores and matches are model-dependent; an unrelated question is a candidate for no matches, not a fixed assertion. Inspect the evidence rather than altering the threshold merely to force a desired take. No script or counter detour is required.
+Matches depend on the real embedding model. Rehearse without changing the threshold just to force a result. For guaranteed no context, restart and query an empty index; distinguish that from threshold filtering.
 
 ## Defaults and boundaries
 
 `RagOptions` remains `TopK = 2` and `MinimumSimilarity = 0.78`. The threshold is inclusive; qualifying facts are ordered by descending score, with source ID as a deterministic tie-breaker.
 
-- **Top-K bounds fact count, not characters or tokens.** Two large facts can still produce a very large prompt. The question, source labels, delimiters, and system instructions also contribute input beyond selected fact text.
-- `retrievedContextCharacters` measures the constructed facts section, including its no-context placeholder when empty. `providerPrompt` shows the user message; separate system grounding instructions also reach the model.
-- Cosine similarity is not a probability of relevance or an answer-correctness guarantee. A threshold should be evaluated for the chosen corpus and model, not copied as a universal value.
-- Ingestion generates an embedding only for a new ID; duplicates are rejected before embedding. Queries against a nonempty index generate an embedding even when nothing qualifies. Empty-index queries skip embedding. All these query paths still call the chat model.
-- Fewer facts can reduce generation input, but embeddings and generation have separate costs. The sample does not establish total token savings or improved p95 latency.
+- **TopK limits fact count, not tokens.** Large facts can still create large prompts.
+- `retrievedContextCharacters` measures the facts section, including source labels or the no-context placeholder. `providerPrompt` also includes the question and delimiters; separate system instructions are sent too.
+- Scores are not relevance probabilities or correctness guarantees. Evaluate thresholds for the corpus and model.
+- Nonempty-index queries generate an embedding even with no matches. Empty-index queries skip embedding. Both still call chat.
+- Embeddings and generation have separate costs. Fewer selected facts do not prove total token savings or faster responses.
 
 ## MEAI and teaching scope
 
-Keep `IEmbeddingGenerator<string, Embedding<float>>` and `IChatClient` as the existing MEAI boundaries. Document processing, MEAI ingestion extensions, vector-store abstraction, chunking, persistence, filtering by identity, and hybrid search are separate choices—not dependencies needed for three in-memory facts.
+`IEmbeddingGenerator<string, Embedding<float>>` handles embeddings; `IChatClient` handles answers. Chunking, persistence, vector stores, identity filtering, and hybrid search are outside this lesson.
 
-Grounding instructions and fact delimiters remain, but this is not a complete prompt-injection defense; the security lessons cover that concern. Prompt/fact details are returned deliberately for synthetic teaching data, not as a recommendation to expose production context.
+Grounding instructions are not a complete prompt-injection defense. Returned fact and prompt details are for synthetic demo data, not production exposure.
 
-`.\RagContextControl\demo.ps1` remains optional for off-camera bulk ingestion/rehearsal only. Run it from the repository root. It ingests nine fixed IDs and sends four questions with finite request timeouts over local HTTP. Restart first for an empty index: rerunning against those existing IDs stops on HTTP 409. Every successful rehearsal incurs real embedding and chat calls. Scalar is the primary lesson approach.
+For optional off-camera rehearsal, restart and run `.\RagContextControl\demo.ps1` from the repository root. It ingests nine fixed IDs and asks four questions over local HTTP with 60-second request timeouts. Rerunning stops at the first duplicate (409). Calls incur real cost; script numbers count its attempted chats only, not ingestion. A failed request stops the replay. Use Scalar for the main demo.

@@ -2,8 +2,9 @@ param(
   [string]$BaseUrl = "http://localhost:49321"
 )
 
-Write-Host "Optional off-camera replay; use Scalar for the lesson. This makes real model calls."
-Write-Host "This clears each mode's shared history before replaying. Do not send other requests during the replay."
+Write-Host "Use Scalar for the lesson. Optional replay makes real answer and summary calls."
+Write-Host "Restart first. Use defaults: retained messages=6, summary threshold=4."
+Write-Host "Full history stays stored; only sent input is reduced. Use one sequential caller."
 
 $turns = @(
   "My name is Morgan.",
@@ -14,17 +15,19 @@ $turns = @(
   "What details do you remember about my workshop?"
 )
 
-foreach ($mode in @("Unreduced", "Trimmed", "Summarized")) {
+$requestNumber = 0
+foreach ($mode in @("unreduced", "trimmed", "summarized")) {
   Write-Host "`n=== $mode ==="
-  Invoke-RestMethod "$BaseUrl/chat/$mode" -Method Delete -TimeoutSec 60 -ErrorAction Stop | Out-Null
 
   foreach ($message in $turns) {
+    $requestNumber++
+    Write-Host ("[HTTP REQUEST #{0}] {1}: {2}" -f $requestNumber, $mode, $message)
     $body = @{ message = $message } | ConvertTo-Json
     $response = Invoke-RestMethod "$BaseUrl/chat/$mode" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 60 -ErrorAction Stop
-    Write-Host ("stored={0}, sent={1}, storedChars={2}, sentChars={3}" -f $response.storedMessageCount, $response.sentMessageCount, $response.estimatedStoredCharacters, $response.estimatedSentCharacters)
+    Write-Host ("[HTTP RESPONSE #{0}] storedMessages={1}, sentMessages={2}, storedChars={3}, sentChars={4}" -f $requestNumber, $response.storedMessageCount, $response.sentMessageCount, $response.estimatedStoredCharacters, $response.estimatedSentCharacters)
   }
 
   Write-Host "Answer: $($response.answer)"
 }
 
-Write-Host "`nIn Scalar, use DELETE /chat/{mode} before repeating a mode; restart to clear all histories." -ForegroundColor DarkGray
+Write-Host "`nRestart the API before repeating the walkthrough." -ForegroundColor DarkGray

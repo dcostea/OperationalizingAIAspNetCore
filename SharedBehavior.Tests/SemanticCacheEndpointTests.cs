@@ -27,7 +27,7 @@ public sealed class SemanticCacheEndpointTests
 
     Assert.Equal(0, embeddings.CallCount);
     Assert.Equal(0, provider.GetStats().TotalCalls);
-    using HttpResponseMessage first = await client.PostAsJsonAsync("/chat", new { message = "explain retries" });
+    using HttpResponseMessage first = await client.PostAsJsonAsync("/chat", new { message = "explain retries" }, cancellationToken: TestContext.Current.CancellationToken);
     await AssertChatResponseAsync(first, "explain retries");
     Assert.Equal(1, embeddings.CallCount);
     FakeChatClientStats afterFirst = provider.GetStats();
@@ -35,19 +35,24 @@ public sealed class SemanticCacheEndpointTests
     Assert.Equal(1, afterFirst.SuccessfulCalls);
     Assert.Equal(0, afterFirst.FailedCalls);
 
-    using HttpResponseMessage exact = await client.PostAsJsonAsync("/chat", new { message = "explain retries" });
+    using HttpResponseMessage exact = await client.PostAsJsonAsync("/chat", new { message = "explain retries" }, cancellationToken: TestContext.Current.CancellationToken);
     await AssertChatResponseAsync(exact, "explain retries");
     Assert.Equal(1, embeddings.CallCount);
     Assert.Equal(afterFirst, provider.GetStats());
 
-    using HttpResponseMessage semantic = await client.PostAsJsonAsync("/chat", new { message = "describe retries" });
+    using HttpResponseMessage semantic = await client.PostAsJsonAsync("/chat", new { message = "describe retries" }, cancellationToken: TestContext.Current.CancellationToken);
     await AssertChatResponseAsync(semantic, "explain retries");
     Assert.Equal(2, embeddings.CallCount);
     Assert.Equal(afterFirst, provider.GetStats());
 
-    using HttpResponseMessage unrelated = await client.PostAsJsonAsync("/chat", new { message = "weather" });
-    await AssertChatResponseAsync(unrelated, "weather");
+    using HttpResponseMessage repeatedParaphrase = await client.PostAsJsonAsync("/chat", new { message = "describe retries" }, cancellationToken: TestContext.Current.CancellationToken);
+    await AssertChatResponseAsync(repeatedParaphrase, "explain retries");
     Assert.Equal(3, embeddings.CallCount);
+    Assert.Equal(afterFirst, provider.GetStats());
+
+    using HttpResponseMessage unrelated = await client.PostAsJsonAsync("/chat", new { message = "weather" }, cancellationToken: TestContext.Current.CancellationToken);
+    await AssertChatResponseAsync(unrelated, "weather");
+    Assert.Equal(4, embeddings.CallCount);
     FakeChatClientStats afterUnrelated = provider.GetStats();
     Assert.Equal(2, afterUnrelated.TotalCalls);
     Assert.Equal(2, afterUnrelated.SuccessfulCalls);
@@ -63,7 +68,7 @@ public sealed class SemanticCacheEndpointTests
 
     for (int call = 1; call <= 2; call++)
     {
-      using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = " " });
+      using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = " " }, cancellationToken: TestContext.Current.CancellationToken);
       await AssertChatResponseAsync(response, " ");
       Assert.Equal(call, provider.GetStats().TotalCalls);
     }
@@ -82,13 +87,13 @@ public sealed class SemanticCacheEndpointTests
 
     for (int call = 1; call <= 2; call++)
     {
-      using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = "explain retries" });
+      using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = "explain retries" }, cancellationToken: TestContext.Current.CancellationToken);
       await AssertChatResponseAsync(response, firstAnswer);
       Assert.Equal(call, embeddings.CallCount);
       Assert.Equal(call, provider.GetStats().TotalCalls);
     }
 
-    using HttpResponseMessage paraphrase = await client.PostAsJsonAsync("/chat", new { message = "describe retries" });
+    using HttpResponseMessage paraphrase = await client.PostAsJsonAsync("/chat", new { message = "describe retries" }, cancellationToken: TestContext.Current.CancellationToken);
     await AssertChatResponseAsync(paraphrase, paraphraseAnswer);
     Assert.Equal(3, embeddings.CallCount);
     Assert.Equal(3, provider.GetStats().TotalCalls);
@@ -104,20 +109,20 @@ public sealed class SemanticCacheEndpointTests
     FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
     CountingEmbeddingGenerator embeddings = factory.Services.GetRequiredService<CountingEmbeddingGenerator>();
 
-    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1");
+    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, scalar.StatusCode);
     Assert.Equal("text/html", scalar.Content.Headers.ContentType?.MediaType);
-    string html = await scalar.Content.ReadAsStringAsync();
+    string html = await scalar.Content.ReadAsStringAsync(cancellationToken: TestContext.Current.CancellationToken);
     Assert.Contains("scalar.aspnetcore.js", html);
     Assert.Contains("openapi/v1.json", html);
 
-    using HttpResponseMessage openApi = await client.GetAsync("/openapi/v1.json");
+    using HttpResponseMessage openApi = await client.GetAsync("/openapi/v1.json", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
-    JsonElement document = await openApi.Content.ReadFromJsonAsync<JsonElement>();
+    JsonElement document = await openApi.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
     JsonElement operation = document.GetProperty("paths").GetProperty("/chat").GetProperty("post");
-    Assert.Equal("Reuse complete answers: exact lookup first, then semantic lookup.",
-      operation.GetProperty("summary").GetString());
-    Assert.Equal("Repeat a prompt, then paraphrase it, and inspect the exact and semantic cache logs.",
+    Assert.Equal("Chat", operation.GetProperty("operationId").GetString());
+    Assert.False(operation.TryGetProperty("summary", out _));
+    Assert.Equal("Repeat identical text for EXACT HIT; paraphrase for a possible THRESHOLD MATCH. Exact misses use real OpenAI embeddings; chat is fake. Similarity does not prove answer equivalence.",
       operation.GetProperty("description").GetString());
     Assert.True(operation.GetProperty("responses").TryGetProperty("200", out _));
     Assert.False(document.GetProperty("paths").TryGetProperty("/stats", out _));
@@ -179,7 +184,7 @@ public sealed class SemanticCacheEndpointTests
       GeneratedEmbeddings<Embedding<float>> embeddings =
       [
         .. values.Select(value => new Embedding<float>(
-          value == "weather" ? new float[] { 0, 1 } : new float[] { 1, 0 }))
+          value == "weather" ? [0, 1] : new float[] { 1, 0 }))
       ];
 
       return Task.FromResult(embeddings);

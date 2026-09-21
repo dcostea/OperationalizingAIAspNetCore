@@ -52,7 +52,7 @@ app.MapPost("/support-summary", async (
   return Results.Ok(new { answer = response.Text, guardrail_outcome = outcome });
 })
   .WithName("GuardrailedSupportSummary")
-  .WithSummary("Send support content through a composed guardrail pipeline.");
+  .WithDescription("Returns a guardrailed summary of the support request and retrieved document.");
 
 Log.Information("[CHAT CLIENT: FakeChatClient]");
 

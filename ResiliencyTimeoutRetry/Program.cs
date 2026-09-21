@@ -104,7 +104,7 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the timeout-and-retry-protected IChatClient.")
+  .WithDescription("Returns a response from the chat client. Resiliency strategies are configured: retries with exponential back-off and per-attempt timeouts.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json")
   .ProducesProblem(StatusCodes.Status500InternalServerError)
   .ProducesProblem(StatusCodes.Status504GatewayTimeout);
@@ -112,7 +112,7 @@ app.MapPost("/chat", async (
 app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
     Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
-  .WithSummary("Read the fake provider's call statistics.")
+  .WithDescription("Returns statistics from the fake chat client, including the number of requests received and the number of responses sent.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);

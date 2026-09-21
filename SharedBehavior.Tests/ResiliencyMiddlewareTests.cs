@@ -24,7 +24,7 @@ public sealed class ResiliencyMiddlewareTests
       .UseRetry(maxRetryAttempts: 1, retryBaseDelay: TimeSpan.Zero, logger)
       .Build();
 
-    await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     string message = Assert.Single(logger.Messages);
     Assert.Equal(LogLevel.Warning, Assert.Single(logger.Levels));
@@ -44,7 +44,7 @@ public sealed class ResiliencyMiddlewareTests
       .UseRetry(maxRetryAttempts: 1, retryBaseDelay: TimeSpan.Zero)
       .Build();
 
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("recovered", response.Text);
     Assert.Equal(2, provider.CallCount);
@@ -60,7 +60,7 @@ public sealed class ResiliencyMiddlewareTests
       .Build();
 
     await Assert.ThrowsAnyAsync<ClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Contains(logger.Messages, message =>
       message.Contains("[PRIMARY RETRIES EXHAUSTED] [500 Internal Server Error]"));
@@ -83,7 +83,7 @@ public sealed class ResiliencyMiddlewareTests
       .UseRetry(maxRetryAttempts: 1, retryBaseDelay: TimeSpan.Zero)
       .Build();
 
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("recovered", response.Text);
     Assert.Equal(2, provider.CallCount);
@@ -99,7 +99,7 @@ public sealed class ResiliencyMiddlewareTests
       .Build();
 
     await Assert.ThrowsAsync<TimeoutRejectedException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(LogLevel.Warning, Assert.Single(logger.Levels));
   }
@@ -134,11 +134,11 @@ public sealed class ResiliencyMiddlewareTests
       .Build();
 
     await Assert.ThrowsAnyAsync<ClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "first")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "first")], cancellationToken: TestContext.Current.CancellationToken));
     await Assert.ThrowsAnyAsync<ClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "second")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "second")], cancellationToken: TestContext.Current.CancellationToken));
     await Assert.ThrowsAsync<BrokenCircuitException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "third")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "third")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(2, provider.CallCount);
   }
@@ -159,16 +159,16 @@ public sealed class ResiliencyMiddlewareTests
       .Build();
 
     await Assert.ThrowsAnyAsync<ClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "first")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "first")], cancellationToken: TestContext.Current.CancellationToken));
     await Assert.ThrowsAnyAsync<ClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "second")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "second")], cancellationToken: TestContext.Current.CancellationToken));
     await Assert.ThrowsAsync<BrokenCircuitException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "rejected")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "rejected")], cancellationToken: TestContext.Current.CancellationToken));
     Assert.Equal(2, provider.CallCount);
 
-    await Task.Delay(TimeSpan.FromMilliseconds(600));
-    ChatResponse probeResponse = await client.GetResponseAsync([new(ChatRole.User, "probe")]);
-    ChatResponse resumedResponse = await client.GetResponseAsync([new(ChatRole.User, "resumed")]);
+    await Task.Delay(TimeSpan.FromMilliseconds(600), cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse probeResponse = await client.GetResponseAsync([new(ChatRole.User, "probe")], cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse resumedResponse = await client.GetResponseAsync([new(ChatRole.User, "resumed")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("recovered", probeResponse.Text);
     Assert.Equal("recovered", resumedResponse.Text);
@@ -184,7 +184,7 @@ public sealed class ResiliencyMiddlewareTests
       .Build();
 
     ClientResultException exception = await Assert.ThrowsAnyAsync<ClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(400, exception.Status);
     Assert.Equal(1, provider.CallCount);
@@ -202,7 +202,7 @@ public sealed class ResiliencyMiddlewareTests
       .Build();
 
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal("insufficient_quota", exception.ErrorCode);
     Assert.Equal(1, provider.CallCount);
@@ -218,7 +218,7 @@ public sealed class ResiliencyMiddlewareTests
       .Build();
 
     ClientResultException exception = await Assert.ThrowsAnyAsync<ClientResultException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "hello")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(400, exception.Status);
     Assert.Equal(1, primary.CallCount);
@@ -237,7 +237,7 @@ public sealed class ResiliencyMiddlewareTests
       .UseFallback(secondary, "static degraded message")
       .Build();
 
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("[FALLBACK: TIER 2] Secondary provider response. [DOWNGRADED MODEL] 'secondary answer'", response.Text);
     Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
@@ -262,8 +262,8 @@ public sealed class ResiliencyMiddlewareTests
       .UseFallback(secondary, "static degraded message")
       .Build();
 
-    ChatResponse primaryResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
-    ChatResponse cachedResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse primaryResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse cachedResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("primary answer", primaryResponse.Text);
     Assert.StartsWith("[FALLBACK: TIER 1] Cached response (", cachedResponse.Text);
@@ -289,8 +289,8 @@ public sealed class ResiliencyMiddlewareTests
       .UseFallback(secondary, "static degraded message")
       .Build();
 
-    ChatResponse truncatedResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
-    ChatResponse fallbackResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse truncatedResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse fallbackResponse = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal(ChatFinishReason.Length, truncatedResponse.FinishReason);
     Assert.Equal("[FALLBACK: TIER 2] Secondary provider response. [DOWNGRADED MODEL] 'secondary answer'", fallbackResponse.Text);
@@ -316,7 +316,7 @@ public sealed class ResiliencyMiddlewareTests
       .UseFallback(secondary, "static degraded message", logger)
       .Build();
 
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("[FALLBACK: TIER 3] Static degraded response. static degraded message", response.Text);
     Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
@@ -336,7 +336,7 @@ public sealed class ResiliencyMiddlewareTests
       .UseFallback(secondary, "static degraded message", logger)
       .Build();
 
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")]);
+    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("[FALLBACK: TIER 3] Static degraded response. static degraded message", response.Text);
     Assert.Equal(ChatFinishReason.Stop, response.FinishReason);

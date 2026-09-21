@@ -17,8 +17,8 @@ public sealed class ChatEndpointContractTests
     await using NoResiliencyFactory factory = new(FakeChatClientScenario.None);
     using HttpClient client = factory.CreateClient();
 
-    using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = "hello" });
-    JsonElement json = await response.Content.ReadFromJsonAsync<JsonElement>();
+    using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = "hello" }, cancellationToken: TestContext.Current.CancellationToken);
+    JsonElement json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     Assert.Equal(2, json.EnumerateObject().Count());

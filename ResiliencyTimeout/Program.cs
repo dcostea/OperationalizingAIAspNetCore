@@ -99,14 +99,14 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the timeout-protected IChatClient.")
+  .WithDescription("Returns a response from the chat client. A timeout strategy is configured to bound the provider attempt.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json")
   .ProducesProblem(StatusCodes.Status500InternalServerError)
   .ProducesProblem(StatusCodes.Status504GatewayTimeout);
 
 app.MapGet("/stats", (FakeChatClient fakeChatClient) => Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
-  .WithSummary("Read the fake provider's call statistics.")
+  .WithDescription("Returns the stats from the fake chat client, including the number of requests and responses.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);

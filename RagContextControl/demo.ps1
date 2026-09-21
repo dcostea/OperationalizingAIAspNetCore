@@ -1,9 +1,10 @@
 param(
-	[string]$BaseUrl = "http://localhost:49323"
+  [string]$BaseUrl = "http://localhost:49323"
 )
 
-Write-Host "Optional off-camera bulk rehearsal; use Scalar for the main lesson. This makes real model calls."
-Write-Host "Restart first for an empty index; duplicate IDs are rejected with HTTP 409."
+Write-Host "Use Scalar for the lesson. Optional replay makes real embedding and chat calls."
+Write-Host "Restart first. Existing IDs return 409 without another embedding call."
+Write-Host "TopK limits facts, not tokens. No matches still calls chat."
 
 $facts = @(
   @{ id = "retries"; text = "Retries should target transient failures and use exponential backoff rather than retrying every error." },
@@ -17,11 +18,11 @@ $facts = @(
   @{ id = "weather"; text = "The sample weather station reports sunny conditions and a temperature of 24 degrees Celsius." }
 )
 
-Write-Host "Ingesting knowledge one fact at a time..."
+Write-Host "[INGEST] One fact per request"
 foreach ($fact in $facts) {
   $body = $fact | ConvertTo-Json
-	$response = Invoke-RestMethod "$BaseUrl/ingest" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 60 -ErrorAction Stop
-  Write-Host ("  {0} ({1} facts indexed)" -f $response.id, $response.totalFactCount)
+  $response = Invoke-RestMethod "$BaseUrl/ingest" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 60 -ErrorAction Stop
+  Write-Host ("[INGEST] fact={0}; indexed={1}" -f $response.id, $response.totalFactCount)
 }
 
 $questions = @(
@@ -31,12 +32,14 @@ $questions = @(
   "Which database engine should I choose?"
 )
 
+$requestNumber = 0
 foreach ($question in $questions) {
+  $requestNumber++
+  Write-Host ("`n[HTTP REQUEST #{0}] {1}" -f $requestNumber, $question)
   $body = @{ message = $question } | ConvertTo-Json
-	$response = Invoke-RestMethod "$BaseUrl/chat" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 60 -ErrorAction Stop
+  $response = Invoke-RestMethod "$BaseUrl/chat" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 60 -ErrorAction Stop
 
-  Write-Host "`nQuestion: $question"
-  Write-Host ("Retrieved {0}/{1} facts ({2} context characters)" -f $response.retrievedFactCount, $response.totalFactCount, $response.retrievedContextCharacters)
+  Write-Host ("[HTTP RESPONSE #{0}] selected={1}/{2}; contextChars={3}" -f $requestNumber, $response.retrievedFactCount, $response.totalFactCount, $response.retrievedContextCharacters)
   $response.retrievedFacts | ForEach-Object { Write-Host ("  {0}: {1} (score {2})" -f $_.id, $_.text, $_.score) }
 }
 

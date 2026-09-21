@@ -14,7 +14,8 @@ public sealed class CostControlMiddlewareTests
   {
     DelegateChatClient provider = new(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "provider answer"))
     {
-      FinishReason = ChatFinishReason.Stop
+      FinishReason = ChatFinishReason.Stop,
+      Usage = new() { InputTokenCount = 11, OutputTokenCount = 7 }
     });
     ConstantEmbeddingGenerator embeddingGenerator = new();
     SemanticCache cache = new(TimeSpan.FromMinutes(1));
@@ -22,19 +23,31 @@ public sealed class CostControlMiddlewareTests
     using IChatClient client = provider.AsBuilder()
       .UseSemanticResponseCache(embeddingGenerator, cache, similarityThreshold: 1, logger).Build();
 
-    ChatResponse first = await client.GetResponseAsync([new(ChatRole.User, "first prompt")]);
+    ChatResponse first = await client.GetResponseAsync([new(ChatRole.User, "first prompt")], cancellationToken: TestContext.Current.CancellationToken);
     first.Messages[0].Contents[0] = new TextContent("changed by the caller");
-    ChatResponse exact = await client.GetResponseAsync([new(ChatRole.User, "first prompt")]);
-    ChatResponse semantic = await client.GetResponseAsync([new(ChatRole.User, "paraphrased prompt")]);
+    ChatResponse exact = await client.GetResponseAsync([new(ChatRole.User, "first prompt")], cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse semantic = await client.GetResponseAsync([new(ChatRole.User, "paraphrased prompt")], cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("provider answer", exact.Text);
     Assert.Equal("provider answer", semantic.Text);
+    Assert.Equal(ChatFinishReason.Stop, exact.FinishReason);
+    Assert.Equal(ChatFinishReason.Stop, semantic.FinishReason);
+    Assert.NotSame(exact, semantic);
+    Assert.Equal(11, first.Usage!.InputTokenCount);
+    Assert.Equal(7, first.Usage.OutputTokenCount);
+    Assert.Null(exact.Usage);
+    Assert.Null(semantic.Usage);
     Assert.Equal(1, provider.CallCount);
     Assert.Equal(2, embeddingGenerator.CallCount);
-    Assert.Single(logger.Messages, message => message.Contains("ITEM CACHED"));
-    Assert.Contains(logger.Messages, message => message.Contains("EXACT HIT"));
-    Assert.Contains(logger.Messages, message => message.Contains("SEMANTIC HIT"));
-    Assert.Contains(logger.Messages, message => message.Contains("SEMANTIC MISS — no answer"));
+    Assert.Equal(new[]
+    {
+      "[SEMANTIC RESPONSE CACHE] EXACT MISS — generating embedding.",
+      "[SEMANTIC RESPONSE CACHE] SEMANTIC MISS — best none, threshold 1.000; calling chat client.",
+      "[SEMANTIC RESPONSE CACHE] ITEM CACHED — expires in 00:01:00.",
+      "[SEMANTIC RESPONSE CACHE] EXACT HIT — embedding and chat skipped.",
+      "[SEMANTIC RESPONSE CACHE] EXACT MISS — generating embedding.",
+      "[SEMANTIC RESPONSE CACHE] THRESHOLD MATCH — similarity 1.000 >= 1.000; chat skipped."
+    }, logger.Messages);
     Assert.All(logger.Levels, level => Assert.Equal(LogLevel.Information, level));
   }
 
@@ -50,14 +63,17 @@ public sealed class CostControlMiddlewareTests
       GenerateVector = prompt => prompt == "first prompt" ? [1, 0] : [0.8f, 0.6f]
     };
     SemanticCache cache = new(TimeSpan.FromMinutes(1));
+    CapturingLogger logger = new();
     using IChatClient client = provider.AsBuilder()
-      .UseSemanticResponseCache(embeddings, cache, 0.9).Build();
+      .UseSemanticResponseCache(embeddings, cache, 0.9, logger).Build();
 
-    await client.GetResponseAsync("first prompt");
-    ChatResponse different = await client.GetResponseAsync("second prompt");
+    await client.GetResponseAsync("first prompt", cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse different = await client.GetResponseAsync("second prompt", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal("answer 2", different.Text);
     Assert.Equal(2, provider.CallCount);
     Assert.Equal(2, embeddings.CallCount);
+    Assert.Contains("[SEMANTIC RESPONSE CACHE] SEMANTIC MISS — best 0.800, threshold 0.900; calling chat client.", logger.Messages);
+    Assert.DoesNotContain(logger.Messages, message => message.Contains("THRESHOLD MATCH"));
   }
 
   [Fact]
@@ -81,10 +97,10 @@ public sealed class CostControlMiddlewareTests
     using IChatClient client = provider.AsBuilder()
       .UseSemanticResponseCache(embeddings, cache, 1).Build();
 
-    await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResponseAsync("repeat"));
+    await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken));
     await Assert.ThrowsAnyAsync<OperationCanceledException>(
       () => client.GetResponseAsync("repeat", cancellationToken: cancellation.Token));
-    ChatResponse next = await client.GetResponseAsync("repeat");
+    ChatResponse next = await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal("answer 3", next.Text);
     Assert.Equal(3, provider.CallCount);
     Assert.Equal(3, embeddings.CallCount);
@@ -99,7 +115,7 @@ public sealed class CostControlMiddlewareTests
       .Build();
 
     await Assert.ThrowsAsync<TokenBudgetRejectedException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "123456789012")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "123456789012")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(0, provider.GetStats().TotalCalls);
   }
@@ -112,9 +128,9 @@ public sealed class CostControlMiddlewareTests
       .UseTokenBudget(tokensPerWindow: 4, window: TimeSpan.FromMinutes(1), estimatedOutputTokens: 2)
       .Build();
 
-    await client.GetResponseAsync([new(ChatRole.User, "12345678")]);
+    await client.GetResponseAsync([new(ChatRole.User, "12345678")], cancellationToken: TestContext.Current.CancellationToken);
     await Assert.ThrowsAsync<TokenBudgetRejectedException>(
-      () => client.GetResponseAsync([new(ChatRole.User, "12345678")]));
+      () => client.GetResponseAsync([new(ChatRole.User, "12345678")], cancellationToken: TestContext.Current.CancellationToken));
 
     Assert.Equal(1, provider.GetStats().TotalCalls);
   }

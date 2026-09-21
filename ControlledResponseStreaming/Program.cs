@@ -95,6 +95,6 @@ app.MapGet("/stream", (
   return TypedResults.ServerSentEvents(StreamWithBackpressureAsync(cancellationToken));
 })
   .WithName("Stream")
-  .WithSummary("Stream a response through a bounded channel to demonstrate backpressure.");
+  .WithDescription("Stream a response from the chat client with optional backpressure for slow consumers.");
 
 app.Run();

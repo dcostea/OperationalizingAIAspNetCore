@@ -27,6 +27,8 @@ builder.Services.AddChatClient(serviceProvider =>
     .AsIChatClient();
 });
 
+#pragma warning disable MEAI001 // Built-in chat reducers are experimental.
+
 builder.Services.AddSingleton<MessageCountingChatReducer>(serviceProvider =>
 {
   ChatContextOptions options = serviceProvider.GetRequiredService<ChatContextOptions>();
@@ -49,10 +51,12 @@ WebApplication app = builder.Build();
 app.MapScalarApiReference();
 app.MapOpenApi();
 
-// One shared history per mode; this demo uses a single sequential caller.
+// Full histories stay local; reducers change only the input sent to the model.
+// All callers share these lists. Use one sequential caller for the demo.
 List<ChatMessage> unreducedHistory = [];
 List<ChatMessage> trimmedHistory = [];
 List<ChatMessage> summarizedHistory = [];
+int requestCount = 0;
 
 app.MapPost("/chat/unreduced", async (
   [FromBody] ChatRequest request,
@@ -64,10 +68,10 @@ app.MapPost("/chat/unreduced", async (
       unreducedHistory,
       chatClient,
       reducer: null,
+      Interlocked.Increment(ref requestCount),
       cancellationToken))
   .WithName("UnreducedChat")
-  .WithSummary("Append every turn and send the complete conversation history.")
-  .WithDescription("Send sequential messages and inspect the complete history sent to the provider.")
+  .WithDescription("Send the latest message with full history. Inspect sentMessages; storedMessageCount includes the new answer. Use one sequential caller.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 app.MapPost("/chat/trimmed", async (
@@ -81,10 +85,10 @@ app.MapPost("/chat/trimmed", async (
       trimmedHistory,
       chatClient,
       reducer,
+      Interlocked.Increment(ref requestCount),
       cancellationToken))
   .WithName("TrimmedChat")
-  .WithSummary("Append every turn but send only the most recent messages.")
-  .WithDescription("Send the same messages and inspect how the reducer keeps only recent history.")
+  .WithDescription("Send the latest message with recent history. Inspect sentMessages; full history stays stored. Trimming needs no extra model call.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 app.MapPost("/chat/summarized", async (
@@ -98,37 +102,13 @@ app.MapPost("/chat/summarized", async (
       summarizedHistory,
       chatClient,
       reducer,
+      Interlocked.Increment(ref requestCount),
       cancellationToken))
   .WithName("SummarizedChat")
-  .WithSummary("Append every turn but summarize older messages before the provider call.")
-  .WithDescription("Send sequential messages and inspect how older history is summarized before the provider call.")
+  .WithDescription("Summarize older history when the threshold is exceeded, using an extra model call before the answer. Inspect sentMessages; full history stays stored.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
-app.MapDelete("/chat/{mode}", (ChatMode mode) =>
-{
-  List<ChatMessage>? history = mode switch
-  {
-    ChatMode.Unreduced => unreducedHistory,
-    ChatMode.Trimmed => trimmedHistory,
-    ChatMode.Summarized => summarizedHistory,
-    _ => null
-  };
-
-  if (history is null)
-  {
-    return Results.BadRequest("Use Unreduced, Trimmed, or Summarized.");
-  }
-
-  int removedMessageCount = history.Count;
-  history.Clear();
-  return Results.Ok(new { mode = mode.ToString().ToLowerInvariant(), removedMessageCount });
-})
-  .WithName("ClearConversation")
-  .WithSummary("Clear one mode's process-local conversation history.")
-  .WithDescription("Clear the selected mode's in-memory history.")
-  .Produces(StatusCodes.Status200OK, contentType: "application/json");
-
-Log.Information("[CHAT CLIENT: OpenAI]");
+Log.Information("[CHAT CLIENT] OpenAI: real answer and summary calls");
 
 app.Run();
 
@@ -138,16 +118,22 @@ static async Task<IResult> SendAsync(
   List<ChatMessage> history,
   IChatClient chatClient,
   IChatReducer? reducer,
+  int requestId,
   CancellationToken cancellationToken)
 {
+  Log.Information(
+    "[HTTP REQUEST #{RequestId}] {Mode}",
+    requestId,
+    mode.ToString().ToUpperInvariant());
+
   ChatMessage userMessage = new(ChatRole.User, request.Message);
   List<ChatMessage> pendingHistory = [.. history, userMessage];
 
   if (mode == ChatMode.Summarized)
   {
     Log.Information(
-      "[CONTEXT SUMMARIZATION] Checking {MessageCount} messages; reduction may make an additional model call before the answer call",
-      pendingHistory.Count);
+      "[SUMMARIZE #{RequestId}] May call model before answer",
+      requestId);
   }
 
   List<ChatMessage> messagesSent = reducer is null
@@ -162,8 +148,9 @@ static async Task<IResult> SendAsync(
   int estimatedSentCharacters = messagesSent.Sum(message => message.Text?.Length ?? 0);
 
   Log.Information(
-    "[CONTEXT {Mode}] Stored {StoredMessageCount} messages/{StoredCharacters} chars; sent {SentMessageCount} messages/{SentCharacters} chars",
-    mode,
+    "[HTTP RESPONSE #{RequestId}] {Mode}: storedMessages={StoredMessageCount}; storedChars={StoredCharacters}; sentMessages={SentMessageCount}; sentChars={SentCharacters}",
+    requestId,
+    mode.ToString().ToUpperInvariant(),
     history.Count,
     estimatedStoredCharacters,
     messagesSent.Count,

@@ -26,8 +26,8 @@ public sealed class RateLimitingTests
     for (int request = 0; request < permitLimit; request++)
     {
       using HttpResponseMessage response = await client.PostAsJsonAsync(
-        "/chat/protected", new { message = "hello" });
-      JsonElement json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        "/chat/protected", new { message = "hello" }, cancellationToken: TestContext.Current.CancellationToken);
+      JsonElement json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
 
       Assert.Equal(HttpStatusCode.OK, response.StatusCode);
       Assert.Equal("hello", json.GetProperty("answer").GetString());
@@ -42,8 +42,8 @@ public sealed class RateLimitingTests
     for (int request = 0; request < 2; request++)
     {
       using HttpResponseMessage response = await anotherClient.PostAsJsonAsync(
-        "/chat/protected", new { message = "this request must not reach the provider" });
-      JsonElement json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        "/chat/protected", new { message = "this request must not reach the provider" }, cancellationToken: TestContext.Current.CancellationToken);
+      JsonElement json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
 
       Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
       Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -64,18 +64,20 @@ public sealed class RateLimitingTests
     for (int request = 0; request < 5; request++)
     {
       using HttpResponseMessage response = await client.PostAsJsonAsync(
-        "/chat/unprotected", new { message = "hello" });
+        "/chat/unprotected", new { message = "hello" }, cancellationToken: TestContext.Current.CancellationToken);
       Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     using HttpResponseMessage rejected = await client.PostAsJsonAsync(
-      "/chat/unprotected", new { message = "hello" });
-    JsonElement json = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+      "/chat/unprotected", new { message = "hello" }, cancellationToken: TestContext.Current.CancellationToken);
+    JsonElement json = await rejected.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
     Assert.Equal("application/problem+json", rejected.Content.Headers.ContentType?.MediaType);
     Assert.Equal(429, json.GetProperty("status").GetInt32());
     Assert.Equal("provider", json.GetProperty("source").GetString());
+    Assert.Contains("Effective limit: 5 requests per 60-second evaluation window",
+      json.GetProperty("detail").GetString());
     Assert.Null(rejected.Headers.RetryAfter);
     FakeChatClientStats stats = provider.GetStats();
     Assert.Equal(6, stats.TotalCalls);
@@ -91,12 +93,12 @@ public sealed class RateLimitingTests
     FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
 
     using HttpResponseMessage first = await client.PostAsJsonAsync(
-      "/chat/protected", new { message = "hello" });
+      "/chat/protected", new { message = "hello" }, cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, first.StatusCode);
 
     using HttpResponseMessage second = await client.PostAsJsonAsync(
-      "/chat/protected", new { message = "hello" });
-    JsonElement json = await second.Content.ReadFromJsonAsync<JsonElement>();
+      "/chat/protected", new { message = "hello" }, cancellationToken: TestContext.Current.CancellationToken);
+    JsonElement json = await second.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
     Assert.Equal("provider", json.GetProperty("source").GetString());
@@ -111,17 +113,17 @@ public sealed class RateLimitingTests
     using HttpClient client = factory.CreateClient();
     FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
 
-    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1");
+    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, scalar.StatusCode);
     Assert.Equal("text/html", scalar.Content.Headers.ContentType?.MediaType);
-    string scalarHtml = await scalar.Content.ReadAsStringAsync();
+    string scalarHtml = await scalar.Content.ReadAsStringAsync(cancellationToken: TestContext.Current.CancellationToken);
     Assert.Contains("scalar.aspnetcore.js", scalarHtml);
     Assert.Contains("openapi/v1.json", scalarHtml);
 
-    using HttpResponseMessage stats = await client.GetAsync("/stats");
+    using HttpResponseMessage stats = await client.GetAsync("/stats", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.NotFound, stats.StatusCode);
 
-    JsonElement document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
+    JsonElement document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json", cancellationToken: TestContext.Current.CancellationToken);
     JsonElement paths = document.GetProperty("paths");
     Assert.False(paths.TryGetProperty("/stats", out _));
     foreach (string path in new[] { "/chat/unprotected", "/chat/protected" })

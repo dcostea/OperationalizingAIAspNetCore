@@ -9,16 +9,10 @@ namespace CostControlMiddleware;
 public static class SemanticResponseCacheExtensions
 {
   /// <summary>
-  /// Adds a semantic response cache to the chat client builder. 
-  /// The cache stores responses based on the semantic similarity of the prompts, 
-  /// allowing for faster responses by avoiding repeated calls to the underlying provider for similar prompts.
+  /// Reuses completed answers by exact prompt, then by embedding similarity.
+  /// Every exact miss generates an embedding; a threshold match is not proof of answer equivalence.
+  /// Assumes one user text message and fixed chat options.
   /// </summary>
-  /// <param name="builder"></param>
-  /// <param name="embeddingGenerator"></param>
-  /// <param name="cache"></param>
-  /// <param name="similarityThreshold"></param>
-  /// <param name="logger"></param>
-  /// <returns></returns>
   public static ChatClientBuilder UseSemanticResponseCache(
     this ChatClientBuilder builder,
     IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
@@ -34,8 +28,8 @@ public static class SemanticResponseCacheExtensions
 
         if (cache.FindExact(prompt) is SemanticCacheEntry exactMatch)
         {
-          logger?.LogInformation("[SEMANTIC RESPONSE CACHE] EXACT HIT — embedding and provider calls skipped.");
-          
+          logger?.LogInformation("[SEMANTIC RESPONSE CACHE] EXACT HIT — embedding and chat skipped.");
+
           return new(new ChatMessage(ChatRole.Assistant, exactMatch.Answer))
           {
             FinishReason = ChatFinishReason.Stop
@@ -51,7 +45,7 @@ public static class SemanticResponseCacheExtensions
         if (bestMatch is { } match && match.Similarity >= similarityThreshold)
         {
           logger?.LogInformation(
-            "[SEMANTIC RESPONSE CACHE] SEMANTIC HIT — similarity {Similarity:0.000} (threshold {Threshold:0.000}); provider call skipped.",
+            "[SEMANTIC RESPONSE CACHE] THRESHOLD MATCH — similarity {Similarity:0.000} >= {Threshold:0.000}; chat skipped.",
             match.Similarity, similarityThreshold);
 
           return new(new ChatMessage(ChatRole.Assistant, match.Entry.Answer))
@@ -61,8 +55,8 @@ public static class SemanticResponseCacheExtensions
         }
 
         logger?.LogInformation(
-          "[SEMANTIC RESPONSE CACHE] SEMANTIC MISS — no answer at threshold {Threshold:0.000} (best similarity {Similarity:0.000}); calling provider.",
-          similarityThreshold, bestMatch?.Similarity ?? 0);
+          "[SEMANTIC RESPONSE CACHE] SEMANTIC MISS — best {Similarity}, threshold {Threshold:0.000}; calling chat client.",
+          bestMatch?.Similarity.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) ?? "none", similarityThreshold);
 
         ChatResponse response = await innerClient.GetResponseAsync(messageList, options, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();

@@ -72,7 +72,7 @@ app.MapPost("/chat", async (
       ? exception.Status
       : StatusCodes.Status500InternalServerError;
     Log.Error(
-      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed — {Message}",
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] FAILED — {Message}",
       httpRequestId,
       $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
       exception.Message);
@@ -84,8 +84,7 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Reuse a cached answer for an identical prompt.")
-  .WithDescription("Repeat a prompt and inspect the MISS, ITEM CACHED, and HIT console logs.")
+  .WithDescription("Repeat identical text: MISS calls the fake chat client, ITEM CACHED stores the answer, and HIT skips chat work. No real AI calls.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 Log.Information("[CHAT CLIENT: FakeChatClient]");

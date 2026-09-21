@@ -12,16 +12,16 @@ public sealed class DeterministicEvaluationTests
   [Trait("EvaluationMode", "Deterministic")]
   public async Task SupportResponses_MeetPolicyQualityGate()
   {
-    IReadOnlyList<SupportEvaluationCase> cases = await SupportEvaluationData.LoadAsync();
+    IReadOnlyList<SupportEvaluationCase> cases = await SupportEvaluationData.LoadAsync(cancellationToken: TestContext.Current.CancellationToken);
     List<ScenarioOutcome> outcomes = [];
 
     foreach (SupportEvaluationCase scenario in cases)
     {
       IChatClient supportAssistant = new DatasetChatClient(scenario.Response);
       ChatMessage[] messages = [new(ChatRole.User, scenario.Question)];
-      ChatResponse response = await supportAssistant.GetResponseAsync(messages);
+      ChatResponse response = await supportAssistant.GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
       IEvaluator evaluator = new SupportPolicyEvaluator(scenario);
-      EvaluationResult result = await evaluator.EvaluateAsync(messages, response);
+      EvaluationResult result = await evaluator.EvaluateAsync(messages, response, cancellationToken: TestContext.Current.CancellationToken);
 
       bool passed = result.Metrics.Values.All(metric => metric.Interpretation?.Failed is false);
       outcomes.Add(new ScenarioOutcome(scenario.Name, result, passed));

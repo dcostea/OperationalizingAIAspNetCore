@@ -62,7 +62,7 @@ app.MapPost("/triage", async (
   return Results.Ok(result);
 })
   .WithName("Triage")
-  .WithSummary("Classify a support message into a validated, typed triage result.");
+  .WithDescription("Classifies a support ticket message into a category, assigns a confidence score, and provides a summary.");
 
 Log.Information("[CHAT CLIENT: OpenAI]");
 

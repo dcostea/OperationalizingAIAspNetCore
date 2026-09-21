@@ -25,40 +25,49 @@ public static class TokenBudgetExtensions
       {
         List<ChatMessage> messageList = [.. messages];
 
-        // Estimated input tokens: 1 token per 4 characters, with a minimum of 1 token per message.
+        // Text-only estimate: blank messages cost zero; other messages cost at least one token.
         var estimatedInputTokens = messageList.Sum(message => string.IsNullOrWhiteSpace(message.Text) 
           ? 0L 
           : Math.Max(1L, message.Text.Length / 4L));
 
         long estimatedTokens = estimatedInputTokens + estimatedOutputTokens;
+        double windowSeconds = window.TotalSeconds;
 
         if (estimatedTokens > tokensPerWindow)
         {
           string message =
-            $"Token estimate {estimatedTokens} exceeds the {tokensPerWindow}-token window budget.";
-          logger?.LogWarning("[TOKEN BUDGET] [429 Too Many Requests] {Message}", message);
+            $"Request needs {estimatedTokens} estimated tokens ({estimatedInputTokens} input + " +
+            $"{estimatedOutputTokens} output), exceeding the entire {tokensPerWindow}-token budget for each " +
+            $"{windowSeconds:0}-second window. The provider was not called; waiting for a reset cannot make this request fit.";
+          logger?.LogWarning("[TOKEN BUDGET] REJECTED — estimate {EstimatedTokens} > window budget {TokensPerWindow}; provider skipped",
+            estimatedTokens, tokensPerWindow);
           throw new TokenBudgetRejectedException(message);
         }
 
-        // Attempt to acquire a lease for the estimated tokens.
-        // This will block if the token budget has been exhausted for the current window.
+        // No queue: reject immediately when the estimate cannot fit.
         using RateLimitLease lease = await rateLimiter.AcquireAsync((int)estimatedTokens, cancellationToken);
+        long remainingTokens = rateLimiter.GetStatistics()!.CurrentAvailablePermits;
 
-        // If the lease is not acquired, it means the token budget has been exhausted for the current window.
         if (!lease.IsAcquired)
         {
           string message =
-            $"Token budget exhausted: {estimatedTokens} estimated, {tokensPerWindow} per {window.TotalSeconds:0} s.";
+            $"Request needs {estimatedTokens} estimated tokens ({estimatedInputTokens} input + " +
+            $"{estimatedOutputTokens} output), but only {remainingTokens} of {tokensPerWindow} remain in the current " +
+            $"{windowSeconds:0}-second window. The provider was not called; permits replenish when the window resets.";
 
-          logger?.LogWarning("[TOKEN BUDGET] [429 Too Many Requests] {Message}", message);
+          logger?.LogWarning("[TOKEN BUDGET] REJECTED — estimate {EstimatedTokens}, remaining {RemainingTokens}/{TokensPerWindow}; provider skipped",
+            estimatedTokens, remainingTokens, tokensPerWindow);
           throw new TokenBudgetRejectedException(message);
         }
 
         logger?.LogInformation(
-          "[TOKEN BUDGET] ADMITTED — reserved {EstimatedTokens} estimated tokens (including {EstimatedOutputTokens} estimated output); window budget {TokensPerWindow}",
+          "[TOKEN BUDGET] ADMITTED — estimate {EstimatedTokens} ({EstimatedInputTokens} input + {EstimatedOutputTokens} output); remaining {RemainingTokens}/{TokensPerWindow}; window {WindowSeconds:0}s",
           estimatedTokens,
+          estimatedInputTokens,
           estimatedOutputTokens,
-          tokensPerWindow);
+          remainingTokens,
+          tokensPerWindow,
+          windowSeconds);
 
         return await innerClient.GetResponseAsync(messageList, options, cancellationToken);
       },

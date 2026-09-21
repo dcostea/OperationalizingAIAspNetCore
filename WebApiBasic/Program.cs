@@ -70,6 +70,6 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the unprotected IChatClient.");
+  .WithDescription("Returns a response from the chat client. No resiliency strategies are configured.");
 
 app.Run();

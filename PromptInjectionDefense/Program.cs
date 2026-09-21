@@ -54,7 +54,7 @@ app.MapPost("/support-summary", async (
   return Results.Ok(new { answer = response.Text });
 })
   .WithName("SupportSummary")
-  .WithSummary("Keep application policy separate from untrusted retrieved content.");
+  .WithDescription("Returns a summary of the support request and retrieved document.");
 
 Log.Information("[CHAT CLIENT: FakeChatClient]");
 

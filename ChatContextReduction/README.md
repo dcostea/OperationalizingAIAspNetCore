@@ -2,25 +2,25 @@
 
 ## Course context
 
-Module 2, Clip 4 contributes to T03 by controlling **conversation input sent to the model**. Compare unreduced, trimmed, and summarized input as three approaches to this one concern. Do not combine it with caching, token budgets, resilience, or provider switching.
+Module 2, Clip 4 (T03): compare full, trimmed, and summarized **conversation input**.
 
-`Program.cs` keeps three explicit in-memory lists: one history for each mode, shared across requests. The API owns that history; callers send only the latest message using the shared `ChatDomain.ChatRequest`. There are no conversation IDs or session-management abstractions.
+Callers send only the latest `message`. The API owns three in-memory histories, one per mode, shared by all callers. Reducers change only the outgoing copy; **full history stays stored**. Use one sequential caller, not concurrent requests.
 
-All modes keep complete history locally for the comparison. `MessageCountingChatReducer` and `SummarizingChatReducer` change only the outgoing copy; they do not bound stored memory. `sentMessages`, counts, and existing Serilog logs are the evidence, not a separate statistics endpoint.
+Inspect `sentMessages` and `[HTTP REQUEST #n]`/`[HTTP RESPONSE #n]` Serilog logs. Numbers count chat handler entries across all modes, including failed calls. Requests are logged before reduction; response logs appear only after successful model calls. Restart resets numbering.
 
 ## Setup
 
-Set `OpenAI:ApiKey` and `OpenAI:ModelId` with user secrets for this project. Chat answers and summaries both make real OpenAI calls and can incur cost. Do not put keys in source, screenshots, or request bodies.
+Set `OpenAI:ApiKey` and `OpenAI:ModelId` with project user secrets. Answers and summaries use **real OpenAI calls**, not `FakeChatClient`. Offline tests substitute deterministic clients. Keep keys out of source, screenshots, and requests.
 
 Run `dotnet run --project .\ChatContextReduction\ChatContextReduction.csproj` from the repository root, or use its Visual Studio profile. Open Scalar at `https://localhost:49320/scalar` with a trusted development certificate, or `http://localhost:49321/scalar`.
 
 ## Main demonstration: Scalar
 
-Keep `ChatContextOptions` at `RetainedMessageCount = 6` and `SummarizationThreshold = 4`. Use one sequential demo caller and wait for each response before the next turn. Start with empty histories by restarting the API or resetting each mode in Scalar.
+Keep `ChatContextOptions` at `RetainedMessageCount = 6` and `SummarizationThreshold = 4`. Use one sequential demo caller and wait for each response before the next turn. Restart the API before the walkthrough so all three histories are empty.
 
-1. Send the first turn to `POST /chat/unreduced` with `{"message":"My name is Morgan."}`.
-2. Send the remaining five messages below to the same endpoint. Each request appends to that mode's history. Inspect the last response's `sentMessageCount` and `sentMessages` rather than reading every generated answer.
-3. Repeat all six turns through `/chat/trimmed`, then `/chat/summarized`. Each mode has its own history, so the comparisons do not contaminate one another. Rehearse or prefill the early turns off-camera if needed; Scalar remains the demonstration surface.
+1. Send `{"message":"My name is Morgan."}` to `POST /chat/unreduced`, followed by the remaining turns below.
+2. Repeat all six turns through `POST /chat/trimmed`, then `POST /chat/summarized`. Each mode has separate history.
+3. Compare the final `sentMessageCount` and `sentMessages`. Prefill early turns off-camera if needed.
 
 | Turn | Message |
 | --- | --- |
@@ -39,21 +39,18 @@ With one assistant message per completed turn, the pending input sizes are 1, 3,
 
 `storedMessageCount` is measured **after** appending the new answer; `sentMessageCount` describes input **before** that answer. The normal one-message difference in the unreduced case is not reduction. Character counts are text lengths, not tokenizer counts, bills, or total traffic across both model calls.
 
-### Reset in Scalar
+### Reset the demonstration
 
-Use `DELETE /chat/{mode}` with mode `Unreduced`, `Trimmed`, or `Summarized` before repeating that mode. For example, `DELETE /chat/Trimmed` clears only the trimmed history and returns `mode` and `removedMessageCount`. Resetting an empty history returns zero. Reset only between requests.
-
-Alternatively, restart the API to clear all three histories. Sending another message without clearing **appends**; it does not start a new conversation. All callers share the selected mode's history.
+Restart to clear all histories and request numbers. Another message **appends**; it does not start a new conversation. Failed model calls do not append the pending turn.
 
 ## Optional off-camera replay
 
-Only when an automatic identical multi-mode replay is useful for rehearsal, run `.\ChatContextReduction\demo.ps1`. It clears each mode's **shared history**, including any turns entered through Scalar, before sending that mode's six messages sequentially. Do not send other requests during the replay. The script uses local HTTP and finite request timeouts and makes real chat and summary calls; it is not a prerequisite for the Scalar demo.
+After restarting, run `.\ChatContextReduction\demo.ps1` from the repository root. It replays six turns per mode over local HTTP with 60-second request timeouts and real model cost. Script numbers count attempted sends in this replay only; a failed request stops it. Scalar remains the main demo.
 
 ## MEAI and teaching boundaries
 
-- MEAI 10.10.0 exposes these built-in reducers as experimental (`MEAI001`). The existing targeted opt-in is retained; no custom reducer or new library replaces them.
-- The reducers preserve the first system message and filter tool-call/result content; this text-only lesson is not a tool-history reduction example. A message limit is not a hard token limit and does not necessarily preserve complete user/assistant pairs.
-- Full history is retained deliberately. Summaries are not persisted as replacements, so later requests may summarize older material again. Input displayed for the final answer excludes summarizer input/output, so fewer displayed characters do not prove lower total cost.
-- The three lists are intentionally shared demo state, not per-user conversations. Use one sequential caller and do not clear during a call. Session isolation, concurrent request handling, and persistent bounded storage are outside this lesson.
-- Trimming can lose facts; summarization costs an extra call and can lose or distort details. This lesson demonstrates the tradeoff, not a measured latency or monetary improvement.
-- Clip 5's `RagContextControl` applies input selection to external facts rather than conversation history.
+- MEAI 10.10.0 reducers are experimental (`MEAI001`). They preserve the first system message and filter tool-call/result content; this is a text-only demo.
+- A message limit is not a token ceiling and may split user/assistant pairs.
+- Summaries do not replace stored history. Later requests may summarize old material again. Displayed input excludes the summary call, so fewer characters do not prove lower total cost.
+- Trimming loses facts; summaries can lose or distort details. `[SUMMARIZE #n]` announces a possible extra call, not proof that one occurred.
+- Per-user sessions, concurrent history access, and bounded storage are outside this lesson. Clip 5 selects external facts instead.

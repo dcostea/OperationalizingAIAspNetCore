@@ -38,6 +38,6 @@ app.MapPost("/chat", async (
   });
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt through the configured IChatClient provider.");
+  .WithDescription("Returns a response from the configured chat client.");
 
 app.Run();

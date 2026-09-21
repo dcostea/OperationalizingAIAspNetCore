@@ -93,7 +93,7 @@ app.MapPost("/chat", async (
       ? exception.Status
       : StatusCodes.Status500InternalServerError;
     Log.Error(
-      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] Failed — {Message}",
+      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] FAILED — {Message}",
       httpRequestId,
       $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
       exception.Message);
@@ -105,8 +105,7 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Reuse complete answers: exact lookup first, then semantic lookup.")
-  .WithDescription("Repeat a prompt, then paraphrase it, and inspect the exact and semantic cache logs.")
+  .WithDescription("Repeat identical text for EXACT HIT; paraphrase for a possible THRESHOLD MATCH. Exact misses use real OpenAI embeddings; chat is fake. Similarity does not prove answer equivalence.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 Log.Information("[CHAT CLIENT: FakeChatClient]");

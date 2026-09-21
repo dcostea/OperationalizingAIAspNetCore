@@ -72,7 +72,6 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Run all three IChatClient middleware forms around one tool-enabled request.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json")
   .ProducesProblem(StatusCodes.Status400BadRequest);
 

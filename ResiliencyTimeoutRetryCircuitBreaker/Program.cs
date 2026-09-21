@@ -126,7 +126,7 @@ app.MapPost("/chat", async (
   }
 })
   .WithName("Chat")
-  .WithSummary("Send a prompt to the protected IChatClient.")
+  .WithDescription("Returns a response from the chat client. Resiliency strategies are configured.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json")
   .ProducesProblem(StatusCodes.Status500InternalServerError)
   .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
@@ -135,7 +135,7 @@ app.MapPost("/chat", async (
 app.MapGet("/stats", (FakeChatClient fakeChatClient) =>
     Results.Ok(fakeChatClient.GetStats()))
   .WithName("Stats")
-  .WithSummary("Read the fake provider's call statistics.")
+  .WithDescription("Returns statistics for the chat client.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 Log.Information("[SCENARIO: {Scenario}]", app.Services.GetRequiredService<FakeChatClient>().Scenario);

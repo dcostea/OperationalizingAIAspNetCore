@@ -18,19 +18,23 @@ public sealed class ResponseCacheTests
     using IChatClient client = provider.AsBuilder()
       .UseExactResponseCache(cache, TimeSpan.FromMinutes(1), logger).Build();
 
-    ChatResponse first = await client.GetResponseAsync("repeat");
-    ChatResponse second = await client.GetResponseAsync("repeat");
-
+    ChatResponse first = await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal("answer 1", first.Text);
+    first.Messages[0].Contents[0] = new TextContent("changed by the caller");
+    ChatResponse second = await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
+
     Assert.Equal("answer 1", second.Text);
+    Assert.Equal(11, first.Usage!.InputTokenCount);
+    Assert.Equal(7, first.Usage.OutputTokenCount);
+    Assert.Null(second.Usage);
     Assert.Equal(ChatFinishReason.Stop, second.FinishReason);
     Assert.NotSame(first, second);
     Assert.Equal(1, provider.CallCount);
     Assert.Equal(new[]
     {
-      "[RESPONSE CACHE] MISS — calling provider.",
+      "[RESPONSE CACHE] MISS — calling chat client.",
       "[RESPONSE CACHE] ITEM CACHED — expires in 00:01:00.",
-      "[RESPONSE CACHE] HIT — provider call skipped."
+      "[RESPONSE CACHE] HIT — chat skipped."
     }, logger.Messages);
     Assert.All(logger.Levels, level => Assert.Equal(LogLevel.Information, level));
   }
@@ -46,9 +50,9 @@ public sealed class ResponseCacheTests
     using IChatClient client = provider.AsBuilder()
       .UseExactResponseCache(cache, TimeSpan.FromMinutes(1)).Build();
 
-    await client.GetResponseAsync("explain retries");
-    ChatResponse changed = await client.GetResponseAsync(changedPrompt);
-    ChatResponse repeated = await client.GetResponseAsync(changedPrompt);
+    await client.GetResponseAsync("explain retries", cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse changed = await client.GetResponseAsync(changedPrompt, cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse repeated = await client.GetResponseAsync(changedPrompt, cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("answer 2", changed.Text);
     Assert.Equal("answer 2", repeated.Text);
@@ -64,15 +68,15 @@ public sealed class ResponseCacheTests
     using IChatClient client = provider.AsBuilder()
       .UseExactResponseCache(cache, TimeSpan.FromMinutes(1)).Build();
 
-    await client.GetResponseAsync("repeat");
+    await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
     clock.UtcNow += TimeSpan.FromSeconds(59);
-    ChatResponse beforeExpiry = await client.GetResponseAsync("repeat");
+    ChatResponse beforeExpiry = await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal("answer 1", beforeExpiry.Text);
     Assert.Equal(1, provider.CallCount);
 
     clock.UtcNow += TimeSpan.FromSeconds(1);
-    ChatResponse expired = await client.GetResponseAsync("repeat");
-    ChatResponse refreshed = await client.GetResponseAsync("repeat");
+    ChatResponse expired = await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse refreshed = await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("answer 2", expired.Text);
     Assert.Equal("answer 2", refreshed.Text);
@@ -93,10 +97,10 @@ public sealed class ResponseCacheTests
     using IChatClient client = provider.AsBuilder()
       .UseExactResponseCache(cache, TimeSpan.FromMinutes(1), logger).Build();
 
-    await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResponseAsync("repeat"));
-    Assert.Equal("[RESPONSE CACHE] MISS — calling provider.", Assert.Single(logger.Messages));
-    ChatResponse recovered = await client.GetResponseAsync("repeat");
-    ChatResponse cached = await client.GetResponseAsync("repeat");
+    await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken));
+    Assert.Equal("[RESPONSE CACHE] MISS — calling chat client.", Assert.Single(logger.Messages));
+    ChatResponse recovered = await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse cached = await client.GetResponseAsync("repeat", cancellationToken: TestContext.Current.CancellationToken);
 
     Assert.Equal("recovered", recovered.Text);
     Assert.Equal("recovered", cached.Text);
@@ -108,7 +112,11 @@ public sealed class ResponseCacheTests
     public int CallCount { get; private set; }
     public CancellationToken LastCancellationToken { get; private set; }
     public Func<int, ChatResponse> CreateResponse { get; init; } = call =>
-      new ChatResponse(new ChatMessage(ChatRole.Assistant, $"answer {call}")) { FinishReason = ChatFinishReason.Stop };
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, $"answer {call}"))
+      {
+        FinishReason = ChatFinishReason.Stop,
+        Usage = new() { InputTokenCount = 11, OutputTokenCount = 7 }
+      };
 
     public Task<ChatResponse> GetResponseAsync(
       IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)

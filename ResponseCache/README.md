@@ -26,12 +26,12 @@ Open `http://localhost:59159/scalar`, or `https://localhost:59158/scalar` with a
 | 2. Cache hit | Repeat the exact same text | `HIT` in the console; no provider call |
 | 3. Different prompt | `How do retry delays grow exponentially?` | `MISS`, then `ITEM CACHED` in the console |
 
-The first two calls produce these middleware logs, interleaved with the existing HTTP request/response logs:
+The first two calls produce these middleware logs between `[HTTP REQUEST #n]` and `[HTTP RESPONSE #n]`. Each HTTP request still gets its own number, including cache hits. Here the chat client is fake, so avoided calls demonstrate reuse, not measured provider savings:
 
 ```text
-[RESPONSE CACHE] MISS — calling provider.
+[RESPONSE CACHE] MISS — calling chat client.
 [RESPONSE CACHE] ITEM CACHED — expires in 00:05:00.
-[RESPONSE CACHE] HIT — provider call skipped.
+[RESPONSE CACHE] HIT — chat skipped.
 ```
 
 Scalar and these Serilog logs are the whole demonstration: no `/stats` endpoint or stress script is needed. Complete the calls before the five-minute expiry. Optionally shorten `CacheOptions:CacheDuration`, restart, and repeat after expiry to see another miss and insertion.
