@@ -44,10 +44,12 @@
   * Clip 4: Handle chat history growth with chat reducers  
   * Clip 5: Handle context growth with minimal RAG  
 * Module 3: Streaming, background responses, security, and provider-agnostic chat clients  
-  * Clip 1: Streaming, cancellation, and backpressure  
-  * Clip 2: Background responses for long-running tasks  
-  * Clip 3: Securing endpoints with middleware and guardrails  
-  * Clip 4: Provider-agnostic chat clients  
+  * Clip 1: Streaming responses (`ResponseStreaming`)
+  * Clip 3: Streaming with backpressure and cancellation (`ResponseStreamingBackpressureCancellation`)
+  * Clip numbers are retained for course-material compatibility; there is no separate Clip 2 project.
+  * Clip 4: Background responses for long-running tasks
+  * Clip 5: Two focused projects: chat-client middleware (`ChatClientMiddleware`) and structured output (`StructuredOutput`)
+  * Clip 6: Provider-agnostic chat clients
 * Module 4: Observability, evaluation, and production scale  
   * Clip 1: Telemetry with OpenTelemetry and middleware metrics  
   * Clip 2: Evaluations in CI/CD  
@@ -86,14 +88,16 @@ The model should receive the knowledge a question actually needs, not everything
 | *Terminal Objectives: T04, T05, T07* *Enabling: stream responses with cancellation and backpressure; offload long-running work to background responses with a polling/status pattern; defend against prompt injection and validate output via middleware; keep providers swappable.* 
 ---
 Module 3 – Streaming, background responses, security, and provider-agnostic chat clients |
-| **Clip 1: Streaming, cancellation, and backpressure
-Replace a request-response endpoint with end-to-end HTTP streaming, propagate cancellation tokens so work stops on client disconnect, and handle slow consumers and unbounded buffering.** |
-| **Clip 2:  Background responses for long-running tasks
-Show why using the request-response HTTP pattern with a bigger timeout is the wrong fix for truly long-running AI calls, then implement the background responses pattern: a POST that returns 202 (Accepted) with a status URL and a ContinuationToken, plus a polling endpoint (GET /job/{id}) that returns the result once it is ready.** |
-| **Clip 3: Securing endpoints with middleware and guardrails
-Add IChatClient middleware for input filtering and redaction, and output inspection, validation, and policy-based rejection as reusable, cross-cutting controls instead of per-endpoint code (guardrails). Add IChatClient middleware for input filtering and redaction, and output inspection and validation as reusable guardrails. Exercise them with a prompt‑injection attempt and an invalid or unsafe output case, verifying that normal requests and responses pass while policy‑breaking ones are rejected or replaced with safe fallbacks.** |
-| **Clip 4: Provider-agnostic chat clients
-Use IChatClient as a chat client abstraction so the endpoint depends on capabilities, not vendor SDK details, switch providers behind the same contract, and add fallback to an alternate or local model.** |
+| **Clip 1: Streaming responses
+Forward provider text updates as SSE events without collecting the full answer or adding an application queue. Show incremental text and browser timings beside numbered console logs. Keep cancellation propagation safe from the start.** |
+| **Clip 3: Streaming with backpressure and cancellation
+Extend Clip 1 with a bounded channel, then demonstrate explicit Cancel within the same project. Simulate slow server-side consumption and use producer-wait logs to prove backpressure; the webpage shows configured capacity, not live queue occupancy. Preserve partial text and distinguish browser disconnection, request cancellation, and completed producer cleanup using the console logs. Keep only these two request-streaming projects and retain their Clip 1 and Clip 3 numbers.** |
+| **Clip 4: Background responses for long-running tasks
+Use two focused projects with Fake/OpenAI dropdowns. `BackgroundResponsePolling` submits one POST, returns 202 (Accepted) with a Location, and polls GET /background/{id} for the final result; Stop/Resume controls browser polling only. `BackgroundResponseStreaming` creates the provider response through GetStreamingResponseAsync with AllowBackgroundResponses, saves its first continuation checkpoint, and returns an SSE Location at /background/{id}/stream; Stop listening closes delivery only, while Resume stream uses the same job and a saved-text snapshot before new deltas. Neither project uses a mode checkbox. The API retains provider tokens; Fake simulates time-based progress without a worker. Completed job state is released without a browser acknowledgement, so a lost final response can leave a later request with 404. Keep this one-time-result limitation and the single-page polling demonstration explicit. Do not add retention infrastructure, backpressure, or provider-job cancellation to this lesson.** |
+| **Clip 5: Separate middleware and structured-output lessons
+Use two focused projects and Scalar. ChatClientMiddleware demonstrates the three middleware forms through a Fake-only order example: input policy/redaction, plain-text response inspection/replacement, and tool authorization. Keep model output plain text; do not request a JSON schema, deserialize a typed model response, or introduce structured-output validation here. Its HTTP JSON envelope is transport only. Demonstrate a narrow user-input disclosure rule, redaction, unsafe/empty text replacement, and denied tool transitions; the rule is illustrative, the fake proves middleware behavior rather than model resistance, and replacement does not roll back actions. StructuredOutput demonstrates one two-property output shape (category and summary) through two endpoints: /generic_type uses GetResponseAsync<TriageResult> with useJsonSchemaResponseFormat: true; /json_schema uses non-generic GetResponseAsync and an explicit JSON schema in ChatOptions.ResponseFormat, without a C# response type. Show their common JSON template in the system prompt and centralize all output acceptance in the dedicated StructuredOutputMiddleware project under the solution's Shared folder. The shared Response middleware uses JsonDocument without typed deserialization and checks completion, one JSON object, required properties/types, allowed category, and nonblank summary. The endpoints only read response.Result or the accepted JSON object and map InvalidStructuredOutputException to 502; do not duplicate output validation there. Keep TriageResult in the shared project so the class library does not depend on the web project. Do not add confidence scoring, JSON-mode comparison, a failure-scenario matrix, or broad option validation. Keep it non-streaming and tool-free, OpenAI-only in the sample, with offline substitutes confined to tests and retained Serilog decision logs. Schema compliance is not factual correctness.** |
+| **Clip 6: Provider-agnostic chat clients
+Use IChatClient so the endpoint depends on a common contract, not vendor SDK details. In ProviderFallback, explain provider registration first, then introduce the three-stage chain: Anthropic (the checked-in selection) or OpenAI over the internet, then an Ollama service on the local network, then ONNX Runtime GenAI in-process. Use Scalar outage scenarios that skip simulated-unavailable clients while the answering stage runs a real model. Keep the task non-streaming and text-only, retain Serilog and provider/location logs, and distinguish contract portability from identical capabilities or output. Do not repeat Module 1 retries, circuit breakers, cached/static fallback, or Module 4 performance tuning.** |
 | *Terminal Objectives: T06, T08* *Enabling: instrument latency, token, and error telemetry; regression-test behavior in CI/CD; plan scaling, deployment, and failover.* 
 ---
 Module 4 – Observability, evaluation, and production scale |
@@ -112,7 +116,9 @@ Run a short load test against a single‑region deployment, then scale out and a
 - Prefer `Microsoft.Extensions.AI.AddChatClient` over manually registering `IChatClient` aliases when modifying this repository.
 
 ## API Interaction
-- Prefer Scalar for API sample interaction; do not replace Scalar with a custom wwwroot page unless a custom browser client is necessary to demonstrate behavior Scalar cannot show.
+- Prefer Scalar for general API sample interaction.
+- For the two request-streaming samples and two background-response samples, use compact HTML/Bootstrap/vanilla JavaScript webpages beside console logs. Preserve their distinct controls: request cancellation is not background Stop/Resume. Logs prove producer waits and server-side cleanup. Keep Scalar available for inspection; add no settings/availability endpoints, telemetry endpoints, or frontend frameworks.
+- These four webpages start on Fake and explicitly send the selected provider on each initiating request. Require that API parameter; reject unknown providers with 400 and unconfigured OpenAI with a small 503 ProblemDetails check before client resolution. Keep both dropdown options visible; changing selection must not call a provider.
 
 ## Testing Guidelines
 - In SharedBehavior.Tests, follow existing xUnit conventions: two-space indentation, sealed test classes, await using WebApplicationFactory instances, using HTTP clients and responses, and nested factories configuring the Testing environment and in-memory configuration.

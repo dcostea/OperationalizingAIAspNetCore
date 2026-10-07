@@ -16,96 +16,92 @@ namespace SharedBehavior.Tests;
 public sealed class TokenBudgetEndpointTests
 {
   [Fact]
-  public async Task Chat_ExhaustedBudgetRejectsRepeatedPromptWithoutCallingProviderAgain()
+  public async Task UnprotectedChat_ProviderTokenLimitRejectsAfterProviderCall()
   {
-    await using TokenBudgetFactory factory = new();
+    await using TokenBudgetFactory factory = new(providerTokenLimit: 12, apiTokenBudget: 20);
     using HttpClient client = factory.CreateClient();
     FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
-    string[] prompts = [new string('a', 20), new string('b', 20), new string('c', 20)];
+    const string prompt = "Are you AI?";
 
     Assert.Equal(0, provider.GetStats().TotalCalls);
-    foreach (string prompt in prompts)
+    for (int request = 0; request < 3; request++)
     {
-      using HttpResponseMessage response = await client.PostAsJsonAsync("/chat", new { message = prompt }, cancellationToken: TestContext.Current.CancellationToken);
+      using HttpResponseMessage response = await client.PostAsJsonAsync(
+        "/chat/unprotected", new { message = prompt }, cancellationToken: TestContext.Current.CancellationToken);
       JsonElement json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
 
       Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-      Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-      Assert.Equal(2, json.EnumerateObject().Count());
       Assert.Equal(prompt, json.GetProperty("answer").GetString());
-      Assert.Equal("stop", json.GetProperty("finish_reason").GetString());
+    }
+
+    using HttpResponseMessage rejected = await client.PostAsJsonAsync(
+      "/chat/unprotected", new { message = prompt }, cancellationToken: TestContext.Current.CancellationToken);
+    JsonElement problem = await rejected.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+    Assert.Equal("application/problem+json", rejected.Content.Headers.ContentType?.MediaType);
+    Assert.Equal("provider", problem.GetProperty("source").GetString());
+    Assert.Equal("The AI provider rejected the request with 429 Too Many Requests.",
+      problem.GetProperty("title").GetString());
+    Assert.Contains("Limit: 12; current: 12; requested: 4; projected: 16.",
+      problem.GetProperty("detail").GetString());
+
+    FakeChatClientStats stats = provider.GetStats();
+    Assert.Equal(4, stats.TotalCalls);
+    Assert.Equal(3, stats.SuccessfulCalls);
+    Assert.Equal(1, stats.FailedCalls);
+    Assert.Equal(12, stats.EstimatedTokensInCurrentWindow);
+  }
+
+  [Fact]
+  public async Task ProtectedChat_ApiTokenBudgetRejectsWithoutProviderCall()
+  {
+    await using TokenBudgetFactory factory = new(providerTokenLimit: 100, apiTokenBudget: 20);
+    using HttpClient client = factory.CreateClient();
+    FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
+    const string prompt = "Are you AI?";
+
+    for (int request = 0; request < 2; request++)
+    {
+      using HttpResponseMessage admitted = await client.PostAsJsonAsync(
+        "/chat/protected", new { message = prompt }, cancellationToken: TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.OK, admitted.StatusCode);
     }
 
     FakeChatClientStats beforeRejection = provider.GetStats();
-    Assert.Equal(3, beforeRejection.TotalCalls);
-    Assert.Equal(3, beforeRejection.SuccessfulCalls);
-    Assert.Equal(0, beforeRejection.FailedCalls);
-    Assert.Equal(15, beforeRejection.EstimatedInputTokenCount);
-    Assert.Equal(15, beforeRejection.EstimatedOutputTokenCount);
-
     using HttpResponseMessage rejected = await client.PostAsJsonAsync(
-      "/chat", new { message = prompts[0] }, cancellationToken: TestContext.Current.CancellationToken);
+      "/chat/protected", new { message = prompt }, cancellationToken: TestContext.Current.CancellationToken);
     JsonElement problem = await rejected.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
+
     AssertLocalBudgetProblem(rejected, problem);
-    Assert.Equal(
-      "Request needs 10 estimated tokens (5 input + 5 output), but only 0 of 30 remain in the current 3600-second window. The provider was not called; permits replenish when the window resets.",
-      problem.GetProperty("detail").GetString());
-    Assert.False(rejected.Headers.Contains("Retry-After"));
+    Assert.Equal("api", problem.GetProperty("source").GetString());
+    Assert.Contains("only 6 of 20 remain", problem.GetProperty("detail").GetString());
     Assert.Equal(beforeRejection, provider.GetStats());
   }
 
   [Fact]
-  public async Task Chat_AdmitsDifferentPromptSizesAndDoesNotTruncateProviderResponse()
+  public async Task ProtectedChat_AdmittedRequestCanStillHitProviderTokenLimit()
   {
-    await using TokenBudgetFactory factory = new();
+    await using TokenBudgetFactory factory = new(providerTokenLimit: 4, apiTokenBudget: 30);
     using HttpClient client = factory.CreateClient();
     FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
-    const string shortPrompt = "1234";
-    const string longPrompt = "abcdefghijklmnopqrstuvwx";
+    const string prompt = "Are you AI?";
 
-    using HttpResponseMessage shortResponse = await client.PostAsJsonAsync("/chat", new { message = shortPrompt }, cancellationToken: TestContext.Current.CancellationToken);
-    using HttpResponseMessage longResponse = await client.PostAsJsonAsync("/chat", new { message = longPrompt }, cancellationToken: TestContext.Current.CancellationToken);
-    JsonElement shortJson = await shortResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-    JsonElement longJson = await longResponse.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
+    using HttpResponseMessage admitted = await client.PostAsJsonAsync(
+      "/chat/protected", new { message = prompt }, cancellationToken: TestContext.Current.CancellationToken);
+    using HttpResponseMessage rejected = await client.PostAsJsonAsync(
+      "/chat/protected", new { message = prompt }, cancellationToken: TestContext.Current.CancellationToken);
+    JsonElement problem = await rejected.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
 
-    Assert.Equal(HttpStatusCode.OK, shortResponse.StatusCode);
-    Assert.Equal(shortPrompt, shortJson.GetProperty("answer").GetString());
-    Assert.Equal("stop", shortJson.GetProperty("finish_reason").GetString());
-    Assert.Equal(HttpStatusCode.OK, longResponse.StatusCode);
-    Assert.Equal(longPrompt, longJson.GetProperty("answer").GetString());
-    Assert.Equal("stop", longJson.GetProperty("finish_reason").GetString());
-
-    FakeChatClientStats stats = provider.GetStats();
-    Assert.Equal(2, stats.TotalCalls);
-    Assert.Equal(2, stats.SuccessfulCalls);
-    Assert.Equal(0, stats.FailedCalls);
-    Assert.Equal(7, stats.EstimatedInputTokenCount);
-    Assert.Equal(7, stats.EstimatedOutputTokenCount);
+    Assert.Equal(HttpStatusCode.OK, admitted.StatusCode);
+    Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+    Assert.Equal("provider", problem.GetProperty("source").GetString());
+    Assert.Equal(2, provider.GetStats().TotalCalls);
+    Assert.Equal(1, provider.GetStats().FailedCalls);
   }
 
   [Fact]
-  public async Task Chat_OversizedPromptIsRejectedWithoutProviderWork()
-  {
-    await using TokenBudgetFactory factory = new();
-    using HttpClient client = factory.CreateClient();
-    FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
-    FakeChatClientStats beforeRequest = provider.GetStats();
-    Assert.Equal(0, beforeRequest.TotalCalls);
-
-    using HttpResponseMessage response = await client.PostAsJsonAsync(
-      "/chat", new { message = new string('a', 104) }, cancellationToken: TestContext.Current.CancellationToken);
-    JsonElement problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-
-    AssertLocalBudgetProblem(response, problem);
-    Assert.Equal(
-      "Request needs 31 estimated tokens (26 input + 5 output), exceeding the entire 30-token budget for each 3600-second window. The provider was not called; waiting for a reset cannot make this request fit.",
-      problem.GetProperty("detail").GetString());
-    Assert.False(response.Headers.Contains("Retry-After"));
-    Assert.Equal(beforeRequest, provider.GetStats());
-  }
-
-  [Fact]
-  public async Task ScalarAndOpenApi_DescribeApiBudgetWithoutCallingProvider()
+  public async Task ScalarAndOpenApi_DescribeBothTokenControlsWithoutCallingProvider()
   {
     await using TokenBudgetFactory factory = new();
     using HttpClient client = factory.CreateClient();
@@ -121,12 +117,17 @@ public sealed class TokenBudgetEndpointTests
     using HttpResponseMessage openApi = await client.GetAsync("/openapi/v1.json", cancellationToken: TestContext.Current.CancellationToken);
     Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
     JsonElement document = await openApi.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-    JsonElement operation = document.GetProperty("paths").GetProperty("/chat").GetProperty("post");
-    Assert.Equal("Chat", operation.GetProperty("operationId").GetString());
-    Assert.Equal("Exhausted token budgets return 429 before the provider runs.",
-      operation.GetProperty("description").GetString());
-    Assert.True(operation.GetProperty("responses").TryGetProperty("200", out _));
-    Assert.True(operation.GetProperty("responses").TryGetProperty("429", out _));
+    JsonElement paths = document.GetProperty("paths");
+    JsonElement unprotected = paths.GetProperty("/chat/unprotected").GetProperty("post");
+    JsonElement protectedOperation = paths.GetProperty("/chat/protected").GetProperty("post");
+    Assert.Equal("UnprotectedChat", unprotected.GetProperty("operationId").GetString());
+    Assert.Equal("Excess token demand reaches the provider and returns 429 with source: provider.",
+      unprotected.GetProperty("description").GetString());
+    Assert.Equal("ProtectedChat", protectedOperation.GetProperty("operationId").GetString());
+    Assert.Equal("Excess estimated token demand returns 429 with source: api before the provider runs.",
+      protectedOperation.GetProperty("description").GetString());
+    Assert.True(unprotected.GetProperty("responses").TryGetProperty("429", out _));
+    Assert.True(protectedOperation.GetProperty("responses").TryGetProperty("429", out _));
     Assert.Equal(0, provider.GetStats().TotalCalls);
   }
 
@@ -171,7 +172,9 @@ public sealed class TokenBudgetEndpointTests
       problem.GetProperty("title").GetString());
   }
 
-  private sealed class TokenBudgetFactory : WebApplicationFactory<TokenBudgetControl.TokenBudgetOptions>
+  private sealed class TokenBudgetFactory(
+    int providerTokenLimit = 100,
+    int apiTokenBudget = 30) : WebApplicationFactory<TokenBudgetControl.TokenBudgetOptions>
   {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -180,9 +183,11 @@ public sealed class TokenBudgetEndpointTests
       {
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-          ["FakeChatClientOptions:Scenario"] = nameof(FakeChatClientScenario.None),
+          ["FakeChatClientOptions:Scenario"] = nameof(FakeChatClientScenario.TokenRateLimited),
           ["FakeChatClientOptions:LatencyMs"] = "0",
-          ["TokenBudgetOptions:TokensPerWindow"] = "30",
+          ["FakeChatClientOptions:TokenLimit"] = providerTokenLimit.ToString(),
+          ["FakeChatClientOptions:TokenEvaluationWindow"] = "01:00:00",
+          ["TokenBudgetOptions:TokensPerWindow"] = apiTokenBudget.ToString(),
           ["TokenBudgetOptions:EstimatedOutputTokens"] = "5",
           ["TokenBudgetOptions:Window"] = "01:00:00"
         });

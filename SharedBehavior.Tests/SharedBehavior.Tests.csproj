@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,18 +22,22 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AIEndpointObservability\AIEndpointObservability.csproj" />
+    <ProjectReference Include="..\BackgroundResponsePolling\BackgroundResponsePolling.csproj" />
+    <ProjectReference Include="..\BackgroundResponseStreaming\BackgroundResponseStreaming.csproj" />
+    <ProjectReference Include="..\ChatClientMiddleware\ChatClientMiddleware.csproj" />
+    <ProjectReference Include="..\StructuredOutput\StructuredOutput.csproj" />
     <ProjectReference Include="..\ChatContextReduction\ChatContextReduction.csproj" />
+    <ProjectReference Include="..\ResponseStreamingBackpressureCancellation\ResponseStreamingBackpressureCancellation.csproj" />
     <ProjectReference Include="..\CostControlMiddleware\CostControlMiddleware.csproj" />
     <ProjectReference Include="..\FakeChatClientTool\FakeChatClientTool.csproj" />
-    <ProjectReference Include="..\GuardrailedChatPipeline\GuardrailedChatPipeline.csproj" />
     <ProjectReference Include="..\RagContextControl\RagContextControl.csproj" />
     <ProjectReference Include="..\NoResiliency\NoResiliency.csproj" />
-    <ProjectReference Include="..\PromptInjectionDefense\PromptInjectionDefense.csproj" />
     <ProjectReference Include="..\RateLimiting\RateLimiting.csproj" />
     <ProjectReference Include="..\ResiliencyMiddleware\ResiliencyMiddleware.csproj" />
+    <ProjectReference Include="..\ResponseStreaming\ResponseStreaming.csproj" />
     <ProjectReference Include="..\SemanticResponseCache\SemanticResponseCache.csproj" />
-    <ProjectReference Include="..\StructuredResponseValidation\StructuredResponseValidation.csproj" />
     <ProjectReference Include="..\TokenBudgetControl\TokenBudgetControl.csproj" />
     <ProjectReference Include="..\ResponseCache\ResponseCache.csproj" />
+    <ProjectReference Include="..\ProviderFallback\ProviderFallback.csproj" />
   </ItemGroup>
 </Project>

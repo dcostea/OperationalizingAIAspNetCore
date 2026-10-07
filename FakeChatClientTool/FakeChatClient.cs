@@ -1,5 +1,4 @@
 using Microsoft.Extensions.AI;
-using System.ClientModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
@@ -163,9 +162,9 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
       case FakeChatClientScenario.RandomServerError:
         if (Random.Shared.NextDouble() < options.Randomness)
         {
-          throw CreateProviderException(
-            status: 500,
-            message: "Error while processing random request.");
+          throw new FakeClientResultException(
+            "Error while processing random request.",
+            500);
         }
         break;
 
@@ -176,9 +175,9 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         // can eventually recover: CLOSED → OPEN → HALF-OPEN → CLOSED when the probe lands on a success.
         if (providerCallNumber % options.CyclicInterval != 0)
         {
-          throw CreateProviderException(
-            status: 500,
-            message: "Error while processing cyclic request.");
+          throw new FakeClientResultException(
+            "Error while processing cyclic request.",
+            500);
         }
         break;
 
@@ -187,10 +186,9 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
       case FakeChatClientScenario.RequestRateLimited:
         if (ShouldRateLimitRequest())
         {
-          int requestLimitForWindow = GetRequestLimitForWindow();
-          throw CreateProviderException(
-            status: 429,
-            message: $"Rate limit reached for requests. Effective limit: {requestLimitForWindow} requests per {options.RequestEvaluationWindowSeconds}-second evaluation window (configured rate: {options.RequestLimitPerMinute} requests per minute).");
+          throw new FakeClientResultException(
+            $"Rate limit reached for requests. Limit: {options.RequestPermitLimit} requests per {options.EffectiveRequestWindow} window.",
+            429);
         }
         break;
 
@@ -201,24 +199,24 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         {
           int projectedEstimatedTokensInCurrentWindow =
             _estimatedTokensInCurrentWindow + totalEstimatedTokensForRequest;
-          throw CreateProviderException(
-            status: 429,
-            message: $"Rate limit reached for tokens. Limit: {options.TokenLimit}; current: {_estimatedTokensInCurrentWindow}; requested: {totalEstimatedTokensForRequest}; projected: {projectedEstimatedTokensInCurrentWindow}.");
+          throw new FakeClientResultException(
+            $"Limit: {options.TokenLimit}; current: {_estimatedTokensInCurrentWindow}; requested: {totalEstimatedTokensForRequest}; projected: {projectedEstimatedTokensInCurrentWindow}.",
+            429);
         }
         break;
 
       // Simulate an insufficient quota error that occurs when the user has exceeded their current quota.
       case FakeChatClientScenario.InsufficientQuota:
-        throw CreateProviderException(
-          status: 429,
-          message: "You exceeded your current quota. Please check your plan and billing details.",
-          errorCode: "insufficient_quota");
+        throw new FakeClientResultException(
+          "You exceeded your current quota. Please check your plan and billing details.",
+          429,
+          "insufficient_quota");
 
       // Simulate a service unavailable error that occurs when the provider is overloaded and cannot process the request.
       case FakeChatClientScenario.ServiceUnavailable:
-        throw CreateProviderException(
-          status: 503,
-          message: "The engine is currently overloaded. Please try again later.");
+        throw new FakeClientResultException(
+          "The engine is currently overloaded. Please try again later.",
+          503);
 
       // Simulate a truncated response (FinishReason = Length). Unlike the other scenarios above,
       // this is a successful HTTP call, so no exception is thrown here; GetResponseAsync applies
@@ -233,9 +231,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
     }
   }
 
-  private static ClientResultException CreateProviderException(int status, string message, string? errorCode = null) =>
-    new FakeClientResultException(message, status, errorCode);
-
   private bool ShouldRateLimitRequest()
   {
     lock (_requestWindowLock)
@@ -244,7 +239,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
       {
         _requestWindowStopwatch.Start();
       }
-      else if (_requestWindowStopwatch.Elapsed >= TimeSpan.FromSeconds(options.RequestEvaluationWindowSeconds))
+      else if (_requestWindowStopwatch.Elapsed >= options.EffectiveRequestWindow)
       {
         _requestWindowStopwatch.Restart();
         _callsInCurrentRequestWindow = 0;
@@ -252,12 +247,9 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
 
       _callsInCurrentRequestWindow++;
 
-      return options.RequestLimitPerMinute > 0 && _callsInCurrentRequestWindow > GetRequestLimitForWindow();
+      return options.RequestPermitLimit > 0 && _callsInCurrentRequestWindow > options.RequestPermitLimit;
     }
   }
-
-  private int GetRequestLimitForWindow() => Math.Max(1,
-    (int)Math.Floor(options.RequestLimitPerMinute * (options.RequestEvaluationWindowSeconds / 60d)));
 
   private bool ShouldRateLimitTokens(int totalEstimatedTokensForRequest)
   {

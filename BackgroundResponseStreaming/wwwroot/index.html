@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#121212" />
+  <title>4B — Streaming background responses</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="lib/bootstrap/bootstrap.min.css" />
+  <link rel="stylesheet" href="demo.css" />
+  <script src="app.js?v=5" defer></script>
+</head>
+<body>
+  <a class="skip-link visually-hidden-focusable" href="#main">Skip to demo</a>
+  <main id="main" class="demo-shell" tabindex="-1">
+    <header class="demo-header">
+      <div class="heading-group">
+        <span class="stage-number" aria-label="Background streaming">4B</span>
+        <div>
+          <p class="eyebrow">Background responses · Streaming</p>
+          <h1>Resume a background stream</h1>
+          <p class="subtitle">Submit once. Stop listening and resume from the retained checkpoint.</p>
+        </div>
+      </div>
+      <a class="btn btn-outline-secondary btn-sm scalar-link" href="/scalar/v1" target="_blank" rel="noopener">Open Scalar <span class="visually-hidden">in a new tab</span><span aria-hidden="true">↗</span></a>
+    </header>
+
+    <noscript><p class="alert alert-warning">Enable JavaScript to run this background response demo.</p></noscript>
+
+    <form id="prompt-form" class="surface request-panel" aria-label="Configure the next request">
+      <div class="request-fields">
+        <div>
+          <label for="provider-select" class="form-label">Provider</label>
+          <select id="provider-select" name="provider" class="form-select" autocomplete="off" aria-describedby="provider-help">
+            <option value="FAKE">Fake · no cost</option>
+            <option value="OPENAI">OpenAI · paid</option>
+          </select>
+          <p id="provider-help" class="field-help">Simulated local completion. No provider cost.</p>
+        </div>
+        <div>
+          <label for="message" class="form-label">Prompt</label>
+          <textarea id="message" name="message" class="form-control" rows="2" required autocomplete="off" aria-describedby="prompt-help">Explain how circuit breakers improve API reliability.</textarea>
+          <p id="prompt-help" class="field-help">Settings apply to your next request only.</p>
+        </div>
+      </div>
+      <div class="request-actions">
+        <button id="send-btn" class="btn btn-primary btn-sm" type="submit">Start background request</button>
+        <button id="stop-btn" class="btn btn-outline-secondary btn-sm" type="button" aria-describedby="polling-help" hidden>Stop listening</button>
+        <button id="resume-btn" class="btn btn-outline-secondary btn-sm" type="button" aria-describedby="polling-help" hidden>Resume stream</button>
+      </div>
+    </form>
+
+    <figure class="job-summary" aria-labelledby="job-heading">
+      <div class="section-heading">
+        <h2 id="job-heading" class="section-label">Current job</h2>
+        <span id="acceptance" class="acceptance-label" hidden>202 Accepted · Location returned</span>
+      </div>
+      <dl class="surface job-details">
+        <dt>Job ID</dt><dd id="job-id" class="font-monospace">—</dd>
+        <dt>Location</dt><dd><code id="status-url">—</code></dd>
+      </dl>
+      <figcaption class="section-note">The API retains the provider checkpoint and saved text until completion. The browser reconnects only to the returned SSE Location.</figcaption>
+    </figure>
+
+    <div class="job-panels">
+      <section class="surface job-panel activity-panel" aria-labelledby="activity-heading">
+        <div class="section-heading">
+          <h2 id="activity-heading">HTTP activity</h2>
+          <span class="scope-label">Browser</span>
+        </div>
+        <dl class="measurements">
+          <div><dt>Accepted in</dt><dd id="accepted-time">—</dd></div>
+          <div><dt>Elapsed</dt><dd id="elapsed">—</dd></div>
+          <div><dt id="count-label">Chunks</dt><dd id="poll-count">0</dd></div>
+        </dl>
+        <div id="activity-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="HTTP activity log; scroll for earlier requests">
+          <p class="section-note measurement-note">Timings from Submit; elapsed includes pauses.</p>
+          <p id="delivery-help" class="section-note measurement-note">Chunks are text updates, not tokens. Only a completed event confirms success.</p>
+          <table class="table table-sm activity-table mb-0">
+            <caption class="visually-hidden">Requests for the current job, oldest first. Times are measured from submission. Latest requests appear automatically unless you scroll back.</caption>
+            <thead><tr><th scope="col">Time</th><th scope="col">Request / job status</th><th scope="col">HTTP</th></tr></thead>
+            <tbody id="activity-body"><tr><td colspan="3" class="text-body-secondary">No requests yet.</td></tr></tbody>
+          </table>
+          <p id="polling-help" class="section-note panel-footnote">Stop listening closes delivery only. Resume reconnects to the same job and retained checkpoint.</p>
+        </div>
+      </section>
+
+      <section class="surface job-panel answer-panel" aria-labelledby="result-heading">
+        <div class="section-heading answer-heading">
+          <div class="answer-title"><h2 id="result-heading">Answer</h2><span id="result-provider" class="result-source">No request yet</span></div>
+          <span id="status-badge" class="badge text-bg-secondary">Ready</span>
+        </div>
+        <p id="status-message" class="result-status" role="status" aria-live="polite" aria-atomic="true">Submit once, then listen on the returned SSE Location.</p>
+        <div id="response-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="Answer; scroll to read received text">
+          <div id="error" class="alert alert-danger small py-2 mb-2" role="alert" tabindex="0" hidden></div>
+          <p id="result-placeholder" class="empty-state">Background text will appear here as SSE updates.</p>
+          <div id="output" tabindex="-1" aria-labelledby="result-heading" hidden></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

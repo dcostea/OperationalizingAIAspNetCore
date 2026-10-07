@@ -35,10 +35,10 @@ jobs:
         run: dotnet build OperationalizingAIAspNetCore.slnx --no-restore --configuration Release
 
       - name: Run conventional behavior tests
-        run: dotnet test SharedBehavior.Tests/SharedBehavior.Tests.csproj --no-build --configuration Release
+        run: dotnet test --project SharedBehavior.Tests/SharedBehavior.Tests.csproj --no-build --configuration Release
 
       - name: Run deterministic AI evaluations
-        run: dotnet test AIBehaviorEvaluations/AIBehaviorEvaluations.csproj --no-build --configuration Release --filter "EvaluationMode=Deterministic"
+        run: dotnet test --project AIBehaviorEvaluations/AIBehaviorEvaluations.csproj --no-build --configuration Release --filter-trait "EvaluationMode=Deterministic"
 
       - name: Upload deterministic evaluation report
         if: always()
@@ -50,4 +50,4 @@ jobs:
 
       - name: Run opt-in OpenAI quality evaluations
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_real_openai_evaluations && env.OpenAI__ApiKey != '' && env.OpenAI__ModelId != '' }}
-        run: dotnet test AIBehaviorEvaluations/AIBehaviorEvaluations.csproj --no-build --configuration Release --filter "EvaluationMode=RealOpenAI"
+        run: dotnet test --project AIBehaviorEvaluations/AIBehaviorEvaluations.csproj --no-build --configuration Release --filter-trait "EvaluationMode=RealOpenAI" --explicit on

@@ -24,17 +24,15 @@ Keep `ChatContextOptions` at `RetainedMessageCount = 6` and `SummarizationThresh
 
 | Turn | Message |
 | --- | --- |
-| 1 | My name is Morgan. |
-| 2 | I am planning an API reliability workshop. |
-| 3 | The workshop is in Seattle. |
-| 4 | It starts on Thursday. |
-| 5 | The audience already knows ASP.NET Core. |
-| 6 | What details do you remember about my workshop? |
+| 1 | A black whole is a region of space where gravity is so strong that nothing, including light, can escape. It forms when enough matter is compressed into a very small area. Its boundary is called the event horizon, sometimes described as the point of no return. Beyond that boundary, every possible path leads farther inward. |
+| 2 | This definition is for a science lesson. Reply only ACK. |
+| 3 | The audience is new to astronomy. Reply only ACK. |
+| 4 | Did I misspell the word 'hole'? |
 
 With one assistant message per completed turn, the pending input sizes are 1, 3, 5, 7, 9, and 11. The fourth trimmed request exceeds six messages. The sixth summarized request exceeds `6 + 4`, causing summary generation before the answer call. Inspect the actual counts if the provider emits a different number of messages.
 
 - **Unreduced:** all pending history reaches the final model call.
-- **Trimmed:** only the six most recent non-system messages are sent after reduction starts. The reducer needs no model call. Inspect whether early facts such as the name remain in `sentMessages`.
+- **Trimmed:** only the four most recent non-system messages are sent after reduction starts. The reducer needs no model call. Inspect whether early facts such as the name remain in `sentMessages`.
 - **Summarized:** older messages are replaced in the outgoing copy by a generated summary plus retained recent messages. Summary text and recall quality vary; do not promise an exact count, wording, or perfect recall.
 
 `storedMessageCount` is measured **after** appending the new answer; `sentMessageCount` describes input **before** that answer. The normal one-message difference in the unreduced case is not reduction. Character counts are text lengths, not tokenizer counts, bills, or total traffic across both model calls.

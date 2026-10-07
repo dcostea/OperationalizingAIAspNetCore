@@ -1,5 +1,4 @@
 using System.ClientModel;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
@@ -86,7 +85,7 @@ app.MapPost("/chat/protected", ChatAsync)
   .RequireRateLimiting("api-fixed-window");
 
 async Task<IResult> ChatAsync(
-  [FromBody] ChatDomain.ChatRequest request,
+  ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken)
 {

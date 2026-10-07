@@ -1,115 +1,104 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AI Response Streaming</title>
+  <meta name="theme-color" content="#121212" />
+  <title>1 — Streaming responses</title>
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="lib/bootstrap/bootstrap.min.css" />
+  <link rel="stylesheet" href="demo.css" />
   <script src="app.js" defer></script>
-  <style>
-    .stream-panel { height: 22rem; }
-    .stream-panel .card-body, .panel-scroll { min-height: 0; }
-    #activity-scroll table { overflow-wrap: anywhere; }
-    #error { max-height: 5rem; overflow: auto; }
-    #output { white-space: pre-wrap; overflow-wrap: anywhere; }
-    @media (min-width: 768px) {
-      main { height: 100dvh; min-height: 36rem; display: flex; flex-direction: column; }
-      main > :not(.stream-panels) { flex-shrink: 0; }
-      .stream-panels { flex: 1; min-height: 0; --bs-gutter-y: 0; }
-      .stream-panels > section { height: 100%; min-height: 0; }
-      .stream-panel { height: 100%; }
-    }
-  </style>
 </head>
-<body class="bg-body-tertiary">
-  <main class="container-xl py-2">
-    <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-      <div>
-        <h1 class="h4 fw-bold mb-1">Streaming responses</h1>
-        <p class="small text-body-secondary mb-0">One request. Text arrives while the model generates it.</p>
+<body>
+  <a class="skip-link visually-hidden-focusable" href="#main">Skip to demo</a>
+  <main id="main" class="demo-shell" tabindex="-1">
+    <header class="demo-header">
+      <div class="heading-group">
+        <span class="stage-number" aria-label="Stage 1">01</span>
+        <div>
+          <p class="eyebrow">Streaming lab · Stage 1</p>
+          <h1>Streaming responses</h1>
+          <p class="subtitle">Read a chunk. Send it. Keep reading.</p>
+        </div>
       </div>
-      <a class="btn btn-outline-secondary btn-sm" href="/scalar/v1" target="_blank" rel="noopener">API reference</a>
+      <a class="btn btn-outline-secondary btn-sm scalar-link" href="/scalar/v1" target="_blank" rel="noopener">Open Scalar <span class="visually-hidden">in a new tab</span><span aria-hidden="true">↗</span></a>
     </header>
 
-    <ol class="list-group list-group-horizontal small text-center mb-2" aria-label="Stream lifecycle">
-      <li class="list-group-item flex-fill px-2 py-2 fw-semibold" data-step="0">1. Request</li>
-      <li class="list-group-item flex-fill px-2 py-2 fw-semibold" data-step="1">2. Connect</li>
-      <li class="list-group-item flex-fill px-2 py-2 fw-semibold" data-step="2">3. Receive</li>
-      <li class="list-group-item flex-fill px-2 py-2 fw-semibold" data-step="3">4. End</li>
-    </ol>
+    <noscript><p class="alert alert-warning">Enable JavaScript to run this streaming demo.</p></noscript>
 
-    <div class="row g-3 mb-2">
-      <section class="col-md-5" aria-labelledby="prompt-heading">
-        <div class="card border-0 shadow-sm h-100">
-          <div class="card-body p-3">
-            <form id="prompt-form">
-              <h2 id="prompt-heading" class="h6 mb-2"><label for="message" class="form-label mb-0">Prompt</label></h2>
-              <textarea id="message" class="form-control mb-2" rows="3" required aria-describedby="prompt-help">Explain why cancellation matters for streaming APIs.</textarea>
-              <button id="stream-btn" class="btn btn-primary btn-sm w-100" type="submit">Start streaming</button>
-              <p id="prompt-help" class="form-text mb-0">Uses a real OpenAI call. Cancel to keep only the text received.</p>
-            </form>
-          </div>
+    <form id="prompt-form" class="surface request-panel" aria-label="Configure the next request">
+      <div class="request-fields">
+        <div>
+          <label for="provider-select" class="form-label">Provider</label>
+          <select id="provider-select" name="provider" class="form-select" autocomplete="off" aria-describedby="provider-help">
+            <option value="FAKE">Fake · no cost</option>
+            <option value="OPENAI">OpenAI · paid</option>
+          </select>
+          <p id="provider-help" class="field-help">Local fake provider. No provider cost.</p>
+        </div>
+        <div>
+          <label for="message" class="form-label">Prompt</label>
+          <textarea id="message" name="message" class="form-control" rows="2" required autocomplete="off" aria-describedby="prompt-help">Move forward five meters, turn left, continue for ten meters, turn right, then stop at the gate.</textarea>
+          <p id="prompt-help" class="field-help">Settings apply to your next request only.</p>
+        </div>
+      </div>
+      <div class="request-actions">
+        <button id="stream-btn" class="btn btn-primary btn-sm" type="submit">Start streaming</button>
+      </div>
+    </form>
+
+    <figure class="configuration" aria-labelledby="configuration-heading">
+      <div class="section-heading">
+        <h2 id="configuration-heading" class="section-label">Configuration</h2>
+        <span id="settings-scope" class="scope-label">Next request</span>
+      </div>
+      <div class="configuration-grid direct surface">
+        <div class="configuration-cell">
+          <div class="config-label">Provider · <strong id="provider-name">Fake</strong></div>
+          <div id="generation-delay" class="config-value measurement">Configured</div>
+          <div id="generation-help" class="config-help">Chunk interval from appsettings.json</div>
+        </div>
+        <div class="configuration-cell">
+          <div class="config-label">HTTP response</div>
+          <div class="config-value">Incremental SSE</div>
+          <div class="config-help">One text update per event</div>
+        </div>
+      </div>
+      <figcaption class="section-note">Each provider text update is sent directly to the HTTP response.</figcaption>
+    </figure>
+
+    <div class="stream-panels">
+      <section class="surface stream-panel activity-panel" aria-labelledby="activity-heading">
+        <div class="section-heading">
+          <h2 id="activity-heading">Activity</h2>
+          <span class="scope-label">Browser</span>
+        </div>
+        <dl class="measurements">
+          <div><dt>First text</dt><dd id="first-text-time">—</dd></div>
+          <div><dt>Elapsed</dt><dd id="elapsed">—</dd></div>
+          <div><dt>Chunks</dt><dd id="chunk-count">0</dd></div>
+        </dl>
+        <div id="activity-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="Browser events">
+          <p class="section-note measurement-note">Timings from Start. Chunks are not tokens.</p>
+          <table class="table table-sm activity-table mb-0">
+            <caption class="visually-hidden">Browser events, oldest first. Times are measured from Start, independently of the numbered server logs.</caption>
+            <thead><tr><th scope="col">Time</th><th scope="col">Event</th></tr></thead>
+            <tbody id="activity-body"><tr><td colspan="2" class="text-body-secondary">No request yet.</td></tr></tbody>
+          </table>
         </div>
       </section>
 
-      <section class="col-md-7" aria-labelledby="stream-heading">
-        <div class="card border-0 shadow-sm h-100">
-          <div class="card-body p-3">
-            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-              <h2 id="stream-heading" class="h6 mb-0 me-auto">Current stream</h2>
-              <span id="status-badge" class="badge text-bg-secondary">Ready</span>
-              <button id="cancel-btn" type="button" class="btn btn-outline-danger btn-sm" aria-describedby="cancellation-help" disabled>Cancel stream</button>
-            </div>
-            <div class="d-flex align-items-center gap-2 small mb-2">
-              <span id="busy-spinner" class="spinner-border spinner-border-sm text-primary d-none" aria-hidden="true"></span>
-              <p id="status-message" class="mb-0" role="status" aria-live="polite" aria-atomic="true">Start a request to see text arrive incrementally.</p>
-            </div>
-            <p class="small mb-2"><code>GET /stream</code> · <code>text/event-stream</code></p>
-            <div class="d-flex flex-wrap gap-3 small border-top pt-2">
-              <span><span class="text-body-secondary">First text</span> <strong id="first-text-time">—</strong></span>
-              <span><span class="text-body-secondary">Elapsed</span> <strong id="elapsed">—</strong></span>
-              <span><span class="text-body-secondary">Chunks</span> <strong id="chunk-count">0</strong></span>
-            </div>
-            <p id="cancellation-help" class="small text-body-secondary mt-2 mb-0">Cancel disconnects; the API forwards cancellation to the provider.</p>
-          </div>
+      <section class="surface stream-panel answer-panel" aria-labelledby="result-heading">
+        <div class="section-heading answer-heading">
+          <div class="answer-title"><h2 id="result-heading">Answer</h2><span id="result-provider" class="result-source">No request yet</span></div>
+          <span id="status-badge" class="badge text-bg-secondary">Ready</span>
         </div>
-      </section>
-    </div>
-
-    <div id="error" class="alert alert-danger small text-break py-2 mb-3" role="alert" tabindex="0" hidden></div>
-
-    <div class="row g-3 stream-panels">
-      <section class="col-md-4" aria-labelledby="activity-heading">
-        <div id="activity" class="card border-0 shadow-sm stream-panel">
-          <div class="card-body p-3 d-flex flex-column">
-            <div class="flex-shrink-0 mb-2">
-              <h2 id="activity-heading" class="h6 mb-1">Stream activity</h2>
-              <p class="small text-body-secondary mb-0">SSE chunks, not tokens or requests.</p>
-            </div>
-            <div id="activity-scroll" class="table-responsive overflow-auto flex-grow-1 panel-scroll" tabindex="0" role="region" aria-label="Stream activity log; scroll for earlier events">
-              <table class="table table-sm small align-middle mb-0">
-                <caption class="visually-hidden">Events for one HTTP request, oldest first. Times are measured from submission. Latest events appear automatically unless you scroll back.</caption>
-                <thead class="table-light position-sticky top-0"><tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Detail</th></tr></thead>
-                <tbody id="activity-body"><tr><td colspan="3" class="text-body-secondary py-2">No stream yet.</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="col-md-8" aria-labelledby="result-heading">
-        <div id="response" class="card border-0 shadow-sm stream-panel">
-          <div class="card-body p-3 d-flex flex-column">
-            <div class="d-flex justify-content-between align-items-center gap-3 mb-2 flex-shrink-0">
-              <h2 id="result-heading" class="h6 mb-0">Response</h2>
-              <span id="result-badge" class="badge text-bg-secondary">No text yet</span>
-            </div>
-            <div id="response-scroll" class="overflow-auto flex-grow-1 panel-scroll" tabindex="0" role="region" aria-label="Streamed response; scroll to read earlier text">
-              <p id="result-placeholder" class="small text-body-secondary mb-0">Text appears here as it arrives, before the stream finishes.</p>
-              <div id="output" tabindex="-1" aria-labelledby="result-heading" hidden></div>
-            </div>
-          </div>
+        <p id="status-message" class="result-status" role="status" aria-live="polite" aria-atomic="true">Start a request to see incremental delivery.</p>
+        <div id="response-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="Streamed answer; scroll to read earlier text">
+          <div id="error" class="alert alert-danger small py-2 mb-2" role="alert" tabindex="0" hidden></div>
+          <p id="result-placeholder" class="empty-state">Your answer will appear here, one text update at a time.</p>
+          <div id="output" tabindex="-1" aria-labelledby="result-heading" hidden></div>
         </div>
       </section>
     </div>

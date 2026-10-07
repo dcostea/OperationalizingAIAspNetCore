@@ -1,56 +1,51 @@
-# Streaming AI Responses
+# 1 — Streaming
 
-This .NET 10 ASP.NET Core sample provides the baseline for streaming an AI response to an HTTP client with Server-Sent Events (SSE). It focuses on incremental delivery and caller cancellation before the controlled-streaming sample adds deadlines and bounded buffering.
+Module 3, Clip 1 (T05). Forward text as it arrives instead of collecting the full answer.
 
-## What the sample demonstrates
-
-- `IChatClient.GetStreamingResponseAsync` produces response updates as the model generates them.
-- `TypedResults.ServerSentEvents` writes each non-empty update as an SSE `message` event.
-- A named `completed` event marks normal completion, rather than treating every closed connection as success.
-- The endpoint's `CancellationToken` flows into the chat client call.
-- Disconnecting the HTTP client propagates cancellation to the in-progress enumeration and provider operation.
-
-The endpoint supplies an `IAsyncEnumerable<SseItem<string>>`. Text events keep their original string payloads; the final `completed` event has an empty payload and is emitted only after normal enumeration, not on cancellation or failure. ASP.NET Core requests the next item only after processing the current item, providing natural pull-based backpressure through the asynchronous enumeration. This does not impose an application-level buffer limit or a maximum stream duration.
-
-## Configure the provider
-
-Store credentials with user secrets:
+## Run and demonstrate
 
 ```powershell
-dotnet user-secrets set "OpenAI:ApiKey" "<your-api-key>"
-dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>"
+dotnet run --project .\ResponseStreaming --launch-profile http
 ```
 
-## Run the sample
+Open `http://localhost:5098` beside the console. Start the default prompt. The compact half-screen layout keeps the answer visible; answer and activity scroll independently. Phone-width screens stack the panels.
+
+- **Webpage:** the answer grows; compare **First text** with **Elapsed** and watch **Chunks**.
+- **Console:** `[HTTP REQUEST #n] STREAM` begins the request; `[STREAM #n] COMPLETED` reports its text-chunk count.
+- Choose **Fake** or **OpenAI** before Start. There is no slow-consumer switch or Cancel button in this first lesson.
+
+`Program.cs` contains the local async iterator: enumerate `GetStreamingResponseAsync`, yield each nonempty text update, and write the response with `TypedResults.ServerSentEvents`. There is no application queue or independent producer task. Awaited HTTP writes already provide flow control; SDK and network buffers still exist.
+
+Cancellation is forwarded from the start, and async enumeration is disposed on interruption, awaiting provider cleanup even before the first text. Only a request abort is treated as an expected stop; ordinary failures and unrelated provider cancellation still propagate without a `completed` event. Clip 3 demonstrates cancellation explicitly rather than making this first step unsafe.
+
+## Provider selection
+
+The dropdown starts on **Fake** and sends the provider **with every request**. The server has no default provider; every initiating request must supply its selection. Selection does not change a running stream or relabel its result.
+
+Fake mode needs no credentials; it emits eight-character chunks, not model tokens. `StreamingChunkDelayMs` controls their spacing. Configure OpenAI before starting an OpenAI request, and restart after changing server configuration. Both dropdown choices remain available; selecting one does not check availability or call a provider.
+
+For OpenAI, configure the shared user-secrets store:
 
 ```powershell
-dotnet run --project ResponseStreaming
+dotnet user-secrets set "OpenAI:ApiKey" "<your-api-key>" --project .\ResponseStreaming
+dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>" --project .\ResponseStreaming
 ```
 
-Open `http://localhost:5099`, or call the endpoint directly:
+OpenAI calls incur cost and retain SDK retries. Changing the dropdown makes no provider call. The fake pacing setting does not affect OpenAI. No timeout, output cap, or provider billing guarantee is demonstrated.
 
-```powershell
-curl.exe -N "http://localhost:5099/stream?message=Move%20forward%20five%20meters%2C%20then%20turn%20left."
-```
+Both clients use `AddKeyedChatClient`; the endpoint resolves only the selected provider. `GET /stream?message=...&provider=Fake` requires both `message` and `provider`, accepting `Fake`/`OpenAI` case-insensitively. Omitting either returns HTTP 400 before either client is resolved. Empty or unknown provider choices return `400 ProblemDetails`.
 
-The `-N` option disables curl output buffering so each SSE event is visible as it arrives.
+If OpenAI is selected and either `OpenAI:ApiKey` or `OpenAI:ModelId` is missing, empty, or whitespace, the API returns **503 ProblemDetails** before client resolution or SSE starts:
 
-## Browser demonstration
+- **Title:** `OpenAI is not configured`
+- **Detail:** `Configure OpenAI:ApiKey and OpenAI:ModelId on the server, then restart the app.`
 
-The page uses local Bootstrap 5.3.8 CSS and plain JavaScript with the browser's native `EventSource`. It needs no CDN, Bootstrap JavaScript bundle, additional frontend library, or handwritten SSE parser. The Bootstrap license is included under `wwwroot\lib\bootstrap`.
+To demonstrate this offline, leave those settings unconfigured and request OpenAI in Scalar: expect 503 and `[HTTP REQUEST #n] REJECTED — OpenAI is not configured`, with no provider call. Fake still works. This narrow check does not verify credentials, model access, or online provider availability.
 
-1. Select **Start streaming**. The lifecycle moves from Request to Connect while the HTTP connection opens.
-2. Watch **First text**, **Elapsed**, and **Chunks** as the first text arrives and the response grows below the controls. Times are measured in the browser from submission; chunks are non-empty SSE text events, **not model tokens**.
-3. Watch the compact **Stream activity** log. Its `message` rows belong to one open HTTP response, not separate requests or polling calls.
-4. Let the request finish. Only the server's `completed` event produces **Completed**. A failed connection or closure without that event produces **Failed** or **Interrupted** and preserves any partial text.
-5. Start another request and select **Cancel stream** while it is running. The partial answer remains visible; a new request clears the previous answer and activity.
+## Client and next stage
 
-Controls and status retain the compact styling used by `BackgroundResponse`. Below them, **Stream activity** and **Response** sit side by side in a 1:2 Bootstrap grid from the medium breakpoint (768 px). They fill the remaining viewport height on laptop-sized screens, with independent scrolling inside each panel instead of a growing page. Both panels follow incoming content unless you scroll back to read earlier entries. Narrow or very short screens may require page scrolling; below 768 px the panels stack. Model text is appended as plain text, never interpreted as HTML or Markdown, and live status announcements avoid reading every chunk aloud.
+The plain HTML page uses local Bootstrap and vanilla JavaScript. Its fixed dark theme matches the other Module 3 webpages for recording beside a dark console: neutral panels, off-white text, and readable status accents. Native `EventSource` reads `/stream?message=...&provider=Fake`. A named `completed` event confirms normal stream completion—not answer quality. Unexpected closure retains partial text without reconnecting. Browser measurements start on submission; received chunks are not tokens. Scalar remains at `/scalar/v1` for inspection.
 
-The client closes `EventSource` on completion, cancellation, and error. It does not automatically reconnect, retry, or resume an interrupted generation: reconnecting to this GET endpoint would start another provider call. `EventSource` does not expose HTTP error details to JavaScript; inspect server logs for the cause instead of inventing a status code in the UI. A `completed` event confirms that the stream ended normally, not that the answer passed quality validation.
+Native `EventSource.onerror` exposes neither the HTTP status nor the ProblemDetails body. The page therefore gives an OpenAI configuration/server-log hint without claiming a specific failure status or making a second probing request. Use server logs and Scalar to inspect errors; a started SSE response cannot be replaced with ProblemDetails.
 
-## Cancellation demonstration
-
-In the browser, **Cancel stream** closes the `EventSource` connection. With curl, press `Ctrl+C` before the stream completes. The aborted HTTP request cancels the token passed to `GetStreamingResponseAsync`, allowing the provider client to stop work that no longer has a consumer. The page confirms the local connection was closed; it does not claim a provider-side cancellation acknowledgement or a billing refund.
-
-This sample stops at basic streaming and caller cancellation. `ControlledResponseStreaming` adds one new concept: bounded-channel backpressure with a slow consumer.
+The request-streaming progression has two current steps with their retained clip numbers: **1 — direct streaming** here, then [3 — Streaming + backpressure + cancellation](../ResponseStreamingBackpressureCancellation/README.md). There is no separate Clip 2 project.

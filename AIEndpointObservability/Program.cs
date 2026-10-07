@@ -69,7 +69,7 @@ app.MapScalarApiReference();
 app.MapOpenApi();
 
 app.MapPost("/chat", async (
-  [FromBody] ChatDomain.ChatRequest request,
+  ChatDomain.ChatRequest request,
   [FromQuery] string? scenario,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
@@ -92,6 +92,7 @@ app.MapPost("/chat", async (
   });
 })
   .WithName("ObservedChat")
+  .WithSummary("Send a message to the observed chat client and receive a response.")
   .WithDescription("Send a message to the observed chat client and receive a response. Use the 'scenario' query parameter to trigger demo scenarios (e.g., 'error' or 'fallback').");
 
 app.Run();

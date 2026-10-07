@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using RagContextControl;
@@ -51,7 +50,7 @@ app.MapOpenApi();
 int requestCount = 0;
 
 app.MapPost("/ingest", async (
-  [FromBody] Fact fact,
+  Fact fact,
   FactRetriever retriever,
   CancellationToken cancellationToken) =>
 {
@@ -93,7 +92,7 @@ app.MapPost("/ingest", async (
   .Produces(StatusCodes.Status409Conflict);
 
 app.MapPost("/chat", async (
-  [FromBody] ChatDomain.ChatRequest request,
+  ChatDomain.ChatRequest request,
   FactRetriever retriever,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
@@ -138,7 +137,7 @@ app.MapPost("/chat", async (
     ],
     cancellationToken: cancellationToken);
 
-  Log.Information("[HTTP RESPONSE #{RequestId}] RAG: answer received", requestId);
+  Log.Information("[HTTP RESPONSE #{RequestId}] RAG: answer received: \n{ResponseText}", requestId, response.Text);
 
   return Results.Ok(new
   {
@@ -162,4 +161,3 @@ app.MapPost("/chat", async (
 Log.Information("[PROVIDER] OpenAI: real embedding and chat calls");
 
 app.Run();
-

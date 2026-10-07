@@ -78,8 +78,8 @@ public sealed class FakeChatClientTests
   {
     FakeChatClient client = new(new FakeChatClientOptions(
       Scenario: FakeChatClientScenario.RequestRateLimited,
-      RequestLimitPerMinute: 1,
-      RequestEvaluationWindowSeconds: 60));
+      RequestPermitLimit: 1,
+      RequestWindow: TimeSpan.FromMinutes(1)));
 
     await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
     FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(
@@ -89,8 +89,7 @@ public sealed class FakeChatClientTests
     Assert.Null(exception.ErrorCode);
     Assert.False(exception.Data.Contains(FakeClientResultException.ErrorCodeDataKey));
     Assert.DoesNotContain("429 Too Many Requests", exception.Message);
-    Assert.Contains("Effective limit: 1 requests per 60-second evaluation window", exception.Message);
-    Assert.Contains("configured rate: 1 requests per minute", exception.Message);
+    Assert.Contains("Limit: 1 requests per 00:01:00 window", exception.Message);
 
     FakeChatClientStats stats = client.GetStats();
     Assert.Equal(2, stats.TotalCalls);
@@ -106,8 +105,8 @@ public sealed class FakeChatClientTests
   {
     FakeChatClient client = new(new FakeChatClientOptions(
       Scenario: FakeChatClientScenario.RequestRateLimited,
-      RequestLimitPerMinute: 1,
-      RequestEvaluationWindowSeconds: 1));
+      RequestPermitLimit: 1,
+      RequestWindow: TimeSpan.FromSeconds(1)));
 
     await Task.Delay(TimeSpan.FromMilliseconds(750), cancellationToken: TestContext.Current.CancellationToken);
     await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);

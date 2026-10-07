@@ -1,6 +1,5 @@
 using ChatContextReduction;
 using ChatDomain;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using Scalar.AspNetCore;
@@ -59,7 +58,7 @@ List<ChatMessage> summarizedHistory = [];
 int requestCount = 0;
 
 app.MapPost("/chat/unreduced", async (
-  [FromBody] ChatRequest request,
+  ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
     await SendAsync(
@@ -75,7 +74,7 @@ app.MapPost("/chat/unreduced", async (
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 app.MapPost("/chat/trimmed", async (
-  [FromBody] ChatRequest request,
+  ChatRequest request,
   IChatClient chatClient,
   MessageCountingChatReducer reducer,
   CancellationToken cancellationToken) =>
@@ -92,7 +91,7 @@ app.MapPost("/chat/trimmed", async (
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 app.MapPost("/chat/summarized", async (
-  [FromBody] ChatRequest request,
+  ChatRequest request,
   IChatClient chatClient,
   SummarizingChatReducer reducer,
   CancellationToken cancellationToken) =>
@@ -148,13 +147,14 @@ static async Task<IResult> SendAsync(
   int estimatedSentCharacters = messagesSent.Sum(message => message.Text?.Length ?? 0);
 
   Log.Information(
-    "[HTTP RESPONSE #{RequestId}] {Mode}: storedMessages={StoredMessageCount}; storedChars={StoredCharacters}; sentMessages={SentMessageCount}; sentChars={SentCharacters}",
+    "[HTTP RESPONSE #{RequestId}] {Mode}: storedMessages={StoredMessageCount}; storedChars={StoredCharacters}; sentMessages={SentMessageCount}; sentChars={SentCharacters}; answer={Answer}",
     requestId,
     mode.ToString().ToUpperInvariant(),
     history.Count,
     estimatedStoredCharacters,
     messagesSent.Count,
-    estimatedSentCharacters);
+    estimatedSentCharacters,
+    response.Text);
 
   return Results.Ok(new
   {

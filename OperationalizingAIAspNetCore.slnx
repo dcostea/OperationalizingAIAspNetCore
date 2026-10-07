@@ -35,21 +35,23 @@
   </Folder>
   <Folder Name="/Module03/" />
   <Folder Name="/Module03/Clip01/">
-    <Project Path="ControlledResponseStreaming/ControlledResponseStreaming.csproj" />
     <Project Path="ResponseStreaming/ResponseStreaming.csproj" />
   </Folder>
   <Folder Name="/Module03/Clip02/">
-    <Project Path="BackgroundResponse/BackgroundResponse.csproj" />
+    <Project Path="ResponseStreamingBackpressureCancellation/ResponseStreamingBackpressureCancellation.csproj" />
   </Folder>
   <Folder Name="/Module03/Clip03/">
-    <Project Path="ChatClientMiddleware/ChatClientMiddleware.csproj" />
-    <Project Path="GuardrailedChatPipeline/GuardrailedChatPipeline.csproj" />
-    <Project Path="PromptInjectionDefense/PromptInjectionDefense.csproj" />
-    <Project Path="StructuredResponseValidation/StructuredResponseValidation.csproj" />
+    <Project Path="BackgroundResponsePolling/BackgroundResponsePolling.csproj" />
+    <Project Path="BackgroundResponseStreaming/BackgroundResponseStreaming.csproj" />
   </Folder>
   <Folder Name="/Module03/Clip04/">
-    <Project Path="ProviderAgnosticChat/ProviderAgnosticChat.csproj" />
-    <Project Path="ProviderAgnosticFallback/ProviderAgnosticFallback.csproj" />
+    <Project Path="ChatClientMiddleware/ChatClientMiddleware.csproj" />
+  </Folder>
+  <Folder Name="/Module03/Clip05/">
+    <Project Path="StructuredOutput/StructuredOutput.csproj" />
+  </Folder>
+  <Folder Name="/Module03/Clip06/">
+    <Project Path="ProviderFallback/ProviderFallback.csproj" />
   </Folder>
   <Folder Name="/Module04/" />
   <Folder Name="/Module04/Clip01/">
@@ -66,6 +68,7 @@
     <Project Path="CostControlMiddleware/CostControlMiddleware.csproj" />
     <Project Path="FakeChatClientTool/FakeChatClientTool.csproj" />
     <Project Path="ResiliencyMiddleware/ResiliencyMiddleware.csproj" />
+    <Project Path="StructuredOutputMiddleware/StructuredOutputMiddleware.csproj" />
     <Project Path="SharedBehavior.Tests/SharedBehavior.Tests.csproj" />
   </Folder>
 </Solution>

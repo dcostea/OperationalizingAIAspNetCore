@@ -31,15 +31,13 @@ public static class TokenBudgetExtensions
           : Math.Max(1L, message.Text.Length / 4L));
 
         long estimatedTokens = estimatedInputTokens + estimatedOutputTokens;
-        double windowSeconds = window.TotalSeconds;
 
         if (estimatedTokens > tokensPerWindow)
         {
           string message =
-            $"Request needs {estimatedTokens} estimated tokens ({estimatedInputTokens} input + " +
-            $"{estimatedOutputTokens} output), exceeding the entire {tokensPerWindow}-token budget for each " +
-            $"{windowSeconds:0}-second window. The provider was not called; waiting for a reset cannot make this request fit.";
-          logger?.LogWarning("[TOKEN BUDGET] REJECTED — estimate {EstimatedTokens} > window budget {TokensPerWindow}; provider skipped",
+            $"Estimated demand {estimatedTokens} tokens ({estimatedInputTokens} input + " +
+            $"{estimatedOutputTokens} output) exceeds the {tokensPerWindow}-token API budget. Provider skipped.";
+          logger?.LogWarning("[API TOKEN BUDGET] REJECTED — {EstimatedTokens} > {TokensPerWindow}",
             estimatedTokens, tokensPerWindow);
           throw new TokenBudgetRejectedException(message);
         }
@@ -51,23 +49,19 @@ public static class TokenBudgetExtensions
         if (!lease.IsAcquired)
         {
           string message =
-            $"Request needs {estimatedTokens} estimated tokens ({estimatedInputTokens} input + " +
-            $"{estimatedOutputTokens} output), but only {remainingTokens} of {tokensPerWindow} remain in the current " +
-            $"{windowSeconds:0}-second window. The provider was not called; permits replenish when the window resets.";
+            $"Estimated demand {estimatedTokens} tokens ({estimatedInputTokens} input + " +
+            $"{estimatedOutputTokens} output) exceeds the remaining API budget ({remainingTokens}/{tokensPerWindow}). Provider skipped.";
 
-          logger?.LogWarning("[TOKEN BUDGET] REJECTED — estimate {EstimatedTokens}, remaining {RemainingTokens}/{TokensPerWindow}; provider skipped",
+          logger?.LogWarning("[API TOKEN BUDGET] REJECTED — {EstimatedTokens}; {RemainingTokens}/{TokensPerWindow} remain",
             estimatedTokens, remainingTokens, tokensPerWindow);
           throw new TokenBudgetRejectedException(message);
         }
 
         logger?.LogInformation(
-          "[TOKEN BUDGET] ADMITTED — estimate {EstimatedTokens} ({EstimatedInputTokens} input + {EstimatedOutputTokens} output); remaining {RemainingTokens}/{TokensPerWindow}; window {WindowSeconds:0}s",
+          "[API TOKEN BUDGET] ADMITTED — {EstimatedTokens}; {RemainingTokens}/{TokensPerWindow} remain",
           estimatedTokens,
-          estimatedInputTokens,
-          estimatedOutputTokens,
           remainingTokens,
-          tokensPerWindow,
-          windowSeconds);
+          tokensPerWindow);
 
         return await innerClient.GetResponseAsync(messageList, options, cancellationToken);
       },

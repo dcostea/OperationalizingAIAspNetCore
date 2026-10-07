@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
 using FakeChatClientTool;
@@ -58,7 +57,7 @@ app.MapOpenApi();
 int httpRequestCount = 0;
 
 app.MapPost("/chat", async (
-  [FromBody] ChatDomain.ChatRequest request,
+  ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {

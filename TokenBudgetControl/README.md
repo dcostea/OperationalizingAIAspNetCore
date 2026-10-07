@@ -1,6 +1,6 @@
-# Chat token budget
+# Provider token limit and API token budget
 
-Reserve estimated tokens before provider work (T03). The pipeline is **token-budget middleware → FakeChatClient**. No credentials or paid calls are needed.
+Compare a provider-owned token limit with an API-owned token budget (T03). `/chat/unprotected` calls `FakeChatClient` directly. `/chat/protected` uses **token-budget middleware → FakeChatClient**. No credentials or paid calls are needed.
 
 ## Run
 
@@ -12,15 +12,22 @@ Open `http://localhost:49483/scalar` or trusted HTTPS at `https://localhost:4948
 
 ## Scalar walkthrough
 
-1. Start fresh. Send `{"message":"1234"}` to `POST /chat`: the log shows an estimate of `1 + 5 = 6` tokens.
-2. Restart. Send `{"message":"12345678901234567890"}`: the estimate is `5 + 5 = 10` tokens. Equal request counts do not mean equal token demand.
-3. Restart again. Send these bodies promptly within one 10-second window:
+Use `{"message":"Are you AI?"}` for every request. The fake provider estimates two input and two output tokens, while the API reserves two input plus a five-token output allowance.
+
+1. Start fresh. Send four requests promptly to `POST /chat/unprotected`:
 
 | Request | Body | Expected evidence |
 | --- | --- | --- |
-| 1 | `{"message":"11111111111111111111"}` | `ADMITTED`, estimate 10, remaining 10/20; `200` |
-| 2 | `{"message":"22222222222222222222"}` | `ADMITTED`, estimate 10, remaining 0/20; `200` |
-| 3 | `{"message":"33333333333333333333"}` | `REJECTED`, estimate 10, remaining 0/20; `429`, provider skipped |
+| 1–3 | `{"message":"Are you AI?"}` | Provider admits four estimated tokens; `200` |
+| 4 | `{"message":"Are you AI?"}` | Provider returns `429` with `source: provider`; provider call already happened |
+
+2. Restart. Send three requests promptly to `POST /chat/protected`:
+
+| Request | Body | Expected evidence |
+| --- | --- | --- |
+| 1 | `{"message":"Are you AI?"}` | API reserves 7 tokens, 13/20 remain; provider returns `200` |
+| 2 | `{"message":"Are you AI?"}` | API reserves 7 tokens, 6/20 remain; provider returns `200` |
+| 3 | `{"message":"Are you AI?"}` | API returns `429` with `source: api`; provider skipped |
 
 `[HTTP REQUEST #n]` and `[HTTP RESPONSE #n]` pair each handler invocation, including budget rejections. Unlike API rate limiting, the endpoint has started; the chat-client middleware stops provider work.
 
@@ -28,7 +35,8 @@ Repeating a prompt also needs a reservation: no response cache is configured. Re
 
 ## Arithmetic and limits
 
-- Checked-in settings: 20 tokens per 10 seconds, with a five-token estimated output allowance.
+- Checked-in provider limit: 12 estimated tokens per 10 seconds. The fake echo provider estimates both input and output from text length.
+- Checked-in API budget: 20 estimated tokens per 10 seconds, with a five-token estimated output allowance.
 - Input estimate: sum `text.Length / 4` using integer division, minimum one for nonblank messages and zero for blank messages. This is not a tokenizer.
 - A request larger than the entire window budget is rejected even when the window is fresh. Problem Details explains whether the estimate exceeds the whole budget or only the remaining permits.
 - The output allowance is **not an output cap**: no `MaxOutputTokens` is set. Actual output can exceed the reservation.

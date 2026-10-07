@@ -1,7 +1,5 @@
-﻿using ChatClientMiddleware;
-using Microsoft.AspNetCore.Mvc;
+using ChatClientMiddleware;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -9,20 +7,9 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-builder.Services.AddChatClient(services =>
-{
-  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  string model = configuration["OpenAI:ModelId"]!;
-  string apiKey = configuration["OpenAI:ApiKey"]!;
-
-  Log.Information("[CHAT CLIENT: OpenAI]");
-
-  return new OpenAIClient(apiKey)
-    .GetChatClient(model)
-    .AsIChatClient();
-})
-  .Use(ChatClientSharedFunctionMiddleware.RedactEmailAsync)
-  .Use(ChatClientResponseMiddleware.AddOperationalMetadataAsync, null)
+builder.Services.AddChatClient(new FakeOrderChatClient())
+  .Use(ChatClientSharedFunctionMiddleware.ProtectInputAsync)
+  .Use(ChatClientResponseMiddleware.ValidateOutputAsync, null)
   .UseFunctionInvocation(configure: options =>
     options.FunctionInvoker = ChatClientFunctionCallingMiddleware.ConstrainAndAuditAsync);
 
@@ -34,18 +21,20 @@ app.MapScalarApiReference();
 app.MapOpenApi();
 
 app.MapPost("/chat", async (
-  [FromBody] ChatDomain.ChatRequest request,
+  ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
   ChatOptions options = new()
   {
-    Instructions = "Use the available movement tools to execute the request, then summarize the result.",
+    Instructions = "Use the available order tools, then give the final order status as plain text: Order ORD-... is now Reserved/Paid/Delivered/Refunded.",
+    ToolMode = ChatToolMode.RequireAny,
     Tools =
     [
-      AIFunctionFactory.Create(MovementTools.MoveForward),
-      AIFunctionFactory.Create(MovementTools.MoveBackward),
-      AIFunctionFactory.Create(MovementTools.Stop)
+      AIFunctionFactory.Create(OrderTools.Reserve),
+      AIFunctionFactory.Create(OrderTools.Pay),
+      AIFunctionFactory.Create(OrderTools.Deliver),
+      AIFunctionFactory.Create(OrderTools.Refund)
     ]
   };
 
@@ -56,11 +45,13 @@ app.MapPost("/chat", async (
       options,
       cancellationToken);
 
+    object? guardrailViolation = null;
+    response.AdditionalProperties?.TryGetValue("guardrail.violation", out guardrailViolation);
     return Results.Ok(new
     {
       answer = response.Text,
-      received_at = response.AdditionalProperties?["middleware.received_at"],
-      total_tokens = response.AdditionalProperties?["middleware.total_tokens"]
+      guardrail_outcome = response.AdditionalProperties?["guardrail.outcome"],
+      guardrail_violation = guardrailViolation
     });
   }
   catch (ArgumentOutOfRangeException exception)
@@ -70,9 +61,29 @@ app.MapPost("/chat", async (
       detail: exception.Message,
       statusCode: StatusCodes.Status400BadRequest);
   }
+  catch (ArgumentException exception)
+  {
+    return Results.Problem(
+      title: "Invalid request",
+      detail: exception.Message,
+      statusCode: StatusCodes.Status400BadRequest);
+  }
+  catch (InvalidOperationException exception)
+  {
+    return Results.Problem(
+      title: "Order operation denied",
+      detail: exception.Message,
+      statusCode: StatusCodes.Status409Conflict);
+  }
 })
   .WithName("Chat")
   .Produces(StatusCodes.Status200OK, contentType: "application/json")
-  .ProducesProblem(StatusCodes.Status400BadRequest);
+  .ProducesProblem(StatusCodes.Status400BadRequest)
+  .ProducesProblem(StatusCodes.Status409Conflict);
 
 app.Run();
+
+namespace ChatClientMiddleware
+{
+  public partial class Program;
+}

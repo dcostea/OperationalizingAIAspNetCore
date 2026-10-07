@@ -76,7 +76,7 @@ public sealed class RateLimitingTests
     Assert.Equal("application/problem+json", rejected.Content.Headers.ContentType?.MediaType);
     Assert.Equal(429, json.GetProperty("status").GetInt32());
     Assert.Equal("provider", json.GetProperty("source").GetString());
-    Assert.Contains("Effective limit: 5 requests per 60-second evaluation window",
+    Assert.Contains("Limit: 5 requests per 00:01:00 window",
       json.GetProperty("detail").GetString());
     Assert.Null(rejected.Headers.RetryAfter);
     FakeChatClientStats stats = provider.GetStats();
@@ -88,7 +88,7 @@ public sealed class RateLimitingTests
   [Fact]
   public async Task ProtectedChat_AdmittedRequestCanStillBeRejectedByProvider()
   {
-    await using RateLimitingFactory factory = new(providerLimitPerMinute: 1);
+    await using RateLimitingFactory factory = new(providerPermitLimit: 1);
     using HttpClient client = factory.CreateClient();
     FakeChatClient provider = factory.Services.GetRequiredService<FakeChatClient>();
 
@@ -140,7 +140,7 @@ public sealed class RateLimitingTests
     Assert.Equal(0, provider.GetStats().TotalCalls);
   }
 
-  private sealed class RateLimitingFactory(int apiPermitLimit = 3, int providerLimitPerMinute = 5)
+  private sealed class RateLimitingFactory(int apiPermitLimit = 3, int providerPermitLimit = 5)
     : WebApplicationFactory<RateLimiting.RateLimitingOptions>
   {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -152,8 +152,8 @@ public sealed class RateLimitingTests
         {
           ["FakeChatClientOptions:Scenario"] = nameof(FakeChatClientScenario.RequestRateLimited),
           ["FakeChatClientOptions:LatencyMs"] = "0",
-          ["FakeChatClientOptions:RequestLimitPerMinute"] = providerLimitPerMinute.ToString(),
-          ["FakeChatClientOptions:RequestEvaluationWindowSeconds"] = "60",
+          ["FakeChatClientOptions:RequestPermitLimit"] = providerPermitLimit.ToString(),
+          ["FakeChatClientOptions:RequestWindow"] = "00:01:00",
           ["RateLimitingOptions:PermitLimit"] = apiPermitLimit.ToString(),
           ["RateLimitingOptions:Window"] = "01:00:00"
         });

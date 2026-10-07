@@ -6,8 +6,8 @@ public sealed record FakeChatClientOptions(
   // Delay applied only by the SlowResponse scenario. Kept distinct from LatencyMs so a
   // slow response is always noticeably slower than the baseline latency, not the same speed.
   int SlowLatencyMs = 3_000,
-  int RequestLimitPerMinute = 0,
-  int RequestEvaluationWindowSeconds = 60,
+  int RequestPermitLimit = 0,
+  TimeSpan? RequestWindow = null,
   // Number of requests after which the CyclicServerError scenario allows one success
   // through, so the circuit can eventually recover: CLOSED → OPEN → HALF-OPEN → CLOSED.
   int CyclicInterval = 4,
@@ -23,7 +23,7 @@ public sealed record FakeChatClientOptions(
   // tokens/words arriving incrementally instead of the whole response at once.
   int StreamingChunkDelayMs = 25)
 {
-  // Runtime token window after applying the fake provider's one-minute default.
   // TimeSpan.FromMinutes(1) cannot be used as an optional constructor argument.
+  public TimeSpan EffectiveRequestWindow => RequestWindow ?? TimeSpan.FromMinutes(1);
   public TimeSpan EffectiveTokenEvaluationWindow => TokenEvaluationWindow ?? TimeSpan.FromMinutes(1);
 }
