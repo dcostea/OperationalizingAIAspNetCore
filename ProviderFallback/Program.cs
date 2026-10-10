@@ -18,27 +18,32 @@ string internetProvider = builder.Configuration["AI:InternetProvider"]?.Equals(
 builder.Services.AddKeyedChatClient("INTERNET", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return internetProvider == "Anthropic"
-    ? new AnthropicClient { ApiKey = configuration["Anthropic:ApiKey"]! }
-      .AsIChatClient(configuration["Anthropic:ModelId"]!)
-    : new OpenAIClient(configuration["OpenAI:ApiKey"]!)
-      .GetResponsesClient()
-      .AsIChatClient(configuration["OpenAI:ModelId"]!);
+  if (internetProvider == "Anthropic")
+  {
+    AnthropicClient anthropicClient = new() { ApiKey = configuration["Anthropic:ApiKey"]! };
+    return anthropicClient.AsIChatClient(configuration["Anthropic:ModelId"]!);
+  }
+
+  OpenAIClient openAIClient = new(configuration["OpenAI:ApiKey"]!);
+  return openAIClient.GetResponsesClient().AsIChatClient(configuration["OpenAI:ModelId"]!);
 });
 
 // Ollama client
 builder.Services.AddKeyedChatClient("LAN", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return new OllamaApiClient(
+  OllamaApiClient client = new(
     new Uri(configuration["Ollama:Endpoint"]!),
     configuration["Ollama:ModelId"]!);
+  return client;
 });
 
 // ONNX client
 builder.Services.AddKeyedChatClient("IN_PROCESS", services =>
-  new OnnxRuntimeGenAIChatClient(
-    services.GetRequiredService<IConfiguration>()["Onnx:ModelPath"]!));
+{
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+  return new OnnxRuntimeGenAIChatClient(configuration["Onnx:ModelPath"]!);
+});
 
 builder.Services.AddChatClient(services => new FallbackChatClient(services, internetProvider));
 
@@ -54,7 +59,7 @@ app.MapPost("/chat", async Task<IResult> (
   ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken,
-  DemoScenario scenario = DemoScenario.Normal) =>
+  FallbackStage scenario = FallbackStage.Normal) =>
 {
   try
   {
@@ -79,8 +84,7 @@ app.MapPost("/chat", async Task<IResult> (
   }
 })
   .WithName("PortableChat")
-  .WithSummary("Chat through internet → local network → in-process inference")
-  .WithDescription("Choose a simulated outage scenario while the reached stage runs a real model.")
+  .WithSummary("Chat through internet, local-network, and in-process providers with simulated outages")
   .Produces(StatusCodes.Status200OK)
   .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
   .ProducesProblem(StatusCodes.Status500InternalServerError);

@@ -68,7 +68,6 @@
     <Project Path="CostControlMiddleware/CostControlMiddleware.csproj" />
     <Project Path="FakeChatClientTool/FakeChatClientTool.csproj" />
     <Project Path="ResiliencyMiddleware/ResiliencyMiddleware.csproj" />
-    <Project Path="StructuredOutputMiddleware/StructuredOutputMiddleware.csproj" />
     <Project Path="SharedBehavior.Tests/SharedBehavior.Tests.csproj" />
   </Folder>
 </Solution>

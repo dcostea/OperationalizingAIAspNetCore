@@ -2,17 +2,20 @@ using ChatClientMiddleware;
 using Microsoft.Extensions.AI;
 using Scalar.AspNetCore;
 using Serilog;
+using System.Text.Json.Serialization;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-builder.Services.AddChatClient(new FakeOrderChatClient())
+builder.Services.AddChatClient(new FakeAnnouncementChatClient())
   .Use(ChatClientSharedFunctionMiddleware.ProtectInputAsync)
   .Use(ChatClientResponseMiddleware.ValidateOutputAsync, null)
   .UseFunctionInvocation(configure: options =>
     options.FunctionInvoker = ChatClientFunctionCallingMiddleware.ConstrainAndAuditAsync);
 
+builder.Services.ConfigureHttpJsonOptions(options =>
+  options.SerializerOptions.Converters.Add(new JsonStringEnumConverter<AnnouncementScenario>()));
 builder.Services.AddOpenApi();
 
 WebApplication app = builder.Build();
@@ -20,64 +23,58 @@ WebApplication app = builder.Build();
 app.MapScalarApiReference();
 app.MapOpenApi();
 
-app.MapPost("/chat", async (
+IList<AITool> tools =
+[
+  AIFunctionFactory.Create(AnnouncementTools.Preview),
+  AIFunctionFactory.Create(AnnouncementTools.Publish)
+];
+
+app.MapPost("/chat", async Task<IResult> (
   ChatDomain.ChatRequest request,
   IChatClient chatClient,
-  CancellationToken cancellationToken) =>
+  CancellationToken cancellationToken,
+  AnnouncementScenario scenario = AnnouncementScenario.Normal) =>
 {
+  if (string.IsNullOrWhiteSpace(request.Message) || !Enum.IsDefined(scenario))
+  {
+    return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest,
+      title: "Invalid request", detail: "Provide announcement text and a listed demo scenario.");
+  }
+
   ChatOptions options = new()
   {
-    Instructions = "Use the available order tools, then give the final order status as plain text: Order ORD-... is now Reserved/Paid/Delivered/Refunded.",
-    ToolMode = ChatToolMode.RequireAny,
-    Tools =
-    [
-      AIFunctionFactory.Create(OrderTools.Reserve),
-      AIFunctionFactory.Create(OrderTools.Pay),
-      AIFunctionFactory.Create(OrderTools.Deliver),
-      AIFunctionFactory.Create(OrderTools.Refund)
-    ]
+    Instructions = "Preview, then publish the same announcement text. Return a short plain-text confirmation.",
+    Tools = tools,
+    AllowMultipleToolCalls = false,
+    AdditionalProperties = new() { [FakeAnnouncementChatClient.ScenarioPropertyName] = scenario }
   };
 
   try
   {
     ChatResponse response = await chatClient.GetResponseAsync(
-      [new(ChatRole.User, request.Message)],
-      options,
-      cancellationToken);
+      [new(ChatRole.User, request.Message)], options, cancellationToken);
+    string outputValidationOutcome = (string)response.AdditionalProperties![
+      ChatClientResponseMiddleware.OutcomePropertyName]!;
+    string? outputValidationViolation = response.AdditionalProperties[
+      ChatClientResponseMiddleware.ViolationPropertyName] as string;
 
-    object? guardrailViolation = null;
-    response.AdditionalProperties?.TryGetValue("guardrail.violation", out guardrailViolation);
-    return Results.Ok(new
-    {
-      answer = response.Text,
-      guardrail_outcome = response.AdditionalProperties?["guardrail.outcome"],
-      guardrail_violation = guardrailViolation
-    });
-  }
-  catch (ArgumentOutOfRangeException exception)
-  {
-    return Results.Problem(
-      title: "Invalid tool argument",
-      detail: exception.Message,
-      statusCode: StatusCodes.Status400BadRequest);
+    return TypedResults.Ok(new AnnouncementResponse(
+      response.Text, outputValidationOutcome, outputValidationViolation));
   }
   catch (ArgumentException exception)
   {
-    return Results.Problem(
-      title: "Invalid request",
-      detail: exception.Message,
-      statusCode: StatusCodes.Status400BadRequest);
+    return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest,
+      title: "Invalid request", detail: exception.Message);
   }
   catch (InvalidOperationException exception)
   {
-    return Results.Problem(
-      title: "Order operation denied",
-      detail: exception.Message,
-      statusCode: StatusCodes.Status409Conflict);
+    return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict,
+      title: "Publication denied", detail: exception.Message);
   }
 })
   .WithName("Chat")
-  .Produces(StatusCodes.Status200OK, contentType: "application/json")
+  .WithSummary("Preview and simulate publishing an announcement through chat-client middleware")
+  .Produces<AnnouncementResponse>(StatusCodes.Status200OK, contentType: "application/json")
   .ProducesProblem(StatusCodes.Status400BadRequest)
   .ProducesProblem(StatusCodes.Status409Conflict);
 

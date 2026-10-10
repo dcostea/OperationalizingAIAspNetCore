@@ -3,7 +3,6 @@
 const byId = id => document.getElementById(id);
 const form = byId("prompt-form");
 const message = byId("message");
-const providerSelect = byId("provider-select");
 const sendButton = byId("send-btn");
 const stopButton = byId("stop-btn");
 const resumeButton = byId("resume-btn");
@@ -23,14 +22,12 @@ let elapsedTimer = null;
 let eventSource = null;
 let streamEntry = null;
 
-const providerLabel = provider => provider === "FAKE" ? "Fake" : "OpenAI";
 const elapsedText = () => `${seconds.format(((stoppedAt ?? performance.now()) - startedAt) / 1000)} s`;
 
 function updateControls() {
   const listening = eventSource !== null;
   const busy = requestInFlight || listening;
   message.disabled = busy;
-  providerSelect.disabled = busy;
   sendButton.disabled = busy;
   sendButton.textContent = requestInFlight && !hasJob
     ? "Submitting…" : hasJob ? "Start new request" : "Start background request";
@@ -45,14 +42,6 @@ function setState(label, description, color) {
   updateControls();
 }
 
-function updateProvider() {
-  const fake = providerSelect.value === "FAKE";
-  byId("provider-help").className = fake ? "field-help" : "field-help text-warning-emphasis";
-  byId("provider-help").textContent = fake
-    ? "Simulated local completion. No provider cost."
-    : "Real OpenAI calls incur cost. Completion time varies.";
-}
-
 function resetAnswer(source, placeholder) {
   byId("result-provider").textContent = source;
   byId("result-placeholder").textContent = placeholder;
@@ -63,7 +52,7 @@ function resetAnswer(source, placeholder) {
   byId("response-scroll").scrollTop = 0;
 }
 
-function resetJobDisplay(provider) {
+function resetJobDisplay() {
   byId("job-id").textContent = "—";
   byId("status-url").textContent = "—";
   byId("acceptance").hidden = true;
@@ -71,7 +60,7 @@ function resetJobDisplay(provider) {
   byId("poll-count").textContent = "0";
   byId("activity-body").replaceChildren();
   byId("activity-scroll").scrollTop = 0;
-  resetAnswer(`${providerLabel(provider)} · streaming job`, "Waiting for background text updates…");
+  resetAnswer("OpenAI · streaming job", "Waiting for background text updates…");
 }
 
 function beginRequest(method, path, detail) {
@@ -135,7 +124,6 @@ async function submit(event) {
     return;
   }
 
-  const provider = providerSelect.value;
   const run = ++runId;
   closeListener();
   clearInterval(elapsedTimer);
@@ -145,7 +133,7 @@ async function submit(event) {
   chunkCount = 0;
   startedAt = performance.now();
   stoppedAt = null;
-  resetJobDisplay(provider);
+  resetJobDisplay();
   byId("elapsed").textContent = elapsedText();
   elapsedTimer = setInterval(() => {
     if (run === runId) byId("elapsed").textContent = elapsedText();
@@ -155,7 +143,7 @@ async function submit(event) {
   setState("Submitting", "Waiting for 202 Accepted…", "primary");
   const entry = beginRequest("POST", "/background", "Creating a streaming background response");
   try {
-    const query = new URLSearchParams({ message: prompt, provider });
+    const query = new URLSearchParams({ message: prompt });
     const response = await fetch(`/background?${query}`, { method: "POST" });
     if (run !== runId) return;
     recordResponse(entry, response);
@@ -245,17 +233,15 @@ function listen(run) {
 
 form.addEventListener("submit", submit);
 message.addEventListener("input", () => message.setCustomValidity(""));
-providerSelect.addEventListener("change", updateProvider);
 stopButton.addEventListener("click", () => {
   if (!eventSource) return;
   closeListener();
   if (streamEntry) streamEntry.state.textContent = "Listening stopped by caller";
-  setState("Listening stopped", "Partial text is kept. Resume uses the retained checkpoint.", "secondary");
+  setState("Listening stopped", "Partial text is kept. Resume uses the retained continuation token.", "secondary");
 });
 resumeButton.addEventListener("click", () => {
   if (!canResume || !statusUrl || requestInFlight || eventSource) return;
   listen(runId);
 });
 
-updateProvider();
 updateControls();

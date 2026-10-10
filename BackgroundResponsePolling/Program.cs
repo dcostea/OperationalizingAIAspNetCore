@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
-using BackgroundResponsePolling;
 using Microsoft.Extensions.AI;
-using ILogger = Microsoft.Extensions.Logging.ILogger;
 using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
@@ -12,33 +10,19 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-builder.Services.AddKeyedChatClient("FAKE", services =>
+builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return new FakeBackgroundPollingChatClient(
-    configuration.GetSection("FakeChatClientOptions").Get<FakeBackgroundChatClientOptions>()!);
-});
-
-builder.Services.AddKeyedChatClient("OPENAI", services =>
-{
-  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return new OpenAIClient(configuration["OpenAI:ApiKey"]!)
-    .GetResponsesClient()
-    .AsIChatClient(configuration["OpenAI:ModelId"]!);
+  OpenAIClient client = new(configuration["OpenAI:ApiKey"]!);
+  return client.GetResponsesClient().AsIChatClient(configuration["OpenAI:ModelId"]!);
 });
 
 builder.Services.AddOpenApi();
-builder.Services.AddProblemDetails();
 WebApplication app = builder.Build();
-ConcurrentDictionary<string, BackgroundJob> jobs = new();
-int requestCount = 0;
 
-app.UseExceptionHandler(new ExceptionHandlerOptions
-{
-  StatusCodeSelector = exception => exception is BadHttpRequestException badRequest
-    ? badRequest.StatusCode
-    : StatusCodes.Status500InternalServerError
-});
+// In-memory store for background jobs
+ConcurrentDictionary<string, BackgroundJob> jobs = new();
+
 app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseDefaultFiles();
@@ -46,10 +30,7 @@ app.UseStaticFiles();
 
 app.MapPost("/background", async Task<IResult> (
   string message,
-  string provider,
-  HttpContext context,
-  IConfiguration configuration,
-  ILoggerFactory loggerFactory,
+  IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
   if (string.IsNullOrWhiteSpace(message))
@@ -59,53 +40,39 @@ app.MapPost("/background", async Task<IResult> (
       title: "A non-empty message is required.");
   }
 
-  string selectedProvider = provider.ToUpperInvariant();
-  if (selectedProvider is not ("FAKE" or "OPENAI"))
-  {
-    return TypedResults.Problem(
-      statusCode: StatusCodes.Status400BadRequest,
-      title: "Unknown provider",
-      detail: "Choose Fake or OpenAI.");
-  }
+  Log.Information("[HTTP REQUEST] SUBMIT");
 
-  if (selectedProvider == "OPENAI"
-    && (string.IsNullOrWhiteSpace(configuration["OpenAI:ApiKey"])
-      || string.IsNullOrWhiteSpace(configuration["OpenAI:ModelId"])))
-  {
-    return TypedResults.Problem(
-      statusCode: StatusCodes.Status503ServiceUnavailable,
-      title: "OpenAI is not configured",
-      detail: "Configure OpenAI:ApiKey and OpenAI:ModelId on the server, then restart the app.");
-  }
-
-  int requestId = Interlocked.Increment(ref requestCount);
-  ILogger logger = loggerFactory.CreateLogger("Background");
-  IChatClient chatClient = context.RequestServices.GetRequiredKeyedService<IChatClient>(selectedProvider);
-  logger.LogInformation("[HTTP REQUEST #{RequestId}] SUBMIT — {Provider}", requestId, selectedProvider);
+  ChatOptions chatOptions = new() { AllowBackgroundResponses = true };
 
   ChatResponse response = await chatClient.GetResponseAsync(
     [new(ChatRole.User, message)],
-    new() { AllowBackgroundResponses = true },
+    chatOptions,
     cancellationToken);
 
   string id = Guid.NewGuid().ToString("N");
   string statusUrl = $"/background/{id}";
-  jobs[id] = new(requestId, selectedProvider, response.ContinuationToken, response.Text);
-  logger.LogInformation("[BACKGROUND #{RequestId}] ACCEPTED — {Provider}; status URL {StatusUrl}",
-    requestId, selectedProvider, statusUrl);
+
+  // Store the job with its continuation token and initial text
+  jobs[id] = new(response.ContinuationToken, response.Text);
+  if (response.ContinuationToken is not null)
+  {
+    Log.Information("[BACKGROUND] CONTINUATION TOKEN SAVED — provider response continues in background");
+  }
+  else
+  {
+    Log.Information("[BACKGROUND] PROVIDER RESPONSE COMPLETED — result ready");
+  }
+  Log.Information("[BACKGROUND] ACCEPTED — status URL {StatusUrl}", statusUrl);
 
   return TypedResults.Accepted(statusUrl, new { id });
 })
   .Produces(StatusCodes.Status202Accepted)
   .ProducesProblem(StatusCodes.Status400BadRequest)
-  .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-  .WithSummary("Start a background response")
-  .WithDescription("Returns 202 Accepted and a Location to poll. The provider continuation token stays in the API.");
+  .WithSummary("Start a background response and return a Location for polling");
 
 app.MapGet("/background/{id}", async Task<IResult> (
   string id,
-  HttpContext context,
-  ILoggerFactory loggerFactory,
+  IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
   if (!jobs.TryGetValue(id, out BackgroundJob? job))
@@ -113,11 +80,10 @@ app.MapGet("/background/{id}", async Task<IResult> (
     return TypedResults.NotFound();
   }
 
-  ILogger logger = loggerFactory.CreateLogger("Background");
+  // If the job has a continuation token, poll for the next chunk of text
   if (job.ContinuationToken is not null)
   {
-    IChatClient chatClient = context.RequestServices.GetRequiredKeyedService<IChatClient>(job.Provider);
-    logger.LogInformation("[BACKGROUND #{RequestId}] POLL — {Provider}", job.RequestId, job.Provider);
+    Log.Information("[BACKGROUND] POLL FROM CONTINUATION TOKEN");
     ChatResponse response = await chatClient.GetResponseAsync(
       [],
       new() { ContinuationToken = job.ContinuationToken },
@@ -129,8 +95,9 @@ app.MapGet("/background/{id}", async Task<IResult> (
       return TypedResults.StatusCode(StatusCodes.Status410Gone);
     }
 
-    logger.LogInformation("[BACKGROUND #{RequestId}] {Status}", job.RequestId,
-      job.ContinuationToken is null ? "COMPLETED — result ready" : "IN PROGRESS — continuation token retained");
+    Log.Information("[BACKGROUND] {Status}", job.ContinuationToken is null
+      ? "PROVIDER RESPONSE COMPLETED — result ready"
+      : "IN PROGRESS — continuation token retained for next poll");
   }
   var result = new
   {
@@ -139,7 +106,7 @@ app.MapGet("/background/{id}", async Task<IResult> (
   };
   if (job.ContinuationToken is null && jobs.TryRemove(id, out _))
   {
-    logger.LogInformation("[BACKGROUND #{RequestId}] REMOVED — completed job state released", job.RequestId);
+    Log.Information("[BACKGROUND] REMOVED — completed job state released");
   }
 
   return TypedResults.Ok(result);
@@ -147,8 +114,7 @@ app.MapGet("/background/{id}", async Task<IResult> (
   .Produces(StatusCodes.Status200OK)
   .Produces(StatusCodes.Status404NotFound)
   .Produces(StatusCodes.Status410Gone)
-  .WithSummary("Poll a background response")
-  .WithDescription("HTTP 200 can mean InProgress. For Completed, the API releases job state before writing the final response; this is not a browser acknowledgement.");
+  .WithSummary("Poll background response status and consume the completed result");
 
 app.Run();
 

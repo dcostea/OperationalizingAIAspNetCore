@@ -47,7 +47,7 @@ h1, h2 { scroll-margin-top: 1rem; }
 .scalar-link { flex-shrink: 0; white-space: nowrap; }
 .surface { background: var(--demo-surface); border: 1px solid var(--demo-border); border-radius: .75rem; }
 .request-panel { padding: .9rem; box-shadow: 0 2px 5px #00000026; }
-.request-fields { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); gap: 1rem; }
+.request-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .request-fields > div { min-width: 0; }
 .form-label { font-size: .8rem; font-weight: 650; margin-bottom: .35rem; }
 .form-control, .form-select { font-size: .9rem; border-color: var(--demo-control-border); border-radius: .45rem; }
@@ -110,7 +110,7 @@ button, a, select { touch-action: manipulation; }
   .eyebrow, .subtitle { display: none; }
   h1 { font-size: clamp(1.05rem, 2.3vw, 1.4rem); }
   .request-panel { padding: .6rem; }
-  .request-fields { grid-template-columns: 10rem minmax(0, 1fr); gap: .75rem; }
+  .request-fields { gap: .75rem; }
   .form-label { margin-bottom: .2rem; }
   textarea.form-control { height: 3.75rem; min-height: 3.75rem; max-height: 3.75rem; resize: none; }
   .request-actions { margin-top: .4rem; gap: .5rem; }
@@ -132,7 +132,7 @@ button, a, select { touch-action: manipulation; }
 }
 
 @media (min-width: 540px) and (max-width: 699.98px) {
-  .request-fields { grid-template-columns: 9rem minmax(0, 1fr); }
+  .request-fields { grid-template-columns: minmax(0, 1fr); }
   .btn-sm { padding: .35rem .5rem; }
 }
 

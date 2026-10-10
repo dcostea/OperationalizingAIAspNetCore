@@ -2,6 +2,7 @@ using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Microsoft.Extensions.AI;
+using Serilog;
 
 namespace ResponseStreamingBackpressureCancellation;
 
@@ -12,15 +13,8 @@ public static class BoundedChatStream
     string message,
     bool slowConsumer,
     StreamingOptions options,
-    ILogger logger,
-    int requestId,
     [EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
-    // Disposing the SSE stream must also stop the producer.
-    using CancellationTokenSource producerCancellation =
-      CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-    using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() =>
-      logger.LogInformation("[STREAM #{RequestId}] CANCEL REQUESTED — request aborted", requestId));
     Channel<string> channel = Channel.CreateBounded<string>(new BoundedChannelOptions(options.ChannelCapacity)
     {
       FullMode = BoundedChannelFullMode.Wait,
@@ -28,14 +22,25 @@ public static class BoundedChatStream
       SingleWriter = true
     });
 
-    Task producer = ProduceAsync();
-    int chunks = 0;
+    // Stopping the SSE consumer must also stop the provider producer.
+    using CancellationTokenSource stopProducer =
+      CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() =>
+      Log.Information("[STREAM] CANCEL REQUESTED — request aborted"));
+
+    // Producer: read provider updates and write them into the bounded channel.
+    Task producerTask = ProduceToChannelAsync(
+      chatClient, message, channel, options.ChannelCapacity, stopProducer.Token);
+
+    // Consumer: read channel items and send them to the browser as SSE events.
+    int chunksSent = 0;
     try
     {
-      await foreach (string chunk in channel.Reader.ReadAllAsync())
+      await foreach (string chunk in channel.Reader.ReadAllAsync(cancellationToken))
       {
-        logger.LogInformation("[CHANNEL request #{RequestId}] READ  {Occupancy}",
-          requestId, Occupancy());
+        Log.Information("[CHANNEL] READ  {Occupancy:l}",
+          ChannelOccupancy(channel.Reader, options.ChannelCapacity));
+
         if (slowConsumer)
         {
           await Task.Delay(options.SlowConsumerDelayMs, cancellationToken)
@@ -44,70 +49,76 @@ public static class BoundedChatStream
 
         if (cancellationToken.IsCancellationRequested) yield break;
 
-        chunks++;
+        chunksSent++;
+
         yield return new SseItem<string>(chunk);
       }
 
       if (cancellationToken.IsCancellationRequested) yield break;
 
-      logger.LogInformation("[STREAM #{RequestId}] COMPLETED — {Chunks} chunks", requestId, chunks);
+      Log.Information("[STREAM] COMPLETED — {Chunks} chunks", chunksSent);
       yield return new SseItem<string>(string.Empty, eventType: "completed");
     }
     finally
     {
-      await producerCancellation.CancelAsync();
-      await producer;
+      // Stop early production, then wait for its cleanup before ending the request.
+      await stopProducer.CancelAsync();
+      await producerTask;
 
       if (cancellationToken.IsCancellationRequested)
       {
-        logger.LogInformation("[STREAM #{RequestId}] CANCELLED — producer stopped; {Chunks} chunks sent",
-          requestId, chunks);
+        Log.Information("[STREAM] CANCELLED — producer stopped; {Chunks} chunks sent", chunksSent);
       }
     }
+  }
 
-    async Task ProduceAsync()
+  private static async Task ProduceToChannelAsync(
+    IChatClient chatClient,
+    string message,
+    Channel<string> channel,
+    int channelCapacity,
+    CancellationToken cancellationToken)
+  {
+    int waitNumber = 0;
+    try
     {
-      int backpressureWait = 0;
-      try
+      await foreach (ChatResponseUpdate update in chatClient.GetStreamingResponseAsync(
+        [new(ChatRole.User, message)], cancellationToken: cancellationToken))
       {
-        await foreach (ChatResponseUpdate update in chatClient.GetStreamingResponseAsync(
-          [new(ChatRole.User, message)], cancellationToken: producerCancellation.Token))
-        {
-          if (string.IsNullOrEmpty(update.Text)) continue;
-          if (channel.Writer.TryWrite(update.Text))
-          {
-            logger.LogInformation("[CHANNEL request #{RequestId}] WRITE {Occupancy}",
-              requestId, Occupancy());
-            continue;
-          }
+        if (string.IsNullOrEmpty(update.Text)) continue;
 
-          backpressureWait++;
-          logger.LogInformation(
-            "[BACKPRESSURE request #{RequestId}, wait #{Wait}] PAUSED {Occupancy}",
-            requestId, backpressureWait, Occupancy());
-          await channel.Writer.WriteAsync(update.Text, producerCancellation.Token);
-          logger.LogInformation(
-            "[BACKPRESSURE request #{RequestId}, wait #{Wait}] RESUMED {Occupancy} — waiting chunk entered",
-            requestId, backpressureWait, Occupancy());
+        if (channel.Writer.TryWrite(update.Text))
+        {
+          Log.Information("[CHANNEL] WRITE {Occupancy:l}",
+            ChannelOccupancy(channel.Reader, channelCapacity));
+          continue;
         }
 
-        channel.Writer.TryComplete();
-      }
-      catch (OperationCanceledException) when (producerCancellation.IsCancellationRequested)
-      {
-        channel.Writer.TryComplete();
-      }
-      catch (Exception exception)
-      {
-        channel.Writer.TryComplete(exception);
-      }
-    }
+        waitNumber++;
+        Log.Information("[BACKPRESSURE wait #{Wait}] PAUSED {Occupancy:l}",
+          waitNumber, ChannelOccupancy(channel.Reader, channelCapacity));
 
-    string Occupancy()
-    {
-      int used = channel.Reader.Count;
-      return $"[{new string('█', used)}{new string('░', options.ChannelCapacity - used)}] "
-        + $"{used}/{options.ChannelCapacity}";
+        await channel.Writer.WriteAsync(update.Text, cancellationToken);
+
+        Log.Information("[BACKPRESSURE wait #{Wait}] RESUMED {Occupancy:l} — waiting chunk entered",
+          waitNumber, ChannelOccupancy(channel.Reader, channelCapacity));
+      }
+
+      channel.Writer.TryComplete();
     }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+      channel.Writer.TryComplete();
+    }
+    catch (Exception exception)
+    {
+      channel.Writer.TryComplete(exception);
+    }
+  }
+
+  private static string ChannelOccupancy(ChannelReader<string> reader, int capacity)
+  {
+    int used = reader.Count;
+    return $"[{new string('█', used)}{new string('░', capacity - used)}] {used}/{capacity}";
   }
 }

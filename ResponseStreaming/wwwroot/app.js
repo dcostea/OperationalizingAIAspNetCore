@@ -163,9 +163,7 @@ function startStream(event) {
   source.onerror = () => {
     if (source !== eventSource) return;
     recordActivity("ERROR", "No completion event; no automatic retry.");
-    showError(provider === "OPENAI"
-      ? "Completion was not confirmed. Partial text is kept. Check server logs; if OpenAI is not configured, set OpenAI:ApiKey and OpenAI:ModelId on the server, then restart the app. EventSource cannot read the HTTP error details; use Scalar for inspection."
-      : "Completion was not confirmed. Partial text is kept. Check server logs, then start again.");
+    showError("Completion was not confirmed. Partial text is kept. Check server logs, then start again.");
     // Closing prevents EventSource from reconnecting and starting another generation.
     finish(chunkCount > 0 ? "Interrupted" : "Failed", "danger", "The connection ended without confirmed completion. No automatic retry.");
   };

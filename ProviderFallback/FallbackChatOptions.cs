@@ -4,5 +4,5 @@ namespace ProviderFallback;
 
 public sealed class FallbackChatOptions : ChatOptions
 {
-  public DemoScenario Scenario { get; init; }
+  public FallbackStage Scenario { get; init; }
 }

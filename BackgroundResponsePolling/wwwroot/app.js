@@ -3,7 +3,6 @@
 const byId = id => document.getElementById(id);
 const form = byId("prompt-form");
 const message = byId("message");
-const providerSelect = byId("provider-select");
 const sendButton = byId("send-btn");
 const stopButton = byId("stop-btn");
 const resumeButton = byId("resume-btn");
@@ -24,13 +23,11 @@ let stoppedAt = null;
 let pollTimer = null;
 let elapsedTimer = null;
 
-const providerLabel = provider => provider === "FAKE" ? "Fake" : "OpenAI";
 const elapsedText = () => `${seconds.format(((stoppedAt ?? performance.now()) - startedAt) / 1000)} s`;
 
 function updateControls() {
   const busy = requestInFlight || polling;
   message.disabled = busy;
-  providerSelect.disabled = busy;
   sendButton.disabled = busy;
   sendButton.textContent = requestInFlight && !hasJob
     ? "Submitting…" : hasJob ? "Start new request" : "Start background request";
@@ -45,14 +42,6 @@ function setState(label, description, color) {
   updateControls();
 }
 
-function updateProvider() {
-  const fake = providerSelect.value === "FAKE";
-  byId("provider-help").className = fake ? "field-help" : "field-help text-warning-emphasis";
-  byId("provider-help").textContent = fake
-    ? "Simulated local completion. No provider cost."
-    : "Real OpenAI calls incur cost. Completion time varies.";
-}
-
 function resetAnswer(source, placeholder) {
   byId("result-provider").textContent = source;
   byId("result-placeholder").textContent = placeholder;
@@ -63,7 +52,7 @@ function resetAnswer(source, placeholder) {
   byId("response-scroll").scrollTop = 0;
 }
 
-function resetJobDisplay(provider) {
+function resetJobDisplay() {
   byId("job-id").textContent = "—";
   byId("status-url").textContent = "—";
   byId("acceptance").hidden = true;
@@ -71,7 +60,7 @@ function resetJobDisplay(provider) {
   byId("poll-count").textContent = "0";
   byId("activity-body").replaceChildren();
   byId("activity-scroll").scrollTop = 0;
-  resetAnswer(`${providerLabel(provider)} · polling job`,
+  resetAnswer("OpenAI · polling job",
     "Waiting for a completed answer. Polling does not deliver partial text.");
 }
 
@@ -135,7 +124,6 @@ async function submit(event) {
     return;
   }
 
-  const provider = providerSelect.value;
   const run = ++runId;
   clearTimeout(pollTimer);
   clearInterval(elapsedTimer);
@@ -146,7 +134,7 @@ async function submit(event) {
   pollCount = 0;
   startedAt = performance.now();
   stoppedAt = null;
-  resetJobDisplay(provider);
+  resetJobDisplay();
   byId("elapsed").textContent = elapsedText();
   elapsedTimer = setInterval(() => {
     if (run === runId) byId("elapsed").textContent = elapsedText();
@@ -156,7 +144,7 @@ async function submit(event) {
   setState("Submitting", "Waiting for 202 Accepted…", "primary");
   const entry = beginRequest("POST", "/background", "Waiting for acceptance");
   try {
-    const query = new URLSearchParams({ message: prompt, provider });
+    const query = new URLSearchParams({ message: prompt });
     const response = await fetch(`/background?${query}`, { method: "POST" });
     if (run !== runId) return;
     recordResponse(entry, response);
@@ -243,7 +231,6 @@ async function poll(run) {
 
 form.addEventListener("submit", submit);
 message.addEventListener("input", () => message.setCustomValidity(""));
-providerSelect.addEventListener("change", updateProvider);
 stopButton.addEventListener("click", () => {
   polling = false;
   clearTimeout(pollTimer);
@@ -257,5 +244,4 @@ resumeButton.addEventListener("click", () => {
   schedulePoll(runId);
 });
 
-updateProvider();
 updateControls();

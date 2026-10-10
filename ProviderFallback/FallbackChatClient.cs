@@ -2,14 +2,13 @@ using Anthropic.Exceptions;
 using System.ClientModel;
 using System.Net;
 using Microsoft.Extensions.AI;
+using Serilog;
 
 namespace ProviderFallback;
 
 public sealed class FallbackChatClient(IServiceProvider services, string internetProvider) : IChatClient
 {
   private const string SelectionKey = "fallback.selection";
-  private readonly ILogger<FallbackChatClient> logger =
-    services.GetRequiredService<ILogger<FallbackChatClient>>();
   private readonly (string Key, string Provider, string Location)[] stages =
   [
     ("INTERNET", internetProvider, "internet"),
@@ -22,22 +21,22 @@ public sealed class FallbackChatClient(IServiceProvider services, string interne
     ChatOptions? options = null,
     CancellationToken cancellationToken = default)
   {
-    DemoScenario scenario = (options as FallbackChatOptions)?.Scenario ?? DemoScenario.Normal;
+    FallbackStage scenario = (options as FallbackChatOptions)?.Scenario ?? FallbackStage.Normal;
 
-    logger.LogInformation("[PORTABILITY] Scenario: {Scenario}", scenario);
+    Log.Information("[PORTABILITY] Scenario: {Scenario}", scenario);
     for (int index = 0; index < stages.Length; index++)
     {
       cancellationToken.ThrowIfCancellationRequested();
       var stage = stages[index];
       if ((int)scenario > index)
       {
-        logger.LogInformation("[STAGE {Stage}] {Provider} / {Location}: SIMULATED UNAVAILABLE",
+        Log.Information("[STAGE {Stage}] {Provider} / {Location}: SIMULATED UNAVAILABLE",
           index + 1, stage.Provider, stage.Location);
         continue;
       }
 
       IChatClient client = services.GetRequiredKeyedService<IChatClient>(stage.Key);
-      logger.LogInformation("[STAGE {Stage}] {Provider} / {Location}: CALL",
+      Log.Information("[STAGE {Stage}] {Provider} / {Location}: CALL",
         index + 1, stage.Provider, stage.Location);
 
       try
@@ -46,14 +45,14 @@ public sealed class FallbackChatClient(IServiceProvider services, string interne
         response.AdditionalProperties ??= [];
         response.AdditionalProperties[SelectionKey] = new FallbackSelection(
           stage.Provider, stage.Location, index > 0);
-        logger.LogInformation("[ANSWER] {Provider} / {Location}; fallback={Fallback}",
+        Log.Information("[ANSWER] {Provider} / {Location}; fallback={Fallback}",
           stage.Provider, stage.Location, index > 0);
         return response;
       }
       catch (Exception exception) when (
         !cancellationToken.IsCancellationRequested && IsUnavailable(exception))
       {
-        logger.LogWarning("[STAGE {Stage}] {Provider}: UNAVAILABLE; trying next provider",
+        Log.Warning("[STAGE {Stage}] {Provider}: UNAVAILABLE; trying next provider",
           index + 1, stage.Provider);
       }
     }

@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
 using BackgroundResponseStreaming;
 using Microsoft.Extensions.AI;
-using ILogger = Microsoft.Extensions.Logging.ILogger;
 using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
@@ -13,33 +13,19 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-builder.Services.AddKeyedChatClient("FAKE", services =>
+builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return new FakeBackgroundStreamingChatClient(
-    configuration.GetSection("FakeChatClientOptions").Get<FakeBackgroundChatClientOptions>()!);
-});
-
-builder.Services.AddKeyedChatClient("OPENAI", services =>
-{
-  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return new OpenAIClient(configuration["OpenAI:ApiKey"]!)
-    .GetResponsesClient()
-    .AsIChatClient(configuration["OpenAI:ModelId"]!);
+  OpenAIClient client = new(configuration["OpenAI:ApiKey"]!);
+  return client.GetResponsesClient().AsIChatClient(configuration["OpenAI:ModelId"]!);
 });
 
 builder.Services.AddOpenApi();
-builder.Services.AddProblemDetails();
 WebApplication app = builder.Build();
-ConcurrentDictionary<string, BackgroundStreamJob> jobs = new();
-int requestCount = 0;
 
-app.UseExceptionHandler(new ExceptionHandlerOptions
-{
-  StatusCodeSelector = exception => exception is BadHttpRequestException badRequest
-    ? badRequest.StatusCode
-    : StatusCodes.Status500InternalServerError
-});
+// In-memory store for background jobs
+ConcurrentDictionary<string, BackgroundStreamJob> jobs = new();
+
 app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseDefaultFiles();
@@ -47,10 +33,7 @@ app.UseStaticFiles();
 
 app.MapPost("/background", async Task<IResult> (
   string message,
-  string provider,
-  HttpContext context,
-  IConfiguration configuration,
-  ILoggerFactory loggerFactory,
+  IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
   if (string.IsNullOrWhiteSpace(message))
@@ -60,86 +43,56 @@ app.MapPost("/background", async Task<IResult> (
       title: "A non-empty message is required.");
   }
 
-  string selectedProvider = provider.ToUpperInvariant();
-  if (selectedProvider is not ("FAKE" or "OPENAI"))
-  {
-    return TypedResults.Problem(
-      statusCode: StatusCodes.Status400BadRequest,
-      title: "Unknown provider",
-      detail: "Choose Fake or OpenAI.");
-  }
+  Log.Information("[HTTP REQUEST] SUBMIT STREAM");
 
-  if (selectedProvider == "OPENAI"
-    && (string.IsNullOrWhiteSpace(configuration["OpenAI:ApiKey"])
-      || string.IsNullOrWhiteSpace(configuration["OpenAI:ModelId"])))
-  {
-    return TypedResults.Problem(
-      statusCode: StatusCodes.Status503ServiceUnavailable,
-      title: "OpenAI is not configured",
-      detail: "Configure OpenAI:ApiKey and OpenAI:ModelId on the server, then restart the app.");
-  }
-
-  int requestId = Interlocked.Increment(ref requestCount);
-  ILogger logger = loggerFactory.CreateLogger("Background");
-  IChatClient chatClient = context.RequestServices.GetRequiredKeyedService<IChatClient>(selectedProvider);
-  logger.LogInformation("[HTTP REQUEST #{RequestId}] SUBMIT STREAM — {Provider}", requestId, selectedProvider);
-
-  BackgroundStreamJob job = new(requestId, selectedProvider);
-  await job.StartAsync(chatClient, message, cancellationToken);
+  BackgroundStreamJob job = new();
+  await job.SaveAsync(chatClient, message, cancellationToken);
   string id = Guid.NewGuid().ToString("N");
   string streamUrl = $"/background/{id}/stream";
   jobs[id] = job;
-  logger.LogInformation("[BACKGROUND #{RequestId}] ACCEPTED — {Provider}; stream URL {StreamUrl}",
-    requestId, selectedProvider, streamUrl);
+  Log.Information("[BACKGROUND] ACCEPTED — stream URL {StreamUrl}", streamUrl);
 
   return TypedResults.Accepted(streamUrl, new { id });
 })
   .Produces(StatusCodes.Status202Accepted)
   .ProducesProblem(StatusCodes.Status400BadRequest)
-  .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-  .WithSummary("Start a streaming background response")
-  .WithDescription("Returns 202 Accepted and an SSE Location. The provider continuation checkpoint stays in the API.");
+  .WithSummary("Start a background response and return an SSE Location");
 
-app.MapGet("/background/{id}/stream", async (
+app.MapGet("/background/{id}/stream", IResult (
   string id,
-  HttpContext context,
-  ILoggerFactory loggerFactory,
+  IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
   if (!jobs.TryGetValue(id, out BackgroundStreamJob? job))
   {
-    await TypedResults.NotFound().ExecuteAsync(context);
-    return;
+    return TypedResults.NotFound();
   }
 
-  ILogger logger = loggerFactory.CreateLogger("Background");
-  IChatClient? chatClient = job.IsCompleted
-    ? null
-    : context.RequestServices.GetRequiredKeyedService<IChatClient>(job.Provider);
-  try
-  {
-    await TypedResults.ServerSentEvents(job.ReadAsync(chatClient, logger, cancellationToken)).ExecuteAsync(context);
-    if (job.CompletionDelivered && jobs.TryRemove(id, out _))
-    {
-      logger.LogInformation("[BACKGROUND #{RequestId}] REMOVED — completed stream state released", job.RequestId);
-    }
-  }
-  catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-  {
-    // Stop this listener, not the provider-owned background operation.
-  }
-  catch (Exception) when (context.Response.HasStarted)
-  {
-    logger.LogWarning("[BACKGROUND #{RequestId}] STREAM INTERRUPTED — checkpoint retained", job.RequestId);
-    context.Abort();
-  }
+  return TypedResults.ServerSentEvents(
+    StreamJobAsync(id, job, chatClient, cancellationToken));
 })
   .Produces<SseItem<string>>(StatusCodes.Status200OK, "text/event-stream")
   .Produces(StatusCodes.Status404NotFound)
-  .WithSummary("Listen to or resume a background stream")
-  .WithDescription("Starts from the retained checkpoint. A snapshot restores saved text before new deltas.");
+  .WithSummary("Listen to or resume a background stream from its retained continuation token");
 
 app.Run();
+
+async IAsyncEnumerable<SseItem<string>> StreamJobAsync(
+  string id,
+  BackgroundStreamJob job,
+  IChatClient chatClient,
+  [EnumeratorCancellation] CancellationToken cancellationToken)
+{
+  await foreach (SseItem<string> item in job.StreamAsync(chatClient, cancellationToken))
+  {
+    yield return item;
+  }
+
+  if (job.IsCompleted && jobs.TryRemove(id, out _))
+  {
+    Log.Information("[BACKGROUND] REMOVED — completed response state released");
+  }
+}
 
 namespace BackgroundResponseStreaming
 {

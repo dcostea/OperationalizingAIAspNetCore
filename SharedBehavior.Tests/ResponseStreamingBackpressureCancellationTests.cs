@@ -17,16 +17,22 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 using Xunit;
 
 namespace SharedBehavior.Tests;
 
+[Collection("Static Serilog")]
 public sealed class ResponseStreamingBackpressureCancellationTests
 {
   private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
-  private static readonly StreamingOptions StreamOptions = new();
+  private static readonly StreamingOptions StreamOptions = new()
+  {
+    ChannelCapacity = 5,
+    SlowConsumerDelayMs = 250
+  };
 
   [Fact]
   public async Task StreamAsync_PreservesTextOrderAndWhitespaceButFiltersEmptyUpdatesBeforeCompletion()
@@ -37,7 +43,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
         new(ChatRole.Assistant, " "), new(ChatRole.Assistant, "second")],
       finishGate: finish.Task);
     await using IAsyncEnumerator<SseItem<string>> stream = BoundedChatStream.StreamAsync(
-      provider, "requested message", false, StreamOptions, NullLogger.Instance, 1,
+      provider, "requested message", false, StreamOptions,
       TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
     Task<bool>? completion = null;
 
@@ -79,7 +85,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     List<SseItem<string>> events = [];
 
     await foreach (SseItem<string> item in BoundedChatStream.StreamAsync(
-      provider, "empty response", false, StreamOptions, NullLogger.Instance, 2,
+      provider, "empty response", false, StreamOptions,
       TestContext.Current.CancellationToken))
     {
       events.Add(item);
@@ -102,7 +108,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
     {
       await foreach (SseItem<string> item in BoundedChatStream.StreamAsync(
-        provider, "fail after queued text", false, StreamOptions, NullLogger.Instance, 3,
+        provider, "fail after queued text", false, StreamOptions,
         TestContext.Current.CancellationToken))
       {
         Assert.True(provider.Exited.Task.IsCompletedSuccessfully);
@@ -122,9 +128,9 @@ public sealed class ResponseStreamingBackpressureCancellationTests
   {
     const int ChunkCount = 128;
     using ControlledChatClient provider = new(CreateUpdates(ChunkCount));
-    RecordingLogger logger = new();
+    using RecordingLogger logger = new();
     await using IAsyncEnumerator<SseItem<string>> stream = BoundedChatStream.StreamAsync(
-      provider, "large response", false, StreamOptions, logger, 4,
+      provider, "large response", false, StreamOptions,
       TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
     List<SseItem<string>> events = [];
 
@@ -133,10 +139,10 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     Assert.Equal(1, await logger.NextWaitAsync());
     Assert.Equal(2, await logger.NextWaitAsync());
     Assert.Contains(logger.Messages, message =>
-      message.StartsWith("[CHANNEL request #4] WRITE [", StringComparison.Ordinal)
+      message.StartsWith("[CHANNEL] WRITE [", StringComparison.Ordinal)
         && message.EndsWith($"/{StreamOptions.ChannelCapacity}", StringComparison.Ordinal));
     Assert.Contains(logger.Messages, message =>
-      message.StartsWith("[CHANNEL request #4] READ  [", StringComparison.Ordinal)
+      message.StartsWith("[CHANNEL] READ  [", StringComparison.Ordinal)
         && message.EndsWith($"/{StreamOptions.ChannelCapacity}", StringComparison.Ordinal));
 
     // One delivered chunk, the configured number queued, and one pending write: no further provider reads.
@@ -173,9 +179,9 @@ public sealed class ResponseStreamingBackpressureCancellationTests
       CreateUpdates(waitingInProvider ? 1 : 128),
       waitForCancellation: waitingInProvider,
       holdCleanup: true);
-    RecordingLogger logger = new();
+    using RecordingLogger logger = new();
     await using IAsyncEnumerator<SseItem<string>> stream = BoundedChatStream.StreamAsync(
-      provider, "dispose early", false, StreamOptions, logger, 5,
+      provider, "dispose early", false, StreamOptions,
       TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
     Task? disposal = null;
 
@@ -225,9 +231,9 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(
       TestContext.Current.CancellationToken);
     using ControlledChatClient provider = new(CreateUpdates(1), waitForCancellation: true, holdCleanup: true);
-    RecordingLogger logger = new();
+    using RecordingLogger logger = new();
     await using IAsyncEnumerator<SseItem<string>> stream = BoundedChatStream.StreamAsync(
-      provider, "cancel delayed consumer", true, StreamOptions, logger, 6,
+      provider, "cancel delayed consumer", true, StreamOptions,
       cancellation.Token).GetAsyncEnumerator(cancellation.Token);
     Task<bool>? pendingRead = null;
 
@@ -235,7 +241,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     {
       // The provider yields synchronously, so MoveNext reaches the consumer delay before returning.
       pendingRead = stream.MoveNextAsync().AsTask();
-      Assert.True(provider.WaitingForCancellation.Task.IsCompletedSuccessfully);
+      await AwaitAsync(provider.WaitingForCancellation.Task);
       Assert.False(pendingRead.IsCompleted);
       cancellation.Cancel();
       await AwaitAsync(provider.CleanupStarted.Task);
@@ -248,8 +254,8 @@ public sealed class ResponseStreamingBackpressureCancellationTests
       provider.AllowCleanup.SetResult();
       Assert.False(await AwaitAsync(pendingRead));
       Assert.True(provider.Exited.Task.IsCompletedSuccessfully);
-      Assert.Contains(logger.Messages, message => message.StartsWith("[STREAM #6] CANCEL REQUESTED", StringComparison.Ordinal));
-      Assert.Contains(logger.Messages, message => message.StartsWith("[STREAM #6] CANCELLED", StringComparison.Ordinal));
+      Assert.Contains(logger.Messages, message => message.StartsWith("[STREAM] CANCEL REQUESTED", StringComparison.Ordinal));
+      Assert.Contains(logger.Messages, message => message.StartsWith("[STREAM] CANCELLED", StringComparison.Ordinal));
       Assert.DoesNotContain(logger.Messages, message => message.Contains("] COMPLETED", StringComparison.Ordinal));
     }
     finally
@@ -270,13 +276,13 @@ public sealed class ResponseStreamingBackpressureCancellationTests
   {
     OperationCanceledException failure = new("Provider cancelled without a request abort.");
     using ControlledChatClient provider = new(CreateUpdates(chunkCount), failure: failure);
-    RecordingLogger logger = new();
+    using RecordingLogger logger = new();
     List<SseItem<string>> events = [];
 
     await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
     {
       await foreach (SseItem<string> item in BoundedChatStream.StreamAsync(
-        provider, "unrelated cancellation", false, StreamOptions, logger, 7,
+        provider, "unrelated cancellation", false, StreamOptions,
         TestContext.Current.CancellationToken))
       {
         events.Add(item);
@@ -289,7 +295,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     Assert.True(provider.Exited.Task.IsCompletedSuccessfully);
     Assert.False(provider.CancellationObserved.Task.IsCompleted);
     Assert.False(TestContext.Current.CancellationToken.IsCancellationRequested);
-    Assert.DoesNotContain(logger.Messages, message => message.StartsWith("[STREAM #7]", StringComparison.Ordinal));
+    Assert.DoesNotContain(logger.Messages, message => message.StartsWith("[STREAM]", StringComparison.Ordinal));
   }
 
   [Theory]
@@ -304,7 +310,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     RequestObserver observer = new(cancellation.Token);
     await using StreamingFactory factory = new(chatClient: provider, observer: observer);
     using HttpClient client = factory.CreateClient();
-    Task<HttpResponseMessage> request = client.GetAsync("/stream?message=cancel&provider=Fake",
+    Task<HttpResponseMessage> request = client.GetAsync("/stream?message=cancel&provider=FAKE",
       HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
 
     try
@@ -377,7 +383,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     };
     context.Request.Method = HttpMethods.Get;
     context.Request.Path = "/stream";
-    context.Request.QueryString = new QueryString("?message=fail&provider=Fake");
+    context.Request.QueryString = new QueryString("?message=fail&provider=FAKE");
     context.Response.Body = body;
     RouteEndpoint endpoint = Assert.Single(factory.Services.GetRequiredService<EndpointDataSource>()
       .Endpoints.OfType<RouteEndpoint>(), candidate => candidate.RoutePattern.RawText == "/stream");
@@ -432,7 +438,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     foreach (string query in new[] { string.Empty, "&slowConsumer=false", "&slowConsumer=true" })
     {
       using HttpResponseMessage response = await client.GetAsync(
-        $"/stream?message=offline%20chunks&provider=Fake{query}", HttpCompletionOption.ResponseHeadersRead,
+        $"/stream?message=offline%20chunks&provider=FAKE{query}", HttpCompletionOption.ResponseHeadersRead,
         TestContext.Current.CancellationToken);
       Assert.Equal(HttpStatusCode.OK, response.StatusCode);
       Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
@@ -456,7 +462,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
   }
 
   [Fact]
-  public async Task OpenApi_StreamRequiresMessageAndProviderWithOptionalSlowConsumerAndProblemResponses()
+  public async Task OpenApi_StreamRequiresMessageAndProviderWithOptionalSlowConsumer()
   {
     await using StreamingFactory factory = new();
     using HttpClient client = factory.CreateClient();
@@ -483,10 +489,6 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     Assert.False(slowConsumer.GetProperty("schema").GetProperty("default").GetBoolean());
     Assert.True(operation.GetProperty("responses").GetProperty("200").GetProperty("content")
       .TryGetProperty("text/event-stream", out _));
-    Assert.True(operation.GetProperty("responses").GetProperty("400").GetProperty("content")
-      .TryGetProperty("application/problem+json", out _));
-    Assert.True(operation.GetProperty("responses").GetProperty("503").GetProperty("content")
-      .TryGetProperty("application/problem+json", out _));
   }
 
   [Fact]
@@ -504,10 +506,8 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     Assert.Equal(StreamingFactory.ModelId, metadata.DefaultModelId);
   }
 
-  [Theory]
-  [InlineData("Fake", "fake")]
-  [InlineData("OpenAI", "openai")]
-  public async Task Stream_PerRequestProviderSelectionIsCaseInsensitiveAndIndependent(string firstProvider, string firstText)
+  [Fact]
+  public async Task Stream_PerRequestProviderSelectionIsIndependent()
   {
     using RecordingChatClient fake = new("fake");
     using RecordingChatClient openAi = new("openai");
@@ -520,8 +520,8 @@ public sealed class ResponseStreamingBackpressureCancellationTests
 
     foreach ((string query, string expected) in new[]
     {
-      ($"&provider={firstProvider}", firstText), ("&provider=fAkE", "fake"),
-      ("&provider=oPeNaI", "openai"), ("&provider=FAKE", "fake"), ("&provider=OPENAI", "openai")
+      ("&provider=FAKE", "fake"), ("&provider=OPENAI", "openai"),
+      ("&provider=FAKE", "fake"), ("&provider=OPENAI", "openai")
     })
     {
       await AssertStreamAsync(client, query, expected);
@@ -542,9 +542,8 @@ public sealed class ResponseStreamingBackpressureCancellationTests
 
   [Theory]
   [InlineData("/stream?message=missing%20provider")]
-  [InlineData("/stream?provider=Fake")]
-  [InlineData("/stream?provider=OpenAI")]
-  [InlineData("/stream?provider=unknown")]
+  [InlineData("/stream?provider=FAKE")]
+  [InlineData("/stream?provider=OPENAI")]
   [InlineData("/stream")]
   public async Task Stream_MissingRequiredQueryReturnsBadRequestBeforeResolvingEitherClient(string url)
   {
@@ -556,51 +555,6 @@ public sealed class ResponseStreamingBackpressureCancellationTests
 
     Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-    Assert.Equal(0, factory.FakeResolutions);
-    Assert.Equal(0, factory.OpenAiResolutions);
-    Assert.Empty(fake.Requests);
-    Assert.Empty(openAi.Requests);
-  }
-
-  [Theory]
-  [InlineData("")]
-  [InlineData(" \t ")]
-  [InlineData("unknown")]
-  [InlineData("OPENAI-v2")]
-  public async Task Stream_EmptyOrUnknownProviderReturnsProblemBeforeResolvingEitherClient(string provider)
-  {
-    using RecordingChatClient fake = new("fake");
-    using RecordingChatClient openAi = new("openai");
-    await using StreamingFactory factory = new(fake, openAi, apiKey: null, modelId: null);
-    using HttpClient client = factory.CreateClient();
-
-    await AssertProblemAsync(client, $"&provider={Uri.EscapeDataString(provider)}", HttpStatusCode.BadRequest, "Unknown provider");
-
-    Assert.Equal(0, factory.FakeResolutions);
-    Assert.Equal(0, factory.OpenAiResolutions);
-    Assert.Empty(fake.Requests);
-    Assert.Empty(openAi.Requests);
-  }
-
-  [Theory]
-  [InlineData(null, null)]
-  [InlineData(null, StreamingFactory.ModelId)]
-  [InlineData("", StreamingFactory.ModelId)]
-  [InlineData(" \t ", StreamingFactory.ModelId)]
-  [InlineData(StreamingFactory.DummyApiKey, null)]
-  [InlineData(StreamingFactory.DummyApiKey, "")]
-  [InlineData(StreamingFactory.DummyApiKey, " \t ")]
-  public async Task Stream_UnconfiguredOpenAiReturnsProblemBeforeResolvingEitherClient(string? apiKey, string? modelId)
-  {
-    using RecordingChatClient fake = new("fake");
-    using RecordingChatClient openAi = new("openai");
-    await using StreamingFactory factory = new(fake, openAi, apiKey, modelId);
-    using HttpClient client = factory.CreateClient();
-
-    await AssertProblemAsync(client, "&provider=oPeNaI", HttpStatusCode.ServiceUnavailable,
-      "OpenAI is not configured",
-      "Configure OpenAI:ApiKey and OpenAI:ModelId on the server, then restart the app.");
-
     Assert.Equal(0, factory.FakeResolutions);
     Assert.Equal(0, factory.OpenAiResolutions);
     Assert.Empty(fake.Requests);
@@ -620,22 +574,6 @@ public sealed class ResponseStreamingBackpressureCancellationTests
       events.Add(item);
     }
     Assert.Collection(events, item => AssertMessage(item, expected), AssertCompleted);
-  }
-
-  private static async Task AssertProblemAsync(HttpClient client, string query, HttpStatusCode status, string title,
-    string? detail = null)
-  {
-    using HttpResponseMessage response = await client.GetAsync($"/stream?message=rejected{query}", TestContext.Current.CancellationToken);
-    Assert.Equal(status, response.StatusCode);
-    Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-    JsonElement problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-    Assert.Equal((int)status, problem.GetProperty("status").GetInt32());
-    Assert.Equal(title, problem.GetProperty("title").GetString());
-    if (detail is not null) Assert.Equal(detail, problem.GetProperty("detail").GetString());
-    Assert.False(string.IsNullOrWhiteSpace(problem.GetProperty("type").GetString()));
-    Assert.DoesNotContain(StreamingFactory.DummyApiKey, problem.GetRawText());
-    Assert.DoesNotContain(StreamingFactory.ModelId, problem.GetRawText());
-    Assert.DoesNotContain("completed", problem.GetRawText());
   }
 
   private static void AssertMessage(SseItem<string> item, string expected)
@@ -844,28 +782,43 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     public void Dispose() { }
   }
 
-  private sealed class RecordingLogger : ILogger
+  private sealed class RecordingLogger : IDisposable
   {
     private readonly Channel<int> _waits = Channel.CreateUnbounded<int>();
+    private readonly Serilog.ILogger previousLogger = Log.Logger;
+    private readonly Serilog.ILogger testLogger;
     private int _waitCount;
+
+    public RecordingLogger()
+    {
+      testLogger = new LoggerConfiguration().WriteTo.Sink(new RecordingSink(this)).CreateLogger();
+      Log.Logger = testLogger;
+    }
 
     public ConcurrentQueue<string> Messages { get; } = new();
 
     public Task<int> NextWaitAsync() => AwaitAsync(_waits.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask());
 
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-    public bool IsEnabled(LogLevel logLevel) => true;
-
-    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    private void Emit(LogEvent logEvent)
     {
-      string message = formatter(state, exception);
+      string message = logEvent.RenderMessage();
       Messages.Enqueue(message);
-      if (message.StartsWith("[BACKPRESSURE request #", StringComparison.Ordinal)
+      if (message.StartsWith("[BACKPRESSURE wait #", StringComparison.Ordinal)
         && message.Contains("] PAUSED", StringComparison.Ordinal))
       {
         _waits.Writer.TryWrite(Interlocked.Increment(ref _waitCount));
       }
+    }
+
+    public void Dispose()
+    {
+      Log.Logger = previousLogger;
+      (testLogger as IDisposable)?.Dispose();
+    }
+
+    private sealed class RecordingSink(RecordingLogger owner) : ILogEventSink
+    {
+      public void Emit(LogEvent logEvent) => owner.Emit(logEvent);
     }
   }
 }

@@ -19,7 +19,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ChatDomain\ChatDomain.csproj" />
-    <ProjectReference Include="..\StructuredOutputMiddleware\StructuredOutputMiddleware.csproj" />
   </ItemGroup>
 
 </Project>

@@ -30,7 +30,7 @@ public sealed class ResponseStreamingTests
     using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
     cancellation.CancelAfter(TestTimeout);
     using HttpResponseMessage response = await client.GetAsync(
-      "/stream?message=incremental&provider=Fake", HttpCompletionOption.ResponseHeadersRead, cancellation.Token);
+      "/stream?message=incremental&provider=FAKE", HttpCompletionOption.ResponseHeadersRead, cancellation.Token);
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
     await using Stream body = await response.Content.ReadAsStreamAsync(cancellation.Token);
@@ -102,7 +102,7 @@ public sealed class ResponseStreamingTests
     };
     context.Request.Method = HttpMethods.Get;
     context.Request.Path = "/stream";
-    context.Request.QueryString = new QueryString("?message=interrupt&provider=Fake");
+    context.Request.QueryString = new QueryString("?message=interrupt&provider=FAKE");
     context.Response.Body = body;
     RouteEndpoint endpoint = Assert.Single(factory.Services.GetRequiredService<EndpointDataSource>()
       .Endpoints.OfType<RouteEndpoint>(), candidate => candidate.RoutePattern.RawText == "/stream");
@@ -121,7 +121,7 @@ public sealed class ResponseStreamingTests
       provider.AllowCleanup.SetResult();
       if (cancel)
       {
-        await AwaitAsync(execution);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => AwaitAsync(execution));
       }
       else if (providerCancelled)
       {
@@ -157,7 +157,7 @@ public sealed class ResponseStreamingTests
     await using StreamingFactory factory = new(apiKey: null, modelId: null);
     using HttpClient client = factory.CreateClient();
     using HttpResponseMessage response = await client.GetAsync(
-      "/stream?message=offline%20chunks&provider=Fake", HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
+      "/stream?message=offline%20chunks&provider=FAKE", HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
@@ -196,10 +196,6 @@ public sealed class ResponseStreamingTests
     Assert.False(provider.GetProperty("schema").TryGetProperty("default", out _));
     Assert.True(operation.GetProperty("responses").GetProperty("200").GetProperty("content")
       .TryGetProperty("text/event-stream", out _));
-    Assert.True(operation.GetProperty("responses").GetProperty("400").GetProperty("content")
-      .TryGetProperty("application/problem+json", out _));
-    Assert.True(operation.GetProperty("responses").GetProperty("503").GetProperty("content")
-      .TryGetProperty("application/problem+json", out _));
     Assert.DoesNotContain("slowConsumer", operation.GetRawText());
   }
 
@@ -218,10 +214,8 @@ public sealed class ResponseStreamingTests
     Assert.Equal(StreamingFactory.ModelId, metadata.DefaultModelId);
   }
 
-  [Theory]
-  [InlineData("Fake", "fake")]
-  [InlineData("OpenAI", "openai")]
-  public async Task Stream_PerRequestProviderSelectionIsCaseInsensitiveAndIndependent(string firstProvider, string firstText)
+  [Fact]
+  public async Task Stream_PerRequestProviderSelectionIsIndependent()
   {
     using RecordingChatClient fake = new("fake");
     using RecordingChatClient openAi = new("openai");
@@ -234,8 +228,8 @@ public sealed class ResponseStreamingTests
 
     foreach ((string query, string expected) in new[]
     {
-      ($"&provider={firstProvider}", firstText), ("&provider=fAkE", "fake"),
-      ("&provider=oPeNaI", "openai"), ("&provider=FAKE", "fake"), ("&provider=OPENAI", "openai")
+      ("&provider=FAKE", "fake"), ("&provider=OPENAI", "openai"),
+      ("&provider=FAKE", "fake"), ("&provider=OPENAI", "openai")
     })
     {
       await AssertStreamAsync(client, query, expected);
@@ -256,9 +250,8 @@ public sealed class ResponseStreamingTests
 
   [Theory]
   [InlineData("/stream?message=missing%20provider")]
-  [InlineData("/stream?provider=Fake")]
-  [InlineData("/stream?provider=OpenAI")]
-  [InlineData("/stream?provider=unknown")]
+  [InlineData("/stream?provider=FAKE")]
+  [InlineData("/stream?provider=OPENAI")]
   [InlineData("/stream")]
   public async Task Stream_MissingRequiredQueryReturnsBadRequestBeforeResolvingEitherClient(string url)
   {
@@ -276,51 +269,6 @@ public sealed class ResponseStreamingTests
     Assert.Empty(openAi.Requests);
   }
 
-  [Theory]
-  [InlineData("")]
-  [InlineData(" \t ")]
-  [InlineData("unknown")]
-  [InlineData("OPENAI-v2")]
-  public async Task Stream_EmptyOrUnknownProviderReturnsProblemBeforeResolvingEitherClient(string provider)
-  {
-    using RecordingChatClient fake = new("fake");
-    using RecordingChatClient openAi = new("openai");
-    await using StreamingFactory factory = new(fake, openAi, apiKey: null, modelId: null);
-    using HttpClient client = factory.CreateClient();
-
-    await AssertProblemAsync(client, $"&provider={Uri.EscapeDataString(provider)}", HttpStatusCode.BadRequest, "Unknown provider");
-
-    Assert.Equal(0, factory.FakeResolutions);
-    Assert.Equal(0, factory.OpenAiResolutions);
-    Assert.Empty(fake.Requests);
-    Assert.Empty(openAi.Requests);
-  }
-
-  [Theory]
-  [InlineData(null, null)]
-  [InlineData(null, StreamingFactory.ModelId)]
-  [InlineData("", StreamingFactory.ModelId)]
-  [InlineData(" \t ", StreamingFactory.ModelId)]
-  [InlineData(StreamingFactory.DummyApiKey, null)]
-  [InlineData(StreamingFactory.DummyApiKey, "")]
-  [InlineData(StreamingFactory.DummyApiKey, " \t ")]
-  public async Task Stream_UnconfiguredOpenAiReturnsProblemBeforeResolvingEitherClient(string? apiKey, string? modelId)
-  {
-    using RecordingChatClient fake = new("fake");
-    using RecordingChatClient openAi = new("openai");
-    await using StreamingFactory factory = new(fake, openAi, apiKey, modelId);
-    using HttpClient client = factory.CreateClient();
-
-    await AssertProblemAsync(client, "&provider=oPeNaI", HttpStatusCode.ServiceUnavailable,
-      "OpenAI is not configured",
-      "Configure OpenAI:ApiKey and OpenAI:ModelId on the server, then restart the app.");
-
-    Assert.Equal(0, factory.FakeResolutions);
-    Assert.Equal(0, factory.OpenAiResolutions);
-    Assert.Empty(fake.Requests);
-    Assert.Empty(openAi.Requests);
-  }
-
   private static async Task AssertStreamAsync(HttpClient client, string query, string expected)
   {
     using HttpResponseMessage response = await client.GetAsync($"/stream?message=selected%20request{query}",
@@ -330,22 +278,6 @@ public sealed class ResponseStreamingTests
     await using Stream body = await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken);
     List<SseItem<string>> events = await ReadEventsAsync(body);
     Assert.Collection(events, item => AssertMessage(item, expected), AssertCompleted);
-  }
-
-  private static async Task AssertProblemAsync(HttpClient client, string query, HttpStatusCode status, string title,
-    string? detail = null)
-  {
-    using HttpResponseMessage response = await client.GetAsync($"/stream?message=rejected{query}", TestContext.Current.CancellationToken);
-    Assert.Equal(status, response.StatusCode);
-    Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-    JsonElement problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
-    Assert.Equal((int)status, problem.GetProperty("status").GetInt32());
-    Assert.Equal(title, problem.GetProperty("title").GetString());
-    if (detail is not null) Assert.Equal(detail, problem.GetProperty("detail").GetString());
-    Assert.False(string.IsNullOrWhiteSpace(problem.GetProperty("type").GetString()));
-    Assert.DoesNotContain(StreamingFactory.DummyApiKey, problem.GetRawText());
-    Assert.DoesNotContain(StreamingFactory.ModelId, problem.GetRawText());
-    Assert.DoesNotContain("completed", problem.GetRawText());
   }
 
   private static void AssertMessage(SseItem<string> item, string expected)

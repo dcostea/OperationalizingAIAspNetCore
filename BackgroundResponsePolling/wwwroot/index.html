@@ -30,17 +30,9 @@
     <form id="prompt-form" class="surface request-panel" aria-label="Configure the next request">
       <div class="request-fields">
         <div>
-          <label for="provider-select" class="form-label">Provider</label>
-          <select id="provider-select" name="provider" class="form-select" autocomplete="off" aria-describedby="provider-help">
-            <option value="FAKE">Fake · no cost</option>
-            <option value="OPENAI">OpenAI · paid</option>
-          </select>
-          <p id="provider-help" class="field-help">Simulated local completion. No provider cost.</p>
-        </div>
-        <div>
           <label for="message" class="form-label">Prompt</label>
           <textarea id="message" name="message" class="form-control" rows="2" required autocomplete="off" aria-describedby="prompt-help">Explain how circuit breakers improve API reliability.</textarea>
-          <p id="prompt-help" class="field-help">Settings apply to your next request only.</p>
+          <p id="prompt-help" class="field-help">The request uses OpenAI Responses background mode.</p>
         </div>
       </div>
       <div class="request-actions">

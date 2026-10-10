@@ -2,7 +2,7 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
-using StructuredOutputMiddleware;
+using StructuredOutput;
 using System.Text.Json;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -11,17 +11,13 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return new OpenAIClient(configuration["OpenAI:ApiKey"]!)
-    .GetChatClient(configuration["OpenAI:ModelId"]!)
-    .AsIChatClient();
-})
-  .Use(TriageResponseMiddleware.ValidateAsync, null);
+  OpenAIClient client = new(configuration["OpenAI:ApiKey"]);
+  return client.GetChatClient(configuration["OpenAI:ModelId"]).AsIChatClient();
+});
 
 builder.Services.AddOpenApi();
-builder.Services.AddProblemDetails();
 
 WebApplication app = builder.Build();
-app.UseExceptionHandler();
 app.MapOpenApi();
 app.MapScalarApiReference();
 
@@ -35,6 +31,18 @@ const string TriagePrompt = """
   Choose exactly one of the listed categories. Do not include Markdown or extra commentary.
   """;
 
+JsonElement triageSchema = JsonElement.Parse("""
+  {
+    "type": "object",
+    "properties": {
+      "category": { "type": "string" },
+      "summary": { "type": "string" }
+    },
+    "required": ["category", "summary"],
+    "additionalProperties": false
+  }
+  """);
+
 app.MapPost("/generic_type", async Task<IResult> (
   ChatDomain.ChatRequest request,
   IChatClient chatClient,
@@ -46,31 +54,17 @@ app.MapPost("/generic_type", async Task<IResult> (
       title: "Invalid request", detail: "Supply a nonblank support ticket.");
   }
 
-  try
-  {
-    Log.Information("[STRUCTURE] GENERIC TYPE — schema generated from TriageResult");
-    ChatResponse<TriageResult> response = await chatClient.GetResponseAsync<TriageResult>(
-      [new(ChatRole.System, TriagePrompt), new(ChatRole.User, request.Message)],
-      JsonSerializerOptions.Web,
-      new ChatOptions { AdditionalProperties = new() { ["strict"] = true } },
-      useJsonSchemaResponseFormat: true,
-      cancellationToken: cancellationToken);
+  Log.Information("[STRUCTURE] GENERIC TYPE — schema generated from TriageResult");
+  ChatResponse<TriageResult> response = await chatClient.GetResponseAsync<TriageResult>(
+    [new(ChatRole.System, TriagePrompt), new(ChatRole.User, request.Message)],
+    cancellationToken: cancellationToken);
 
-    return TypedResults.Ok(response.Result);
-  }
-  catch (InvalidStructuredOutputException exception)
-  {
-    return TypedResults.Problem(statusCode: StatusCodes.Status502BadGateway,
-      title: "Invalid structured output", detail: exception.Message);
-  }
+  return TypedResults.Ok(response.Result);
 })
   .WithName("GenericTypeTriage")
-  .WithSummary("Structured output from a C# type")
-  .WithDescription("GetResponseAsync<TriageResult> generates the schema from the C# type. Shared Response middleware validates output; response.Result supplies the typed result.")
+  .WithSummary("Generate typed ticket-triage output from a C# schema")
   .Produces<TriageResult>(StatusCodes.Status200OK)
-  .ProducesProblem(StatusCodes.Status400BadRequest)
-  .ProducesProblem(StatusCodes.Status502BadGateway)
-  .ProducesProblem(StatusCodes.Status500InternalServerError);
+  .ProducesProblem(StatusCodes.Status400BadRequest);
 
 app.MapPost("/json_schema", async Task<IResult> (
   ChatDomain.ChatRequest request,
@@ -83,46 +77,22 @@ app.MapPost("/json_schema", async Task<IResult> (
       title: "Invalid request", detail: "Supply a nonblank support ticket.");
   }
 
-  try
-  {
-    JsonElement schema = JsonElement.Parse("""
-      {
-        "type": "object",
-        "properties": {
-          "category": { "type": "string" },
-          "summary": { "type": "string" }
-        },
-        "required": ["category", "summary"],
-        "additionalProperties": false
-      }
-      """);
+  Log.Information("[STRUCTURE] JSON SCHEMA — explicit schema without a C# response type");
+  ChatResponse response = await chatClient.GetResponseAsync(
+    [new(ChatRole.System, TriagePrompt), new(ChatRole.User, request.Message)],
+    new ChatOptions
+    {
+      ResponseFormat = ChatResponseFormat.ForJsonSchema(triageSchema, "ticket_triage"),
+      AdditionalProperties = new() { ["strict"] = true }
+    },
+    cancellationToken);
 
-    Log.Information("[STRUCTURE] JSON SCHEMA — explicit schema without a C# response type");
-    ChatResponse response = await chatClient.GetResponseAsync(
-      [new(ChatRole.System, TriagePrompt), new(ChatRole.User, request.Message)],
-      new ChatOptions
-      {
-        ResponseFormat = ChatResponseFormat.ForJsonSchema(schema, "ticket_triage"),
-        AdditionalProperties = new() { ["strict"] = true }
-      },
-      cancellationToken);
-
-    using JsonDocument document = JsonDocument.Parse(response.Text);
-    return TypedResults.Ok(document.RootElement.Clone());
-  }
-  catch (InvalidStructuredOutputException exception)
-  {
-    return TypedResults.Problem(statusCode: StatusCodes.Status502BadGateway,
-      title: "Invalid structured output", detail: exception.Message);
-  }
+  return TypedResults.Ok(JsonElement.Parse(response.Text));
 })
   .WithName("JsonSchemaTriage")
-  .WithSummary("Structured output from an explicit JSON schema")
-  .WithDescription("The non-generic GetResponseAsync uses ChatOptions.ResponseFormat with a supplied JSON schema, without a C# response type. Shared Response middleware validates output; JsonDocument reads the accepted JSON object.")
+  .WithSummary("Generate ticket-triage output from an explicit JSON schema")
   .Produces<JsonElement>(StatusCodes.Status200OK)
-  .ProducesProblem(StatusCodes.Status400BadRequest)
-  .ProducesProblem(StatusCodes.Status502BadGateway)
-  .ProducesProblem(StatusCodes.Status500InternalServerError);
+  .ProducesProblem(StatusCodes.Status400BadRequest);
 
 app.Run();
 

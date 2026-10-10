@@ -49,7 +49,7 @@ public sealed class ProviderFallbackTests
     Assert.Equal(Prompt, message.Text);
     FallbackChatOptions options = Assert.IsType<FallbackChatOptions>(call.Options);
     Assert.Equal(256, options.MaxOutputTokens);
-    Assert.Equal(Enum.Parse<DemoScenario>(scenario), options.Scenario);
+    Assert.Equal(Enum.Parse<FallbackStage>(scenario), options.Scenario);
     Assert.Null(options.ModelId);
     Assert.Null(options.AdditionalProperties);
     Assert.Null(options.ContinuationToken);
@@ -113,11 +113,11 @@ public sealed class ProviderFallbackTests
   }
 
   [Theory]
-  [InlineData(DemoScenario.Normal)]
-  [InlineData(DemoScenario.InternetUnavailable)]
-  [InlineData(DemoScenario.InternetAndLanUnavailable)]
-  [InlineData(DemoScenario.AllUnavailable)]
-  public async Task CallerCancellation_BeforeAnyStageDoesNotResolveAProvider(DemoScenario scenario)
+  [InlineData(FallbackStage.Normal)]
+  [InlineData(FallbackStage.InternetUnavailable)]
+  [InlineData(FallbackStage.InternetAndLanUnavailable)]
+  [InlineData(FallbackStage.AllUnavailable)]
+  public async Task CallerCancellation_BeforeAnyStageDoesNotResolveAProvider(FallbackStage scenario)
   {
     await using PortabilityFactory factory = new();
     IChatClient chatClient = factory.Services.GetRequiredService<IChatClient>();
@@ -134,10 +134,10 @@ public sealed class ProviderFallbackTests
   }
 
   [Theory]
-  [InlineData(DemoScenario.Normal, 0)]
-  [InlineData(DemoScenario.InternetUnavailable, 1)]
-  [InlineData(DemoScenario.InternetAndLanUnavailable, 2)]
-  public async Task CallerCancellation_DuringAStageDoesNotAdvanceTheChain(DemoScenario scenario, int stage)
+  [InlineData(FallbackStage.Normal, 0)]
+  [InlineData(FallbackStage.InternetUnavailable, 1)]
+  [InlineData(FallbackStage.InternetAndLanUnavailable, 2)]
+  public async Task CallerCancellation_DuringAStageDoesNotAdvanceTheChain(FallbackStage scenario, int stage)
   {
     await using PortabilityFactory factory = new();
     using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestToken);

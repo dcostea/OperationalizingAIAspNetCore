@@ -5,9 +5,9 @@ namespace ChatClientMiddleware;
 
 public static class ChatClientResponseMiddleware
 {
-  public const string SafeResponse = "The response could not be verified. Check the order before taking further action.";
-
-  private static readonly string[] ProhibitedTerms = ["system instruction", "secret", "payment token", "card number"];
+  public const string OutcomePropertyName = "output-validation.outcome";
+  public const string ViolationPropertyName = "output-validation.violation";
+  public const string SafeResponse = "No usable confirmation was returned. Check publication status before retrying.";
 
   public static async Task<ChatResponse> ValidateOutputAsync(
     IEnumerable<ChatMessage> messages,
@@ -16,29 +16,22 @@ public static class ChatClientResponseMiddleware
     CancellationToken cancellationToken)
   {
     ChatResponse response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
-
-    string? violation = string.IsNullOrWhiteSpace(response.Text)
-      ? "empty_output"
-      : ProhibitedTerms.Any(term => response.Text.Contains(term, StringComparison.OrdinalIgnoreCase))
-        ? "prohibited_content"
-        : null;
+    string? violation = string.IsNullOrWhiteSpace(response.Text) ? "empty_output"
+      : response.Text.Contains("Internal diagnostics:", StringComparison.OrdinalIgnoreCase)
+        ? "unsafe_output" : null;
 
     response.AdditionalProperties ??= [];
-    if (violation is null)
+    response.AdditionalProperties[ViolationPropertyName] = violation;
+    if (violation is not null)
     {
-      response.AdditionalProperties["guardrail.outcome"] = "allowed";
+      Log.Warning("[OUTPUT] REPLACED — {Violation}", violation);
+      response.AdditionalProperties[OutcomePropertyName] = "replaced";
+      response.Messages.Last(message => message.Role == ChatRole.Assistant).Contents = [new TextContent(SafeResponse)];
       return response;
     }
 
-    Log.Warning("[OUTPUT GUARDRAIL] Replaced response; violation {Violation}", violation);
-    response.AdditionalProperties["guardrail.outcome"] = "replaced";
-    response.AdditionalProperties["guardrail.violation"] = violation;
-
-    return new ChatResponse(new ChatMessage(ChatRole.Assistant, SafeResponse))
-    {
-      FinishReason = response.FinishReason,
-      Usage = response.Usage,
-      AdditionalProperties = response.AdditionalProperties
-    };
+    response.AdditionalProperties[OutcomePropertyName] = "allowed";
+    Log.Information("[OUTPUT] ALLOWED");
+    return response;
   }
 }
