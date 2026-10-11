@@ -2,12 +2,14 @@ using ChatClientMiddleware;
 using Microsoft.Extensions.AI;
 using Scalar.AspNetCore;
 using Serilog;
+using Serilog.Events;
 using System.Text.Json.Serialization;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
+// Compose input, response, and function-invocation controls around every chat call.
 builder.Services.AddChatClient(new FakeAnnouncementChatClient())
   .Use(ChatClientSharedFunctionMiddleware.ProtectInputAsync)
   .Use(ChatClientResponseMiddleware.ValidateOutputAsync, null)
@@ -22,6 +24,38 @@ WebApplication app = builder.Build();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
+app.Use(async (httpContext, next) =>
+{
+  bool isChatRequest = httpContext.Request.Path.StartsWithSegments("/chat");
+
+  if (isChatRequest)
+  {
+    Log.Information("[HTTP REQUEST] Caller -> API: {RequestMethod} {RequestPath}",
+      httpContext.Request.Method,
+      httpContext.Request.Path);
+  }
+
+  try
+  {
+    await next(httpContext);
+  }
+  finally
+  {
+    if (isChatRequest)
+    {
+      Console.WriteLine("---");
+    }
+  }
+});
+app.UseSerilogRequestLogging(options =>
+{
+  options.MessageTemplate =
+    "[HTTP RESPONSE] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
+  options.GetLevel = (httpContext, _, _) =>
+    httpContext.Request.Path.StartsWithSegments("/chat")
+      ? LogEventLevel.Information
+      : LogEventLevel.Verbose;
+});
 
 IList<AITool> tools =
 [
@@ -40,6 +74,8 @@ app.MapPost("/chat", async Task<IResult> (
     return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest,
       title: "Invalid request", detail: "Provide announcement text and a listed demo scenario.");
   }
+
+  Log.Information("[SCENARIO] {Scenario}", scenario);
 
   ChatOptions options = new()
   {

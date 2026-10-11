@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ProviderFallback;
@@ -20,19 +19,12 @@ public sealed class ProviderFallbackTests
   private const string Prompt = "The shipment arrived late. Support refunded the delivery fee.";
 
   [Theory]
-  [InlineData("OpenAI", "Normal", 0, "OpenAI", "internet")]
-  [InlineData("aNtHrOpIc", "Normal", 0, "Anthropic", "internet")]
-  [InlineData(null, "Normal", 0, "OpenAI", "internet")]
-  [InlineData("", "Normal", 0, "OpenAI", "internet")]
-  [InlineData("Unknown", "Normal", 0, "OpenAI", "internet")]
-  [InlineData(" Anthropic ", "Normal", 0, "OpenAI", "internet")]
-  [InlineData("OpenAI", "InternetUnavailable", 1, "Ollama", "local-network")]
-  [InlineData("Anthropic", "InternetUnavailable", 1, "Ollama", "local-network")]
-  [InlineData("OpenAI", "InternetAndLanUnavailable", 2, "ONNX", "in-process")]
-  [InlineData("Anthropic", "InternetAndLanUnavailable", 2, "ONNX", "in-process")]
-  public async Task Scenarios_CallOnlyTheReachedRealStage(string? internet, string scenario, int stage, string provider, string location)
+  [InlineData("Normal", 0, "OpenAI", "internet")]
+  [InlineData("InternetUnavailable", 1, "Ollama", "local-network")]
+  [InlineData("InternetAndLanUnavailable", 2, "ONNX", "in-process")]
+  public async Task Scenarios_CallOnlyTheReachedRealStage(string scenario, int stage, string provider, string location)
   {
-    await using PortabilityFactory factory = new(internet);
+    await using PortabilityFactory factory = new();
     using HttpClient client = factory.CreateClient();
     using HttpResponseMessage response = await SendAsync(client, scenario);
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -281,8 +273,7 @@ public sealed class ProviderFallbackTests
     public void Dispose() => DisposeCount++;
   }
 
-  private sealed class PortabilityFactory(string? internet = "OpenAI")
-    : WebApplicationFactory<ProviderFallback.Program>
+  private sealed class PortabilityFactory : WebApplicationFactory<ProviderFallback.Program>
   {
     public List<int> Calls { get; } = [];
     public int[] Resolutions { get; } = new int[3];
@@ -292,13 +283,6 @@ public sealed class ProviderFallbackTests
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
       builder.UseEnvironment("Testing");
-      // Program captures the selection before the host is built.
-      builder.UseSetting("AI:InternetProvider", internet);
-      builder.ConfigureAppConfiguration((_, configuration) =>
-      {
-        configuration.Sources.Clear();
-        configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["AI:InternetProvider"] = internet });
-      });
       builder.ConfigureTestServices(services =>
       {
         string[] keys = ["INTERNET", "LAN", "IN_PROCESS"];

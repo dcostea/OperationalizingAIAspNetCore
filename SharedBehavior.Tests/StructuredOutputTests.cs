@@ -45,7 +45,7 @@ public sealed class StructuredOutputTests
     Assert.Equal("string", properties.GetProperty("category").GetProperty("type").GetString());
     Assert.Equal("string", properties.GetProperty("summary").GetProperty("type").GetString());
     Assert.Equal(["category", "summary"], schema.GetProperty("required").EnumerateArray().Select(value => value.GetString()));
-    Assert.Equal(endpoint == "/generic_type" ? nameof(TriageResult) : "ticket_triage", format.SchemaName);
+    Assert.Equal(endpoint == "/generic_type" ? nameof(StructuredResult) : "structured_output", format.SchemaName);
     if (endpoint == "/generic_type")
     {
       Assert.Null(stub.Options?.AdditionalProperties);
@@ -79,20 +79,19 @@ public sealed class StructuredOutputTests
     Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
     JsonElement paths = document.GetProperty("paths");
     Assert.Equal(2, paths.EnumerateObject().Count());
-    Assert.False(paths.TryGetProperty("/triage", out _));
     JsonElement genericOperation = paths.GetProperty("/generic_type").GetProperty("post");
     JsonElement jsonOperation = paths.GetProperty("/json_schema").GetProperty("post");
     Assert.False(genericOperation.TryGetProperty("parameters", out _));
     Assert.False(jsonOperation.TryGetProperty("parameters", out _));
     JsonElement genericResponse = genericOperation.GetProperty("responses").GetProperty("200")
       .GetProperty("content").GetProperty("application/json").GetProperty("schema");
-    Assert.Equal("#/components/schemas/TriageResult", genericResponse.GetProperty("$ref").GetString());
+    Assert.Equal("#/components/schemas/StructuredResult", genericResponse.GetProperty("$ref").GetString());
     JsonElement jsonResponse = jsonOperation.GetProperty("responses").GetProperty("200")
       .GetProperty("content").GetProperty("application/json").GetProperty("schema");
     Assert.Equal("#/components/schemas/JsonElement", jsonResponse.GetProperty("$ref").GetString());
     JsonElement untypedSchema = document.GetProperty("components").GetProperty("schemas").GetProperty("JsonElement");
     Assert.False(untypedSchema.TryGetProperty("properties", out _));
-    JsonElement schema = document.GetProperty("components").GetProperty("schemas").GetProperty("TriageResult");
+    JsonElement schema = document.GetProperty("components").GetProperty("schemas").GetProperty("StructuredResult");
     Assert.Equal(2, schema.GetProperty("properties").EnumerateObject().Count());
     Assert.Null(stub.Options);
   }

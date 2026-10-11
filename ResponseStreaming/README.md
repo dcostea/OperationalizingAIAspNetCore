@@ -11,10 +11,10 @@ dotnet run --project .\ResponseStreaming --launch-profile http
 Open `http://localhost:5098` beside the console. Start the default prompt. The compact half-screen layout keeps the answer visible; answer and activity scroll independently. Phone-width screens stack the panels.
 
 - **Webpage:** the answer grows; compare **First text** with **Elapsed** and watch **Chunks**.
-- **Console:** `[HTTP REQUEST] STREAM` begins the request; `[STREAM] COMPLETED` reports its text-chunk count.
+- **Console:** `[HTTP REQUEST] STREAM` begins the request; `[STREAM] COMPLETED` reports its text-chunk count; `[HTTP RESPONSE]` closes the request.
 - Choose **Fake** or **OpenAI** before Start. There is no slow-consumer switch or Cancel button in this first lesson.
 
-`Program.cs` contains the local async iterator: enumerate `GetStreamingResponseAsync`, yield each nonempty text update, and write the response with `TypedResults.ServerSentEvents`. There is no application queue or independent producer task. Awaited HTTP writes already provide flow control; SDK and network buffers still exist.
+`ChatStream.StreamAsync` is the async iterator: it enumerates `GetStreamingResponseAsync` and yields each nonempty text update, while `Program.cs` writes those updates with `TypedResults.ServerSentEvents`. There is no application queue or independent producer task. Awaited HTTP writes already provide flow control; SDK and network buffers still exist.
 
 Cancellation is forwarded from the start, and async enumeration is disposed on interruption, awaiting provider cleanup even before the first text. Request cancellation and provider failures propagate without a `completed` event. Clip 3 demonstrates cancellation explicitly.
 

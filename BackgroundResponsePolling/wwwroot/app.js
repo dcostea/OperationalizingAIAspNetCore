@@ -60,7 +60,7 @@ function resetJobDisplay() {
   byId("poll-count").textContent = "0";
   byId("activity-body").replaceChildren();
   byId("activity-scroll").scrollTop = 0;
-  resetAnswer("OpenAI · polling job",
+  resetAnswer("OpenAI · polling response",
     "Waiting for a completed answer. Polling does not deliver partial text.");
 }
 
@@ -148,17 +148,17 @@ async function submit(event) {
     const response = await fetch(`/background?${query}`, { method: "POST" });
     if (run !== runId) return;
     recordResponse(entry, response);
-    const job = await readResponse(response);
+    const backgroundResponse = await readResponse(response);
     const location = response.headers.get("Location");
-    if (response.status !== 202 || !location || typeof job?.id !== "string") {
-      throw new Error("The API did not return the expected job ID and Location.");
+    if (response.status !== 202 || !location || typeof backgroundResponse?.id !== "string") {
+      throw new Error("The API did not return the expected response ID and Location.");
     }
 
     statusUrl = new URL(location, window.location.href);
     hasJob = true;
     canResume = true;
     polling = true;
-    byId("job-id").textContent = job.id;
+    byId("job-id").textContent = backgroundResponse.id;
     byId("status-url").textContent = location;
     byId("accepted-time").textContent = elapsedText();
     byId("acceptance").hidden = false;
@@ -194,31 +194,31 @@ async function poll(run) {
       hasJob = false;
       canResume = false;
     }
-    const job = await readResponse(response);
-    if (job?.status === "Completed") {
+    const backgroundResponse = await readResponse(response);
+    if (backgroundResponse?.status === "Completed") {
       polling = false;
       canResume = false;
       hasJob = false;
       statusUrl = null;
       entry.state.textContent = "Completed";
-      const text = job.text ?? "";
+      const text = backgroundResponse.text ?? "";
       output.textContent = text;
       output.hidden = text.length === 0;
       byId("result-placeholder").hidden = text.length > 0;
-      byId("result-placeholder").textContent = "The job completed with an empty answer.";
+      byId("result-placeholder").textContent = "The response completed with an empty answer.";
       stopClock();
-      setState("Completed", `Final result received after ${pollCount} checks. The API removed the job.`, "success");
-    } else if (job?.status === "InProgress") {
+      setState("Completed", `Final result received after ${pollCount} checks. The API released the completed response state.`, "success");
+    } else if (backgroundResponse?.status === "InProgress") {
       entry.state.textContent = "InProgress";
       setState("In progress", "HTTP 200 · InProgress. Next check in 1 second.", "primary");
     } else {
-      throw new Error(`Unexpected job status: ${job?.status ?? "missing"}.`);
+      throw new Error(`Unexpected response status: ${backgroundResponse?.status ?? "missing"}.`);
     }
   } catch (error) {
     if (run !== runId) return;
     polling = false;
     entry.state.textContent = "Status unavailable";
-    showError(`${error.message} ${canResume ? "Resume to check the same job." : "The job is unavailable."}`);
+    showError(`${error.message} ${canResume ? "Resume to check the same response." : "The response is unavailable."}`);
     setState("Polling interrupted", "A failed check does not prove provider work failed.", "danger");
   } finally {
     if (run === runId) {

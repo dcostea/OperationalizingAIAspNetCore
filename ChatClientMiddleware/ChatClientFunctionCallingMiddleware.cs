@@ -17,6 +17,7 @@ public static class ChatClientFunctionCallingMiddleware
       throw new InvalidOperationException("The requested function is not permitted.");
     }
 
+    // Gate the side-effecting tool on a successful earlier Preview of the exact same text.
     if (name == nameof(AnnouncementTools.Publish) && !HasSuccessfulPreview(context))
     {
       Log.Warning("[TOOL] DENIED — Publish requires a successful Preview of the same text");
@@ -34,6 +35,7 @@ public static class ChatClientFunctionCallingMiddleware
     string? text = context.Arguments.TryGetValue("text", out object? value) ? value?.ToString() : null;
     if (string.IsNullOrWhiteSpace(text)) return false;
 
+    // Match both call/result IDs and text in invocation history; prompt instructions alone are not authorization.
     HashSet<string> previewCallIds = [];
     foreach (ChatMessage message in context.Messages)
     {

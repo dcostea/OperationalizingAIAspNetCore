@@ -1,5 +1,5 @@
 using Microsoft.Extensions.AI;
 
-sealed record BackgroundJob(
+sealed record PollingResponse(
   ResponseContinuationToken? ContinuationToken,
   string? Text);

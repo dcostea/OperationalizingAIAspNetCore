@@ -1,4 +1,3 @@
-using Anthropic;
 using Microsoft.Extensions.AI;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using OllamaSharp;
@@ -12,28 +11,19 @@ using Serilog;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
-// OpenAI or Anthropic client
-string internetProvider = builder.Configuration["AI:InternetProvider"]?.Equals(
-  "Anthropic", StringComparison.OrdinalIgnoreCase) == true ? "Anthropic" : "OpenAI";
+// OpenAI client
 builder.Services.AddKeyedChatClient("INTERNET", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  if (internetProvider == "Anthropic")
-  {
-    AnthropicClient anthropicClient = new() { ApiKey = configuration["Anthropic:ApiKey"]! };
-    return anthropicClient.AsIChatClient(configuration["Anthropic:ModelId"]!);
-  }
-
-  OpenAIClient openAIClient = new(configuration["OpenAI:ApiKey"]!);
-  return openAIClient.GetResponsesClient().AsIChatClient(configuration["OpenAI:ModelId"]!);
+  OpenAIClient client = new(configuration["OpenAI:ApiKey"]!);
+  return client.GetResponsesClient().AsIChatClient(configuration["OpenAI:ModelId"]!);
 });
 
 // Ollama client
 builder.Services.AddKeyedChatClient("LAN", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  OllamaApiClient client = new(
-    new Uri(configuration["Ollama:Endpoint"]!),
+  OllamaApiClient client = new(new Uri(configuration["Ollama:Endpoint"]!),
     configuration["Ollama:ModelId"]!);
   return client;
 });
@@ -45,15 +35,17 @@ builder.Services.AddKeyedChatClient("IN_PROCESS", services =>
   return new OnnxRuntimeGenAIChatClient(configuration["Onnx:ModelPath"]!);
 });
 
-builder.Services.AddChatClient(services => new FallbackChatClient(services, internetProvider));
+// The endpoint receives one IChatClient contract; the composite owns provider/location selection.
+builder.Services.AddChatClient(services => new FallbackChatClient(services));
 
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 
 WebApplication app = builder.Build();
-app.UseExceptionHandler();
 app.MapOpenApi();
 app.MapScalarApiReference();
+app.UseSerilogRequestLogging();
+app.UseExceptionHandler();
 
 app.MapPost("/chat", async Task<IResult> (
   ChatDomain.ChatRequest request,

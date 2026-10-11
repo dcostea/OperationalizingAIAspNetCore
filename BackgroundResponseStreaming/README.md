@@ -2,15 +2,15 @@
 
 **Module 3, Clip 4 · T05:** stop listening to provider-owned work and resume delivery from a retained continuation token.
 
-This project demonstrates one delivery model:
+This project demonstrates one delivery model in two complementary phases:
 
-1. `POST /background` calls `GetStreamingResponseAsync` with `AllowBackgroundResponses = true` to create a streaming provider response.
-2. The API saves the first continuation token and returns **202 Accepted** with an SSE Location.
-3. `GET /background/{id}/stream` resumes from that continuation token.
-4. Each connection starts with a `snapshot` event that replaces the browser's saved text, then sends new deltas.
-5. A `completed` event reports normal provider-stream completion. After the API finishes writing/enumerating that SSE response, it releases the completed job state.
+1. **Capture:** `POST /background` calls `CaptureContinuationTokenAsync`, which starts a provider response through `GetStreamingResponseAsync` with `AllowBackgroundResponses = true`.
+2. The API reads initial provider updates only until it captures the first continuation token. It does not deliver those updates to the browser; an immediately completed response needs no token.
+3. The API returns **202 Accepted** with an SSE Location.
+4. **Resume and deliver:** the SSE endpoint calls `ResumeResponseStreamAsync`, which sends the saved `snapshot`, resumes provider updates from the retained token, and delivers new deltas.
+5. A `completed` event reports normal provider-stream completion. After the API finishes writing/enumerating that SSE response, it releases the completed response state.
 
-**Stop listening** closes only the current SSE connection. **Resume stream** reconnects to the same job and continuation token without another POST. Wait for the stopped request to release its provider stream before resuming.
+**Stop listening** closes only the current SSE connection. **Resume stream** calls the same resume-and-deliver phase again for the same response, using its latest retained provider state without another POST. Wait for the stopped request to release its provider stream before resuming.
 
 State release and the `COMPLETED`/`REMOVED` logs are API-side events, not browser acknowledgements.
 
@@ -31,11 +31,11 @@ dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>" --project .\Backgroun
 
 ## Demo
 
-1. Submit a prompt and show the **202 Accepted** SSE Location.
-2. Watch text updates arrive.
+1. Submit a prompt and show the API capture a continuation token before returning the **202 Accepted** SSE Location.
+2. Connect to that Location and watch the resumed provider response arrive as SSE text updates.
 3. Stop listening while text is arriving.
-4. Wait, then resume the same job.
+4. Wait, then reconnect to resume the same response from its latest retained token.
 5. Show the snapshot restoring saved text before new deltas.
-6. Follow `CONTINUATION TOKEN SAVED`, `RESUME DELIVERY`, `DELIVERY STOPPED`, `PROVIDER RESPONSE COMPLETED`, and `REMOVED` in the console.
+6. Follow `[HTTP REQUEST]`, `[SSE OPENED]`, `[PROVIDER RESUME]`, `[SSE STOPPED]`, `[HTTP REQUEST ENDED]`, and `[REMOVED]` in the console.
 
-The provider continuation token never reaches the browser.
+Continuation tokens remain API-owned and never reach the browser.

@@ -34,23 +34,23 @@
     <Project Path="RagContextControl/RagContextControl.csproj" />
   </Folder>
   <Folder Name="/Module03/" />
-  <Folder Name="/Module03/Clip01/">
+  <Folder Name="/Module03/Clip02/">
     <Project Path="ResponseStreaming/ResponseStreaming.csproj" />
   </Folder>
-  <Folder Name="/Module03/Clip02/">
+  <Folder Name="/Module03/Clip04/">
     <Project Path="ResponseStreamingBackpressureCancellation/ResponseStreamingBackpressureCancellation.csproj" />
   </Folder>
-  <Folder Name="/Module03/Clip03/">
+  <Folder Name="/Module03/Clip06/">
     <Project Path="BackgroundResponsePolling/BackgroundResponsePolling.csproj" />
     <Project Path="BackgroundResponseStreaming/BackgroundResponseStreaming.csproj" />
   </Folder>
-  <Folder Name="/Module03/Clip04/">
+  <Folder Name="/Module03/Clip08/">
     <Project Path="ChatClientMiddleware/ChatClientMiddleware.csproj" />
   </Folder>
-  <Folder Name="/Module03/Clip05/">
+  <Folder Name="/Module03/Clip10/">
     <Project Path="StructuredOutput/StructuredOutput.csproj" />
   </Folder>
-  <Folder Name="/Module03/Clip06/">
+  <Folder Name="/Module03/Clip12/">
     <Project Path="ProviderFallback/ProviderFallback.csproj" />
   </Folder>
   <Folder Name="/Module04/" />

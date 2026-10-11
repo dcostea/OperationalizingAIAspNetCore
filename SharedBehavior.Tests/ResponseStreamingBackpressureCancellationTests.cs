@@ -139,10 +139,10 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     Assert.Equal(1, await logger.NextWaitAsync());
     Assert.Equal(2, await logger.NextWaitAsync());
     Assert.Contains(logger.Messages, message =>
-      message.StartsWith("[CHANNEL] WRITE [", StringComparison.Ordinal)
+      message.StartsWith("[CHANNEL WRITE] [", StringComparison.Ordinal)
         && message.EndsWith($"/{StreamOptions.ChannelCapacity}", StringComparison.Ordinal));
     Assert.Contains(logger.Messages, message =>
-      message.StartsWith("[CHANNEL] READ  [", StringComparison.Ordinal)
+      message.StartsWith("[CHANNEL READ]  [", StringComparison.Ordinal)
         && message.EndsWith($"/{StreamOptions.ChannelCapacity}", StringComparison.Ordinal));
 
     // One delivered chunk, the configured number queued, and one pending write: no further provider reads.
@@ -301,7 +301,7 @@ public sealed class ResponseStreamingBackpressureCancellationTests
   [Theory]
   [InlineData(false)]
   [InlineData(true)]
-  public async Task Stream_RequestCancellationWaitsForCleanupWithoutEscapingTheEndpoint(bool afterFirstText)
+  public async Task Stream_RequestCancellationWaitsForCleanupAndEndsWithoutCompletion(bool afterFirstText)
   {
     using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(
       TestContext.Current.CancellationToken);
@@ -325,16 +325,18 @@ public sealed class ResponseStreamingBackpressureCancellationTests
         Assert.True(await AwaitAsync(events.MoveNextAsync().AsTask()));
         AssertMessage(events.Current, "chunk-0");
         await CancelAndCheckCleanupAsync();
-        Assert.False(await AwaitAsync(events.MoveNextAsync().AsTask()));
+        Exception failure = await Assert.ThrowsAnyAsync<Exception>(() => AwaitAsync(events.MoveNextAsync().AsTask()));
+        AssertCancellation(failure);
       }
       else
       {
         await CancelAndCheckCleanupAsync();
-        using HttpResponseMessage response = await AwaitAsync(request);
-        Assert.Empty(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Exception failure = await Assert.ThrowsAnyAsync<Exception>(() => AwaitAsync(request));
+        AssertCancellation(failure);
       }
 
-      Assert.Null(observer.Failure);
+      Assert.NotNull(observer.Failure);
+      AssertCancellation(observer.Failure);
       Assert.True(provider.CancellationObserved.Task.IsCompletedSuccessfully);
       Assert.True(provider.Exited.Task.IsCompletedSuccessfully);
     }
@@ -588,6 +590,12 @@ public sealed class ResponseStreamingBackpressureCancellationTests
     Assert.Empty(item.Data);
   }
 
+  private static void AssertCancellation(Exception exception)
+  {
+    if (exception is IOException { InnerException: OperationCanceledException }) return;
+    Assert.IsAssignableFrom<OperationCanceledException>(exception);
+  }
+
   private static ChatResponseUpdate[] CreateUpdates(int count) =>
     [.. Enumerable.Range(0, count).Select(index => new ChatResponseUpdate(ChatRole.Assistant, $"chunk-{index}"))];
 
@@ -620,8 +628,8 @@ public sealed class ResponseStreamingBackpressureCancellationTests
           ["FakeChatClientOptions:Scenario"] = "None",
           ["FakeChatClientOptions:LatencyMs"] = "0",
           ["FakeChatClientOptions:StreamingChunkDelayMs"] = "0",
-          ["Streaming:ChannelCapacity"] = "5",
-          ["Streaming:SlowConsumerDelayMs"] = "1",
+          ["StreamingOptions:ChannelCapacity"] = "5",
+          ["StreamingOptions:SlowConsumerDelayMs"] = "1",
           ["OpenAI:ApiKey"] = apiKey,
           ["OpenAI:ModelId"] = modelId
         });

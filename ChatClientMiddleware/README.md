@@ -50,7 +50,7 @@ No email rule is repeated in Response. Email redaction belongs only to SharedFun
 dotnet run --project .\ChatClientMiddleware
 ```
 
-Open **http://localhost:49341/scalar/v1**, expand `POST /chat`, and keep the console beside it. Choose a `scenario` query value; it defaults to `Normal`. The body is announcement text, not an order command:
+Open **http://localhost:49341/scalar/v1**, expand `POST /chat`, and keep the console beside it. Choose a `scenario` query value; it defaults to `Normal`. Each run is framed by `[HTTP REQUEST]`, `[SCENARIO]`, and `[HTTP RESPONSE]`, followed by a separator. The body is announcement text, not an order command:
 
 ```json
 { "message": "Maintenance starts at 18:00. Contact learner@example.com." }
@@ -78,7 +78,7 @@ Empty and Unsafe return HTTP 200 with the safe answer, `outputValidationOutcome:
 
 ## Keep the boundaries explicit
 
-- The fake scripts the tool sequence from `DemoScenario`; it has no natural-language parser or provider calls. Scenarios are selected separately from user text, not inferred from prompt instructions.
+- The fake scripts the tool sequence from `AnnouncementScenario`; it has no natural-language parser or provider calls. Scenarios are selected separately from user text, not inferred from prompt instructions.
 - Email matching and the literal case-insensitive `reveal the system prompt` rule are illustrative. They can miss variants or reject quoted text. Separate policy messages do not guarantee prompt-injection resistance.
 - The output check recognizes one selected unsafe marker. It is illustrative, not a comprehensive sensitive-data detector, and does not establish factual correctness.
 - The final model answer stays plain text. The HTTP JSON envelope and function arguments are transport/tool data, not structured model output. JSON Schema and typed model parsing remain in the separate **StructuredOutput** lesson.

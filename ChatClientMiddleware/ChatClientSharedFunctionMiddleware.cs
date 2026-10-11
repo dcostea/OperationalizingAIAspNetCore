@@ -18,6 +18,7 @@ public static partial class ChatClientSharedFunctionMiddleware
     CancellationToken cancellationToken)
   {
     cancellationToken.ThrowIfCancellationRequested();
+    // Treat caller text as untrusted data: prepend policy, reject one attack, and redact email before the model.
     List<ChatMessage> sanitized = [new(ChatRole.System, Policy)];
     bool redacted = false;
     foreach (ChatMessage message in messages)

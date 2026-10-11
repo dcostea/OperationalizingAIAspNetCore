@@ -18,8 +18,8 @@
         <span class="stage-number" aria-label="Background streaming">4B</span>
         <div>
           <p class="eyebrow">Background responses · Streaming</p>
-          <h1>Resume a background stream</h1>
-          <p class="subtitle">Submit once. Stop listening and resume from the retained continuation token.</p>
+          <h1>Streaming background responses with stop / resume</h1>
+          <p class="subtitle">Submit once. Stop listening and resume delivery of the same background response.</p>
         </div>
       </div>
       <a class="btn btn-outline-secondary btn-sm scalar-link" href="/scalar/v1" target="_blank" rel="noopener">Open Scalar <span class="visually-hidden">in a new tab</span><span aria-hidden="true">↗</span></a>
@@ -44,14 +44,14 @@
 
     <figure class="job-summary" aria-labelledby="job-heading">
       <div class="section-heading">
-        <h2 id="job-heading" class="section-label">Current job</h2>
+        <h2 id="job-heading" class="section-label">Current response</h2>
         <span id="acceptance" class="acceptance-label" hidden>202 Accepted · Location returned</span>
       </div>
       <dl class="surface job-details">
-        <dt>Job ID</dt><dd id="job-id" class="font-monospace">—</dd>
+        <dt>Response ID</dt><dd id="job-id" class="font-monospace">—</dd>
         <dt>Location</dt><dd><code id="status-url">—</code></dd>
       </dl>
-      <figcaption class="section-note">The API retains the provider continuation token and saved text until completion. The browser reconnects only to the returned SSE Location.</figcaption>
+      <figcaption class="section-note">While work remains, the API retains the provider continuation token and saved text. The browser reconnects only to the returned SSE Location.</figcaption>
     </figure>
 
     <div class="job-panels">
@@ -69,11 +69,11 @@
           <p class="section-note measurement-note">Timings from Submit; elapsed includes pauses.</p>
           <p id="delivery-help" class="section-note measurement-note">Chunks are text updates, not tokens. Only a completed event confirms success.</p>
           <table class="table table-sm activity-table mb-0">
-            <caption class="visually-hidden">Requests for the current job, oldest first. Times are measured from submission. Latest requests appear automatically unless you scroll back.</caption>
-            <thead><tr><th scope="col">Time</th><th scope="col">Request / job status</th><th scope="col">HTTP</th></tr></thead>
+            <caption class="visually-hidden">Requests for the current response, oldest first. Times are measured from submission. Latest requests appear automatically unless you scroll back.</caption>
+            <thead><tr><th scope="col">Time</th><th scope="col">Request / response status</th><th scope="col">HTTP</th></tr></thead>
             <tbody id="activity-body"><tr><td colspan="3" class="text-body-secondary">No requests yet.</td></tr></tbody>
           </table>
-          <p id="polling-help" class="section-note panel-footnote">Stop listening closes delivery only. Resume reconnects to the same job and retained continuation token.</p>
+          <p id="polling-help" class="section-note panel-footnote">Stop listening closes delivery only. Resume reconnects to the same response and continues from retained provider state.</p>
         </div>
       </section>
 

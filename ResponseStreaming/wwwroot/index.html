@@ -48,26 +48,6 @@
       </div>
     </form>
 
-    <figure class="configuration" aria-labelledby="configuration-heading">
-      <div class="section-heading">
-        <h2 id="configuration-heading" class="section-label">Configuration</h2>
-        <span id="settings-scope" class="scope-label">Next request</span>
-      </div>
-      <div class="configuration-grid direct surface">
-        <div class="configuration-cell">
-          <div class="config-label">Provider · <strong id="provider-name">Fake</strong></div>
-          <div id="generation-delay" class="config-value measurement">Configured</div>
-          <div id="generation-help" class="config-help">Chunk interval from appsettings.json</div>
-        </div>
-        <div class="configuration-cell">
-          <div class="config-label">HTTP response</div>
-          <div class="config-value">Incremental SSE</div>
-          <div class="config-help">One text update per event</div>
-        </div>
-      </div>
-      <figcaption class="section-note">Each provider text update is sent directly to the HTTP response.</figcaption>
-    </figure>
-
     <div class="stream-panels">
       <section class="surface stream-panel activity-panel" aria-labelledby="activity-heading">
         <div class="section-heading">
@@ -80,7 +60,7 @@
           <div><dt>Chunks</dt><dd id="chunk-count">0</dd></div>
         </dl>
         <div id="activity-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="Browser events">
-          <p class="section-note measurement-note">Timings from Start. Chunks are not tokens.</p>
+          <p class="section-note measurement-note">Each provider text update is sent directly as an SSE event. Timings start at Start; chunks are not tokens.</p>
           <table class="table table-sm activity-table mb-0">
             <caption class="visually-hidden">Browser events, oldest first. Times are measured from Start, independently of the numbered server logs.</caption>
             <thead><tr><th scope="col">Time</th><th scope="col">Event</th></tr></thead>

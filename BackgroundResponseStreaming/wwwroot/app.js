@@ -60,7 +60,7 @@ function resetJobDisplay() {
   byId("poll-count").textContent = "0";
   byId("activity-body").replaceChildren();
   byId("activity-scroll").scrollTop = 0;
-  resetAnswer("OpenAI · streaming job", "Waiting for background text updates…");
+  resetAnswer("OpenAI · streaming response", "Waiting for background text updates…");
 }
 
 function beginRequest(method, path, detail) {
@@ -147,16 +147,16 @@ async function submit(event) {
     const response = await fetch(`/background?${query}`, { method: "POST" });
     if (run !== runId) return;
     recordResponse(entry, response);
-    const job = await readResponse(response);
+    const backgroundResponse = await readResponse(response);
     const location = response.headers.get("Location");
-    if (response.status !== 202 || !location || typeof job?.id !== "string") {
-      throw new Error("The API did not return the expected job ID and SSE Location.");
+    if (response.status !== 202 || !location || typeof backgroundResponse?.id !== "string") {
+      throw new Error("The API did not return the expected response ID and SSE Location.");
     }
 
     statusUrl = new URL(location, window.location.href);
     hasJob = true;
     canResume = true;
-    byId("job-id").textContent = job.id;
+    byId("job-id").textContent = backgroundResponse.id;
     byId("status-url").textContent = location;
     byId("accepted-time").textContent = elapsedText();
     byId("acceptance").hidden = false;
@@ -180,7 +180,7 @@ async function submit(event) {
 function listen(run) {
   if (run !== runId || eventSource || requestInFlight || !statusUrl || !canResume) return;
   errorNotice.hidden = true;
-  const entry = beginRequest("GET", statusUrl.pathname, "Connecting to the same job");
+  const entry = beginRequest("GET", statusUrl.pathname, "Connecting to the same response");
   streamEntry = entry;
   const source = new EventSource(statusUrl);
   eventSource = source;
@@ -217,9 +217,9 @@ function listen(run) {
     canResume = false;
     hasJob = false;
     statusUrl = null;
-    byId("result-placeholder").textContent = "The job completed with an empty answer.";
+    byId("result-placeholder").textContent = "The response completed with an empty answer.";
     stopClock();
-    setState("Completed", "The provider stream finished normally. The API removed the completed job.", "success");
+    setState("Completed", "The provider stream finished normally. The API now releases the completed response state.", "success");
   });
   source.onerror = () => {
     if (!isCurrent()) return;
@@ -227,7 +227,7 @@ function listen(run) {
     if (entry.http.textContent === "…") entry.http.textContent = "—";
     closeListener();
     showError("The stream ended without confirmed completion. Partial text is kept.");
-    setState("Stream interrupted", "Resume checks the same job; no automatic retry.", "danger");
+    setState("Stream interrupted", "Resume continues the same response; no automatic retry.", "danger");
   };
 }
 
@@ -237,7 +237,7 @@ stopButton.addEventListener("click", () => {
   if (!eventSource) return;
   closeListener();
   if (streamEntry) streamEntry.state.textContent = "Listening stopped by caller";
-  setState("Listening stopped", "Partial text is kept. Resume uses the retained continuation token.", "secondary");
+  setState("Listening stopped", "Partial text is kept. Resume uses the retained provider state.", "secondary");
 });
 resumeButton.addEventListener("click", () => {
   if (!canResume || !statusUrl || requestInFlight || eventSource) return;

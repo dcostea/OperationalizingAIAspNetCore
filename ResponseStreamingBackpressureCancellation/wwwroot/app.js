@@ -30,18 +30,10 @@ function setControls(running) {
 function updateProviderSelection() {
   if (eventSource) return;
   const fake = providerSelect.value === "FAKE";
-  byId("provider-name").textContent = providerLabel(providerSelect.value);
-  byId("generation-delay").textContent = fake ? "Configured" : "Variable";
-  byId("generation-help").textContent = fake ? "Chunk interval from appsettings.json" : "OpenAI controls generation speed";
   byId("provider-help").className = fake ? "field-help" : "field-help text-warning-emphasis";
   byId("provider-help").textContent = fake
     ? "Local fake provider. No provider cost."
     : "Real OpenAI calls incur cost. Speed and answer length vary.";
-}
-
-function updateConsumerMode() {
-  if (eventSource) return;
-  byId("consumer-delay").textContent = slowConsumer.checked ? "Configured" : "None";
 }
 
 function showError(description) {
@@ -87,7 +79,6 @@ function finish(label, tone, description, emptyText = "No text was received.") {
   clearInterval(elapsedTimer);
   elapsedTimer = null;
   byId("elapsed").textContent = elapsedText();
-  byId("settings-scope").textContent = "Next request";
   output.setAttribute("aria-busy", "false");
   setControls(false);
   setStatus(label, tone, description);
@@ -115,7 +106,6 @@ function startStream(event) {
   byId("first-text-time").textContent = "—";
   byId("chunk-count").textContent = "0";
   byId("elapsed").textContent = `${secondsFormat.format(0)} s`;
-  byId("settings-scope").textContent = "Active request";
   byId("result-provider").textContent = `${providerLabel(provider)} · this result`;
   byId("result-placeholder").hidden = false;
   byId("result-placeholder").textContent = "Waiting for the first text update…";
@@ -180,9 +170,7 @@ function startStream(event) {
 }
 
 updateProviderSelection();
-updateConsumerMode();
 providerSelect.addEventListener("change", updateProviderSelection);
-slowConsumer.addEventListener("change", updateConsumerMode);
 form.addEventListener("submit", startStream);
 message.addEventListener("input", () => message.setCustomValidity(""));
 cancelButton.addEventListener("click", () => {

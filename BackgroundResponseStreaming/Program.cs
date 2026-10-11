@@ -6,6 +6,7 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
+using Serilog.Events;
 
 #pragma warning disable OPENAI001 // GetResponsesClient is experimental
 
@@ -23,13 +24,46 @@ builder.Services.AddChatClient(services =>
 builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
-// In-memory store for background jobs
-ConcurrentDictionary<string, BackgroundStreamJob> jobs = new();
+// In-memory store for streaming response state
+ConcurrentDictionary<string, StreamingResponse> responses = new();
 
 app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.Use(async (httpContext, next) =>
+{
+  bool isBackgroundRequest =
+    httpContext.Request.Path.StartsWithSegments("/background");
+
+  if (isBackgroundRequest)
+  {
+    Log.Information("[HTTP REQUEST] Browser -> API: {RequestMethod} {RequestPath}",
+      httpContext.Request.Method,
+      httpContext.Request.Path);
+  }
+
+  try
+  {
+    await next(httpContext);
+  }
+  finally
+  {
+    if (isBackgroundRequest)
+    {
+      Console.WriteLine("---");
+    }
+  }
+});
+app.UseSerilogRequestLogging(options =>
+{
+  options.MessageTemplate =
+    "[HTTP REQUEST ENDED] {RequestMethod} {RequestPath} after {Elapsed:0.0} ms; response status {StatusCode}";
+  options.GetLevel = (httpContext, _, _) =>
+    httpContext.Request.Path.StartsWithSegments("/background")
+      ? LogEventLevel.Information
+      : LogEventLevel.Verbose;
+});
 
 app.MapPost("/background", async Task<IResult> (
   string message,
@@ -43,14 +77,15 @@ app.MapPost("/background", async Task<IResult> (
       title: "A non-empty message is required.");
   }
 
-  Log.Information("[HTTP REQUEST] SUBMIT STREAM");
+  Log.Information("[SUBMIT] HTTP request received");
 
-  BackgroundStreamJob job = new();
-  await job.SaveAsync(chatClient, message, cancellationToken);
+  // Phase 1: start provider work and capture its checkpoint before returning the SSE Location.
+  StreamingResponse response = await ResumableResponseStream.CaptureContinuationTokenAsync(
+    chatClient, message, cancellationToken);
   string id = Guid.NewGuid().ToString("N");
   string streamUrl = $"/background/{id}/stream";
-  jobs[id] = job;
-  Log.Information("[BACKGROUND] ACCEPTED — stream URL {StreamUrl}", streamUrl);
+  responses[id] = response;
+  Log.Information("[ACCEPTED] Stream URL {StreamUrl}", streamUrl);
 
   return TypedResults.Accepted(streamUrl, new { id });
 })
@@ -63,36 +98,51 @@ app.MapGet("/background/{id}/stream", IResult (
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
-  if (!jobs.TryGetValue(id, out BackgroundStreamJob? job))
+  if (!responses.TryGetValue(id, out StreamingResponse? response))
   {
     return TypedResults.NotFound();
   }
 
+  ResumableResponseStream responseStream = new(response, updated => responses[id] = updated);
   return TypedResults.ServerSentEvents(
-    StreamJobAsync(id, job, chatClient, cancellationToken));
+    StreamResponseAsync(id, responseStream, chatClient, cancellationToken));
 })
   .Produces<SseItem<string>>(StatusCodes.Status200OK, "text/event-stream")
   .Produces(StatusCodes.Status404NotFound)
-  .WithSummary("Listen to or resume a background stream from its retained continuation token");
+  .WithSummary("Listen to or resume background response delivery over SSE");
 
-app.Run();
-
-async IAsyncEnumerable<SseItem<string>> StreamJobAsync(
+async IAsyncEnumerable<SseItem<string>> StreamResponseAsync(
   string id,
-  BackgroundStreamJob job,
+  ResumableResponseStream responseStream,
   IChatClient chatClient,
   [EnumeratorCancellation] CancellationToken cancellationToken)
 {
-  await foreach (SseItem<string> item in job.StreamAsync(chatClient, cancellationToken))
+  Log.Information("[SSE OPENED] Browser delivery connected");
+
+  try
   {
-    yield return item;
+    // Resume provider updates from the checkpoint and deliver them over SSE.
+    await foreach (SseItem<string> item in responseStream.ResumeResponseStreamAsync(chatClient, cancellationToken))
+    {
+      yield return item;
+    }
+  }
+  finally
+  {
+    if (!responseStream.Response.IsCompleted)
+    {
+      Log.Information("[SSE STOPPED] Browser disconnected; response state retained for resume");
+    }
   }
 
-  if (job.IsCompleted && jobs.TryRemove(id, out _))
+  // Release state only after provider completion and successful SSE enumeration.
+  if (responseStream.Response.IsCompleted && responses.TryRemove(id, out _))
   {
-    Log.Information("[BACKGROUND] REMOVED — completed response state released");
+    Log.Information("[REMOVED] Completed response state released");
   }
 }
+
+app.Run();
 
 namespace BackgroundResponseStreaming
 {

@@ -1,4 +1,3 @@
-using Anthropic.Exceptions;
 using System.ClientModel;
 using System.Net;
 using Microsoft.Extensions.AI;
@@ -6,12 +5,13 @@ using Serilog;
 
 namespace ProviderFallback;
 
-public sealed class FallbackChatClient(IServiceProvider services, string internetProvider) : IChatClient
+public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
 {
   private const string SelectionKey = "fallback.selection";
+  // Preserve one portable contract while stepping through internet, local-network, and in-process locations.
   private readonly (string Key, string Provider, string Location)[] stages =
   [
-    ("INTERNET", internetProvider, "internet"),
+    ("INTERNET", "OpenAI", "internet"),
     ("LAN", "Ollama", "local-network"),
     ("IN_PROCESS", "ONNX", "in-process")
   ];
@@ -30,14 +30,16 @@ public sealed class FallbackChatClient(IServiceProvider services, string interne
       var stage = stages[index];
       if ((int)scenario > index)
       {
+        // Simulate location failure without resolving or calling the skipped provider.
         Log.Information("[STAGE {Stage}] {Provider} / {Location}: SIMULATED UNAVAILABLE",
           index + 1, stage.Provider, stage.Location);
         continue;
       }
 
-      IChatClient client = services.GetRequiredKeyedService<IChatClient>(stage.Key);
       Log.Information("[STAGE {Stage}] {Provider} / {Location}: CALL",
         index + 1, stage.Provider, stage.Location);
+      // Resolve lazily so only the reached stage needs usable configuration and model resources.
+      IChatClient client = services.GetRequiredKeyedService<IChatClient>(stage.Key);
 
       try
       {
@@ -49,6 +51,7 @@ public sealed class FallbackChatClient(IServiceProvider services, string interne
           stage.Provider, stage.Location, index > 0);
         return response;
       }
+      // Advance only for classified provider unavailability, never caller cancellation or application errors.
       catch (Exception exception) when (
         !cancellationToken.IsCancellationRequested && IsUnavailable(exception))
       {
@@ -81,11 +84,9 @@ public sealed class FallbackChatClient(IServiceProvider services, string interne
     exception switch
     {
       ClientResultException openAi => openAi.Status <= 0 || openAi.Status == 408 || openAi.Status >= 500,
-      AnthropicApiException anthropic =>
-        anthropic.StatusCode == HttpStatusCode.RequestTimeout || (int)anthropic.StatusCode >= 500,
       HttpRequestException http =>
         http.StatusCode is null or HttpStatusCode.RequestTimeout || (int)http.StatusCode >= 500,
-      AnthropicIOException or TimeoutException or OperationCanceledException => true,
+      TimeoutException or OperationCanceledException => true,
       _ => false
     };
 

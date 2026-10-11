@@ -15,6 +15,7 @@ public static class BoundedChatStream
     StreamingOptions options,
     [EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
+    // Bound queued chunks so a slow consumer pauses the provider producer instead of growing memory.
     Channel<string> channel = Channel.CreateBounded<string>(new BoundedChannelOptions(options.ChannelCapacity)
     {
       FullMode = BoundedChannelFullMode.Wait,
@@ -38,7 +39,7 @@ public static class BoundedChatStream
     {
       await foreach (string chunk in channel.Reader.ReadAllAsync(cancellationToken))
       {
-        Log.Information("[CHANNEL] READ  {Occupancy:l}",
+        Log.Information("[CHANNEL READ]  {Occupancy:l}",
           ChannelOccupancy(channel.Reader, options.ChannelCapacity));
 
         if (slowConsumer)
@@ -89,7 +90,7 @@ public static class BoundedChatStream
 
         if (channel.Writer.TryWrite(update.Text))
         {
-          Log.Information("[CHANNEL] WRITE {Occupancy:l}",
+          Log.Information("[CHANNEL WRITE] {Occupancy:l}",
             ChannelOccupancy(channel.Reader, channelCapacity));
           continue;
         }
@@ -98,6 +99,7 @@ public static class BoundedChatStream
         Log.Information("[BACKPRESSURE wait #{Wait}] PAUSED {Occupancy:l}",
           waitNumber, ChannelOccupancy(channel.Reader, channelCapacity));
 
+        // Waiting here is backpressure: provider enumeration cannot advance until capacity is free.
         await channel.Writer.WriteAsync(update.Text, cancellationToken);
 
         Log.Information("[BACKPRESSURE wait #{Wait}] RESUMED {Occupancy:l} — waiting chunk entered",

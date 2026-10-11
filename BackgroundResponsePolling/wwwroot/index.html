@@ -8,7 +8,7 @@
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="lib/bootstrap/bootstrap.min.css" />
   <link rel="stylesheet" href="demo.css" />
-  <script src="app.js?v=2" defer></script>
+  <script src="app.js?v=3" defer></script>
 </head>
 <body>
   <a class="skip-link visually-hidden-focusable" href="#main">Skip to demo</a>
@@ -17,7 +17,7 @@
       <div class="heading-group">
         <span class="stage-number" aria-label="Background polling">4A</span>
         <div>
-          <p class="eyebrow">Background responses · Polling</p>
+            <p class="eyebrow">Polling background responses with stop / resume</p>
           <h1>Poll a background response</h1>
           <p class="subtitle">Submit once. Check the returned Location until the result is ready.</p>
         </div>
@@ -44,14 +44,14 @@
 
     <figure class="job-summary" aria-labelledby="job-heading">
       <div class="section-heading">
-        <h2 id="job-heading" class="section-label">Current job</h2>
+        <h2 id="job-heading" class="section-label">Current response</h2>
         <span id="acceptance" class="acceptance-label" hidden>202 Accepted · Location returned</span>
       </div>
       <dl class="surface job-details">
-        <dt>Job ID</dt><dd id="job-id" class="font-monospace">—</dd>
+        <dt>Response ID</dt><dd id="job-id" class="font-monospace">—</dd>
         <dt>Location</dt><dd><code id="status-url">—</code></dd>
       </dl>
-      <figcaption class="section-note">The provider owns the work. The API keeps its continuation token until completion; the browser only polls the returned Location.</figcaption>
+      <figcaption class="section-note">The provider owns the work. While work remains, the API keeps its continuation token; the browser only polls the returned Location.</figcaption>
     </figure>
 
     <div class="job-panels">
@@ -69,11 +69,11 @@
           <p class="section-note measurement-note">Timings from Submit; elapsed includes pauses.</p>
           <p id="delivery-help" class="section-note measurement-note">HTTP 200 + InProgress: successful check, not a completed answer.</p>
           <table class="table table-sm activity-table mb-0">
-            <caption class="visually-hidden">Requests for the current job, oldest first. Times are measured from submission. Latest requests appear automatically unless you scroll back.</caption>
-            <thead><tr><th scope="col">Time</th><th scope="col">Request / job status</th><th scope="col">HTTP</th></tr></thead>
+            <caption class="visually-hidden">Requests for the current response, oldest first. Times are measured from submission. Latest requests appear automatically unless you scroll back.</caption>
+            <thead><tr><th scope="col">Time</th><th scope="col">Request / response status</th><th scope="col">HTTP</th></tr></thead>
             <tbody id="activity-body"><tr><td colspan="3" class="text-body-secondary">No requests yet.</td></tr></tbody>
           </table>
-          <p id="polling-help" class="section-note panel-footnote">1 s between checks. Stop pauses future checks; an in-flight check may finish. It does not cancel the job.</p>
+          <p id="polling-help" class="section-note panel-footnote">1 s between checks. Stop pauses future checks; an in-flight check may finish. It does not cancel the response.</p>
         </div>
       </section>
 

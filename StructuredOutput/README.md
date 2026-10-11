@@ -6,16 +6,16 @@
 
 | Endpoint | Schema source | Chat call | Read the response |
 | --- | --- | --- | --- |
-| `POST /generic_type` | The prepared C# type `TriageResult` | `GetResponseAsync<TriageResult>` | `response.Result` |
-| `POST /json_schema` | An explicit JSON schema, without a C# response type | Non-generic `GetResponseAsync`, with `ChatOptions.ResponseFormat = ChatResponseFormat.ForJsonSchema(triageSchema, "ticket_triage")` | Parse the response as a `JsonElement` |
+| `POST /generic_type` | The prepared C# type `StructuredResult` | `GetResponseAsync<StructuredResult>` | `response.Result` |
+| `POST /json_schema` | An explicit JSON schema, without a C# response type | Non-generic `GetResponseAsync`, with `ChatOptions.ResponseFormat = ChatResponseFormat.ForJsonSchema(outputSchema, "structured_output")` | Parse the response as a `JsonElement` |
 
-The generic helper generates the schema from `TriageResult` and sets the request's `ResponseFormat`; requesting a JSON schema is its default behavior. The non-generic call instead needs the explicit response format; it does not generate a schema or deserialize a typed result.
+The generic helper generates the schema from `StructuredResult` and sets the request's `ResponseFormat`; requesting a JSON schema is its default behavior. The non-generic call instead needs the explicit response format; it does not generate a schema or deserialize a typed result.
 
 Both schemas require `category` and `summary` strings. The generic helper requests a JSON-schema response format by default. The explicit schema also forbids extra properties and supplies `strict: true` through the OpenAI adapter. Use a model that supports native structured output. This is **not** a JSON-mode comparison.
 
 ## Back up both schemas with the same prompt
 
-`TriagePrompt` shows the same JSON template for both endpoints:
+`StructuredOutputPrompt` shows the same JSON template for both endpoints:
 
 ```json
 {
@@ -26,7 +26,7 @@ Both schemas require `category` and `summary` strings. The generic helper reques
 
 The prompt explains the intended values and asks for JSON only. It reinforces, rather than replaces, the schema. The lesson intentionally stops at requesting and reading structured output; it does not add a separate application-validation policy.
 
-`TriageResult.cs` stays beside the endpoint that uses it. The generic endpoint reads `response.Result`; the explicit-schema endpoint parses the returned text as a `JsonElement`.
+`StructuredResult.cs` stays beside the endpoint that uses it. The generic endpoint reads `response.Result`; the explicit-schema endpoint parses the returned text as a `JsonElement`.
 
 ## Configure and run
 
@@ -57,7 +57,7 @@ It is a JSON **object**, not a string containing JSON. Actual wording depends on
 
 ## Recording sequence and verification
 
-1. Show `TriageResult` and `/generic_type`: the helper generates the schema and exposes `response.Result`.
+1. Show `StructuredResult` and `/generic_type`: the helper generates the schema and exposes `response.Result`.
 2. Show `/json_schema`: the JSON schema is supplied through `ChatOptions.ResponseFormat`, with no C# response type or generic chat call.
 3. Show the common prompt template that reinforces both schema requests.
 4. Submit the same ticket to both in Scalar. Follow `[STRUCTURE] GENERIC TYPE` and `[STRUCTURE] JSON SCHEMA`; both return objects, not JSON strings. OpenAPI knows the C# response shape for `/generic_type`; `/json_schema` exposes a general JSON value rather than pretending to have a typed contract.

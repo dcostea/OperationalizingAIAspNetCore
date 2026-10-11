@@ -12,7 +12,7 @@ public static class ChatStream
     string message,
     [EnumeratorCancellation] CancellationToken cancellationToken)
   {
-    // Forward each provider update directly to the browser as an SSE event.
+    // Forward each provider update immediately: no full-answer buffer or application queue.
     int chunksSent = 0;
     await foreach (ChatResponseUpdate update in chatClient.GetStreamingResponseAsync(
       [new(ChatRole.User, message)], cancellationToken: cancellationToken))
@@ -23,6 +23,7 @@ public static class ChatStream
       yield return new SseItem<string>(update.Text);
     }
 
+    // Emit completed only after normal provider enumeration, never after cancellation or failure.
     cancellationToken.ThrowIfCancellationRequested();
 
     Log.Information("[STREAM] COMPLETED — {Chunks} chunks", chunksSent);

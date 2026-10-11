@@ -5,6 +5,7 @@ using OpenAI;
 using ResponseStreaming;
 using Scalar.AspNetCore;
 using Serilog;
+using Serilog.Events;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -33,6 +34,31 @@ app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.Use(async (httpContext, next) =>
+{
+  bool isStreamRequest = httpContext.Request.Path.StartsWithSegments("/stream");
+
+  try
+  {
+    await next(httpContext);
+  }
+  finally
+  {
+    if (isStreamRequest)
+    {
+      Console.WriteLine("---");
+    }
+  }
+});
+app.UseSerilogRequestLogging(options =>
+{
+  options.MessageTemplate =
+    "[HTTP RESPONSE] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
+  options.GetLevel = (httpContext, _, _) =>
+    httpContext.Request.Path.StartsWithSegments("/stream")
+      ? LogEventLevel.Information
+      : LogEventLevel.Verbose;
+});
 
 app.MapGet("/stream", (
   string message,
@@ -43,6 +69,7 @@ app.MapGet("/stream", (
   IChatClient chatClient = services.GetRequiredKeyedService<IChatClient>(provider);
   Log.Information("[HTTP REQUEST] STREAM — {Provider}", provider);
 
+  // Write the async provider updates as SSE; the request token follows browser disconnection.
   return TypedResults.ServerSentEvents(ChatStream.StreamAsync(
     chatClient, message, cancellationToken));
 })

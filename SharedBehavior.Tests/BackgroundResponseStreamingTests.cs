@@ -78,24 +78,25 @@ public sealed class BackgroundResponseStreamingTests
     using ScriptedClient provider = new([ContinuesWith(first)],
       [ContinuesWith(second, "saved even if delivery was lost"), ContinuesWith(third, "must not be read")],
       [ContinuesWith(third, " + remaining"), Done()]);
-    BackgroundStreamJob job = new();
-    await job.SaveAsync(provider, "only one submission", TestToken);
-    await using (IAsyncEnumerator<SseItem<string>> stream = job.StreamAsync(provider, TestToken).GetAsyncEnumerator(TestToken))
+    StreamingResponse response = await ResumableResponseStream.CaptureContinuationTokenAsync(
+      provider, "only one submission", TestToken);
+    ResumableResponseStream responseStream = new(response);
+    await using (IAsyncEnumerator<SseItem<string>> stream = responseStream.ResumeResponseStreamAsync(provider, TestToken).GetAsyncEnumerator(TestToken))
     {
       Assert.True(await stream.MoveNextAsync());
       AssertEvent(stream.Current, "snapshot", "");
       Assert.True(await stream.MoveNextAsync());
       AssertEvent(stream.Current, "message", "saved even if delivery was lost");
-      Assert.False(job.IsCompleted);
+      Assert.False(responseStream.Response.IsCompleted);
     }
 
     Assert.Equal(2, provider.Disposals);
-    List<SseItem<string>> resumed = await CollectAsync(job.StreamAsync(provider, TestToken));
+    List<SseItem<string>> resumed = await CollectAsync(responseStream.ResumeResponseStreamAsync(provider, TestToken));
     Assert.Collection(resumed,
       item => AssertEvent(item, "snapshot", "saved even if delivery was lost"),
       item => AssertEvent(item, "message", " + remaining"),
       item => AssertEvent(item, "completed", ""));
-    Assert.True(job.IsCompleted);
+    Assert.True(responseStream.Response.IsCompleted);
     Assert.Equal(3, provider.Calls.Count);
     AssertResume(provider.Calls[1], first);
     AssertResume(provider.Calls[2], second);
@@ -109,10 +110,11 @@ public sealed class BackgroundResponseStreamingTests
     ContinuationToken next = new();
     using ScriptedClient provider = new([ContinuesWith(first)],
       [ContinuesWith(next, "first"), ContinuesWith(next, "not delivered")], [Done(" rest")]);
-    BackgroundStreamJob job = new();
-    await job.SaveAsync(provider, "cancel listener", TestToken);
+    StreamingResponse response = await ResumableResponseStream.CaptureContinuationTokenAsync(
+      provider, "cancel listener", TestToken);
+    ResumableResponseStream responseStream = new(response);
     using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
-    await using (IAsyncEnumerator<SseItem<string>> stream = job.StreamAsync(provider, cancellation.Token).GetAsyncEnumerator(TestToken))
+    await using (IAsyncEnumerator<SseItem<string>> stream = responseStream.ResumeResponseStreamAsync(provider, cancellation.Token).GetAsyncEnumerator(TestToken))
     {
       Assert.True(await stream.MoveNextAsync());
       Assert.True(await stream.MoveNextAsync());
@@ -120,10 +122,10 @@ public sealed class BackgroundResponseStreamingTests
       Assert.False(await stream.MoveNextAsync());
     }
 
-    Assert.False(job.IsCompleted);
+    Assert.False(responseStream.Response.IsCompleted);
     Assert.True(provider.Calls[1].CancellationToken.IsCancellationRequested);
     Assert.Equal(2, provider.Disposals);
-    List<SseItem<string>> resumed = await CollectAsync(job.StreamAsync(provider, TestToken));
+    List<SseItem<string>> resumed = await CollectAsync(responseStream.ResumeResponseStreamAsync(provider, TestToken));
     Assert.Collection(resumed,
       item => AssertEvent(item, "snapshot", "first"),
       item => AssertEvent(item, "message", " rest"),
@@ -137,17 +139,18 @@ public sealed class BackgroundResponseStreamingTests
     ContinuationToken first = new();
     using ScriptedClient provider = new([ContinuesWith(first)],
       [new(ChatRole.Assistant, "without continuation token")], [Done("recovered")]);
-    BackgroundStreamJob job = new();
-    await job.SaveAsync(provider, "retain cursor", TestToken);
-    await using (IAsyncEnumerator<SseItem<string>> stream = job.StreamAsync(provider, TestToken).GetAsyncEnumerator(TestToken))
+    StreamingResponse response = await ResumableResponseStream.CaptureContinuationTokenAsync(
+      provider, "retain cursor", TestToken);
+    ResumableResponseStream responseStream = new(response);
+    await using (IAsyncEnumerator<SseItem<string>> stream = responseStream.ResumeResponseStreamAsync(provider, TestToken).GetAsyncEnumerator(TestToken))
     {
       Assert.True(await stream.MoveNextAsync());
       AssertEvent(stream.Current, "snapshot", "");
       await Assert.ThrowsAsync<InvalidOperationException>(() => stream.MoveNextAsync().AsTask());
     }
 
-    Assert.False(job.IsCompleted);
-    Assert.Collection(await CollectAsync(job.StreamAsync(provider, TestToken)),
+    Assert.False(responseStream.Response.IsCompleted);
+    Assert.Collection(await CollectAsync(responseStream.ResumeResponseStreamAsync(provider, TestToken)),
       item => AssertEvent(item, "snapshot", ""),
       item => AssertEvent(item, "message", "recovered"),
       item => AssertEvent(item, "completed", ""));
@@ -206,9 +209,10 @@ public sealed class BackgroundResponseStreamingTests
       Transport = new HttpClientPipelineTransport(http)
     }).GetResponsesClient().AsIChatClient("offline-model");
 #pragma warning restore OPENAI001
-    BackgroundStreamJob job = new();
-    await job.SaveAsync(provider, "create exactly once", TestToken);
-    await using (IAsyncEnumerator<SseItem<string>> stream = job.StreamAsync(provider, TestToken).GetAsyncEnumerator(TestToken))
+    StreamingResponse response = await ResumableResponseStream.CaptureContinuationTokenAsync(
+      provider, "create exactly once", TestToken);
+    ResumableResponseStream responseStream = new(response);
+    await using (IAsyncEnumerator<SseItem<string>> stream = responseStream.ResumeResponseStreamAsync(provider, TestToken).GetAsyncEnumerator(TestToken))
     {
       Assert.True(await stream.MoveNextAsync());
       AssertEvent(stream.Current, "snapshot", "");
@@ -216,7 +220,7 @@ public sealed class BackgroundResponseStreamingTests
       AssertEvent(stream.Current, "message", "hello ");
     }
 
-    Assert.Collection(await CollectAsync(job.StreamAsync(provider, TestToken)),
+    Assert.Collection(await CollectAsync(responseStream.ResumeResponseStreamAsync(provider, TestToken)),
       item => AssertEvent(item, "snapshot", "hello "),
       item => AssertEvent(item, "message", "world"),
       item => AssertEvent(item, "completed", ""));
@@ -231,7 +235,7 @@ public sealed class BackgroundResponseStreamingTests
     Assert.Contains("starting_after=0", handler.Requests[1].Uri.Query);
     Assert.Equal(HttpMethod.Get, handler.Requests[2].Method);
     Assert.Contains("starting_after=1", handler.Requests[2].Uri.Query);
-    Assert.True(job.IsCompleted);
+    Assert.True(responseStream.Response.IsCompleted);
   }
 
   private sealed class ScriptedTransport : HttpMessageHandler
