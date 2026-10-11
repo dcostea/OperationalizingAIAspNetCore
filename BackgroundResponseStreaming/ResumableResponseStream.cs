@@ -28,7 +28,7 @@ public sealed class ResumableResponseStream(
 
       if (update.ContinuationToken is not null)
       {
-        Log.Information("[CONTINUATION SAVED] Provider response continues in background");
+        Log.Information("[CONTINUATION SAVED] Initial provider continuation retained");
         return new(update.ContinuationToken, savedText, IsCompleted: false);
       }
 
@@ -55,7 +55,6 @@ public sealed class ResumableResponseStream(
       yield break;
     }
 
-    Log.Information("[PROVIDER RESUME] API -> provider from continuation token");
     string receivedText = Response.Text;
     bool providerCompleted = false;
 
@@ -116,11 +115,7 @@ public sealed class ResumableResponseStream(
     responseChanged?.Invoke(response);
   }
 
-  private static SseItem<string> CompletedEvent()
-  {
-    Log.Information("[SSE COMPLETED] Provider response final event delivered to browser");
-    return new(string.Empty, "completed");
-  }
+  private static SseItem<string> CompletedEvent() => new(string.Empty, "completed");
 
   private static async IAsyncEnumerable<ChatResponseUpdate> ResumeProviderUpdatesAsync(
     IChatClient chatClient,
@@ -132,8 +127,6 @@ public sealed class ResumableResponseStream(
       [],
       new() { AllowBackgroundResponses = true, ContinuationToken = continuationToken },
       cancellationToken).GetAsyncEnumerator(cancellationToken);
-    bool providerUpdateReceived = false;
-
     try
     {
       while (!cancellationToken.IsCancellationRequested)
@@ -153,7 +146,6 @@ public sealed class ResumableResponseStream(
           yield break;
         }
 
-        providerUpdateReceived = true;
         yield return updates.Current;
       }
     }
@@ -166,15 +158,6 @@ public sealed class ResumableResponseStream(
       catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
       {
         // OpenAI cleanup can observe the closed browser connection as cancellation.
-      }
-
-      if (cancellationToken.IsCancellationRequested && providerUpdateReceived)
-      {
-        Log.Information("[PROVIDER READ STOPPED] Continuation token retained after provider updates");
-      }
-      else if (cancellationToken.IsCancellationRequested)
-      {
-        Log.Information("[PROVIDER READ STOPPED] Saved continuation token retained before first provider update");
       }
     }
   }

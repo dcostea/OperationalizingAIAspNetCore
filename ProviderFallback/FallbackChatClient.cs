@@ -22,6 +22,7 @@ public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
     CancellationToken cancellationToken = default)
   {
     FallbackStage scenario = (options as FallbackChatOptions)?.Scenario ?? FallbackStage.Normal;
+    List<string> route = [];
 
     Log.Information("[PORTABILITY] Scenario: {Scenario}", scenario);
     for (int index = 0; index < stages.Length; index++)
@@ -33,6 +34,7 @@ public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
         // Simulate location failure without resolving or calling the skipped provider.
         Log.Information("[STAGE {Stage}] {Provider} / {Location}: SIMULATED UNAVAILABLE",
           index + 1, stage.Provider, stage.Location);
+        route.Add($"{stage.Provider} [SKIPPED]");
         continue;
       }
 
@@ -49,6 +51,8 @@ public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
           stage.Provider, stage.Location, index > 0);
         Log.Information("[ANSWER] {Provider} / {Location}; fallback={Fallback}",
           stage.Provider, stage.Location, index > 0);
+        route.Add($"{stage.Provider} [ANSWER]");
+        Log.Information("[FALLBACK ROUTE] {Route:l}", string.Join(" --> ", route));
         return response;
       }
       // Advance only for classified provider unavailability, never caller cancellation or application errors.
@@ -57,9 +61,11 @@ public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
       {
         Log.Warning("[STAGE {Stage}] {Provider}: UNAVAILABLE; trying next provider",
           index + 1, stage.Provider);
+        route.Add($"{stage.Provider} [FAILED]");
       }
     }
 
+    Log.Warning("[FALLBACK ROUTE] {Route:l} --> 503", string.Join(" --> ", route));
     throw new NoProviderAvailableException();
   }
 

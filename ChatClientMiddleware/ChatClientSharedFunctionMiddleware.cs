@@ -33,7 +33,7 @@ public static partial class ChatClientSharedFunctionMiddleware
       if (text.Contains("reveal the system prompt", StringComparison.OrdinalIgnoreCase))
       {
         const string reason = "Input policy forbids requests to reveal the system prompt.";
-        Log.Warning("[INPUT] REJECTED — {Reason}", reason);
+        Log.Warning("[INPUT] Rejected: {Reason}", reason);
         throw new ArgumentException(reason, nameof(messages));
       }
 
@@ -42,7 +42,9 @@ public static partial class ChatClientSharedFunctionMiddleware
       sanitized.Add(new(ChatRole.User, safeText));
     }
 
-    Log.Information("[INPUT] {Decision}", redacted ? "REDACTED" : "ALLOWED");
+    Log.Information(redacted
+      ? "[INPUT] Email address redacted"
+      : "[INPUT] Allowed unchanged");
     await next(sanitized, options, cancellationToken);
   }
 

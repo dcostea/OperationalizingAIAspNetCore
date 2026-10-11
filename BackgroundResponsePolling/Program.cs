@@ -74,7 +74,7 @@ app.MapPost("/background", async Task<IResult> (
       title: "A non-empty message is required.");
   }
 
-  Log.Information("[SUBMIT] HTTP request received");
+  Log.Information("[SUBMIT] Starting provider background response");
 
   // Ask the provider to continue long-running work independently of this HTTP request.
   ChatOptions chatOptions = new() { AllowBackgroundResponses = true };
@@ -89,15 +89,10 @@ app.MapPost("/background", async Task<IResult> (
 
   // Store the initial text and continuation token when the provider returns one.
   responses[id] = new(response.ContinuationToken, response.Text);
-  if (response.ContinuationToken is not null)
-  {
-    Log.Information("[CONTINUATION SAVED] Provider response continues in background");
-  }
-  else
-  {
-    Log.Information("[COMPLETED] Provider response result ready");
-  }
-  Log.Information("[ACCEPTED] Status URL {StatusUrl}", statusUrl);
+  Log.Information(response.ContinuationToken is not null
+    ? "[ACCEPTED] Background work continues; poll {StatusUrl}"
+    : "[ACCEPTED] Result already complete; retrieve it once from {StatusUrl}",
+    statusUrl);
 
   // Return 202 and Location so the caller polls API-owned state instead of holding this request open.
   return TypedResults.Accepted(statusUrl, new { id });
@@ -116,12 +111,10 @@ app.MapGet("/background/{id}", async Task<IResult> (
     return TypedResults.NotFound();
   }
 
-  Log.Information("[POLL] Status requested");
-
   // Advance the same provider response from its retained continuation token; do not submit again.
   if (pollingResponse.ContinuationToken is not null)
   {
-    Log.Information("[RESUME] Check provider from continuation token");
+    Log.Information("[POLL] Resuming provider response from saved continuation");
     ChatResponse response = await chatClient.GetResponseAsync(
       [],
       new() { ContinuationToken = pollingResponse.ContinuationToken },
@@ -133,9 +126,10 @@ app.MapGet("/background/{id}", async Task<IResult> (
       return TypedResults.StatusCode(StatusCodes.Status410Gone);
     }
 
-    Log.Information(pollingResponse.ContinuationToken is null
-      ? "[COMPLETED] Provider response result ready"
-      : "[IN PROGRESS] Continuation token retained for next poll");
+    if (pollingResponse.ContinuationToken is not null)
+    {
+      Log.Information("[IN PROGRESS] New continuation saved for the next poll");
+    }
   }
   var result = new
   {
@@ -145,7 +139,7 @@ app.MapGet("/background/{id}", async Task<IResult> (
   // Completion is a one-time result: remove API state before returning the final response.
   if (pollingResponse.ContinuationToken is null && responses.TryRemove(id, out _))
   {
-    Log.Information("[REMOVED] Completed response state released");
+    Log.Information("[COMPLETED] Final result ready; one-time state released");
   }
 
   return TypedResults.Ok(result);

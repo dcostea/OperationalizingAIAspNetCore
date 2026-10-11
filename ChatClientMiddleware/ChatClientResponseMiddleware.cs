@@ -25,14 +25,14 @@ public static class ChatClientResponseMiddleware
     if (violation is not null)
     {
       // Replace unsafe or empty model text on the same response; this does not undo tool actions.
-      Log.Warning("[OUTPUT] REPLACED — {Violation}", violation);
+      Log.Warning("[OUTPUT] Replaced: {Violation}", violation);
       response.AdditionalProperties[OutcomePropertyName] = "replaced";
       response.Messages.Last(message => message.Role == ChatRole.Assistant).Contents = [new TextContent(SafeResponse)];
       return response;
     }
 
     response.AdditionalProperties[OutcomePropertyName] = "allowed";
-    Log.Information("[OUTPUT] ALLOWED");
+    Log.Information("[OUTPUT] Allowed");
     return response;
   }
 }

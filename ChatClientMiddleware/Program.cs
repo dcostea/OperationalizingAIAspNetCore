@@ -30,7 +30,7 @@ app.Use(async (httpContext, next) =>
 
   if (isChatRequest)
   {
-    Log.Information("[HTTP REQUEST] Caller -> API: {RequestMethod} {RequestPath}",
+    Log.Information("[HTTP REQUEST] {RequestMethod} {RequestPath}",
       httpContext.Request.Method,
       httpContext.Request.Path);
   }

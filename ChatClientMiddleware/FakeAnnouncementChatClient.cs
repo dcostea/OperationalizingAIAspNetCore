@@ -15,7 +15,6 @@ public sealed class FakeAnnouncementChatClient : IChatClient
     cancellationToken.ThrowIfCancellationRequested();
     ChatMessage[] chat = [.. messages];
     string text = chat.Last(message => message.Role == ChatRole.User).Text!;
-    Log.Information("[FAKE MODEL INPUT] {Text}", text);
 
     AnnouncementScenario scenario = AnnouncementScenario.Normal;
     if (options?.AdditionalProperties?.TryGetValue(ScenarioPropertyName, out object? scenarioProperty) == true
@@ -39,6 +38,7 @@ public sealed class FakeAnnouncementChatClient : IChatClient
 
     if (nextTool is not null)
     {
+      Log.Information("[MODEL] Requested tool \"{Function}\"", nextTool);
       FunctionCallContent call = new(Guid.NewGuid().ToString("N"), nextTool,
         new Dictionary<string, object?> { ["text"] = text });
       return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, [call]))

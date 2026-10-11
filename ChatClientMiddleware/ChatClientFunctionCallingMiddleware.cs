@@ -13,21 +13,19 @@ public static class ChatClientFunctionCallingMiddleware
     string name = context.Function.Name;
     if (name is not (nameof(AnnouncementTools.Preview) or nameof(AnnouncementTools.Publish)))
     {
-      Log.Warning("[TOOL] DENIED — unknown function {Function}", name);
+      Log.Warning("[TOOL] Unknown tool \"{Function}\" denied", name);
       throw new InvalidOperationException("The requested function is not permitted.");
     }
 
     // Gate the side-effecting tool on a successful earlier Preview of the exact same text.
     if (name == nameof(AnnouncementTools.Publish) && !HasSuccessfulPreview(context))
     {
-      Log.Warning("[TOOL] DENIED — Publish requires a successful Preview of the same text");
+      Log.Warning("[TOOL] \"Publish\" denied: matching \"Preview\" not found");
       throw new InvalidOperationException("Preview the same announcement text before publishing.");
     }
 
-    Log.Information("[TOOL] ALLOWED — {Function}", name);
-    object? result = await context.Function.InvokeAsync(context.Arguments, cancellationToken);
-    Log.Information("[TOOL] EXECUTED — {Function}", name);
-    return result;
+    Log.Information("[TOOL] \"{Function}\" allowed", name);
+    return await context.Function.InvokeAsync(context.Arguments, cancellationToken);
   }
 
   private static bool HasSuccessfulPreview(FunctionInvocationContext context)

@@ -38,7 +38,7 @@ app.Use(async (httpContext, next) =>
 
   if (isBackgroundRequest)
   {
-    Log.Information("[HTTP REQUEST] Browser -> API: {RequestMethod} {RequestPath}",
+    Log.Information("[HTTP REQUEST] {RequestMethod} {RequestPath}",
       httpContext.Request.Method,
       httpContext.Request.Path);
   }
@@ -58,7 +58,7 @@ app.Use(async (httpContext, next) =>
 app.UseSerilogRequestLogging(options =>
 {
   options.MessageTemplate =
-    "[HTTP REQUEST ENDED] {RequestMethod} {RequestPath} after {Elapsed:0.0} ms; response status {StatusCode}";
+    "[HTTP RESPONSE] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
   options.GetLevel = (httpContext, _, _) =>
     httpContext.Request.Path.StartsWithSegments("/background")
       ? LogEventLevel.Information
@@ -77,7 +77,7 @@ app.MapPost("/background", async Task<IResult> (
       title: "A non-empty message is required.");
   }
 
-  Log.Information("[SUBMIT] HTTP request received");
+  Log.Information("[SUBMIT] Starting provider background response");
 
   // Phase 1: start provider work and capture its checkpoint before returning the SSE Location.
   StreamingResponse response = await ResumableResponseStream.CaptureContinuationTokenAsync(
@@ -85,7 +85,10 @@ app.MapPost("/background", async Task<IResult> (
   string id = Guid.NewGuid().ToString("N");
   string streamUrl = $"/background/{id}/stream";
   responses[id] = response;
-  Log.Information("[ACCEPTED] Stream URL {StreamUrl}", streamUrl);
+  Log.Information(response.IsCompleted
+    ? "[ACCEPTED] Result already complete; stream it once from {StreamUrl}"
+    : "[ACCEPTED] Background work continues; stream from {StreamUrl}",
+    streamUrl);
 
   return TypedResults.Accepted(streamUrl, new { id });
 })
@@ -117,7 +120,9 @@ async IAsyncEnumerable<SseItem<string>> StreamResponseAsync(
   IChatClient chatClient,
   [EnumeratorCancellation] CancellationToken cancellationToken)
 {
-  Log.Information("[SSE OPENED] Browser delivery connected");
+  Log.Information(responseStream.Response.IsCompleted
+    ? "[SSE OPENED] Delivering saved final response"
+    : "[SSE OPENED] Resuming provider response from saved continuation");
 
   try
   {
@@ -131,14 +136,14 @@ async IAsyncEnumerable<SseItem<string>> StreamResponseAsync(
   {
     if (!responseStream.Response.IsCompleted)
     {
-      Log.Information("[SSE STOPPED] Browser disconnected; response state retained for resume");
+      Log.Information("[SSE STOPPED] Delivery stopped; continuation retained for resume");
     }
   }
 
   // Release state only after provider completion and successful SSE enumeration.
   if (responseStream.Response.IsCompleted && responses.TryRemove(id, out _))
   {
-    Log.Information("[REMOVED] Completed response state released");
+    Log.Information("[COMPLETED] Final SSE event delivered; response state released");
   }
 }
 
