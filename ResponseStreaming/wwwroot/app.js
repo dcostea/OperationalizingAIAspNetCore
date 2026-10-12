@@ -3,6 +3,7 @@ const form = byId("prompt-form");
 const message = byId("message");
 const providerSelect = byId("provider-select");
 const streamButton = byId("stream-btn");
+const responseButton = byId("response-btn");
 const output = byId("output");
 const secondsFormat = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const numberFormat = new Intl.NumberFormat();
@@ -12,6 +13,8 @@ let elapsedTimer = null;
 let startedAt = 0;
 let stoppedAt = null;
 let chunkCount = 0;
+let requestRunning = false;
+let activeButton = streamButton;
 
 function providerLabel(provider) {
   return provider === "FAKE" ? "Fake" : "OpenAI";
@@ -21,10 +24,11 @@ function setControls(running) {
   message.disabled = running;
   providerSelect.disabled = running;
   streamButton.disabled = running;
+  responseButton.disabled = running;
 }
 
 function updateProviderSelection() {
-  if (eventSource) return;
+  if (requestRunning) return;
   const fake = providerSelect.value === "FAKE";
   byId("provider-help").className = fake ? "field-help" : "field-help text-warning-emphasis";
   byId("provider-help").textContent = fake
@@ -65,10 +69,11 @@ function recordActivity(event, detail) {
 }
 
 function finish(label, tone, description, emptyText = "No text was received.") {
-  const restoreFocus = document.activeElement === streamButton || document.activeElement === document.body;
+  const restoreFocus = document.activeElement === activeButton || document.activeElement === document.body;
   const source = eventSource;
   // Invalidate callbacks before closing so late events cannot update a finished or newer run.
   eventSource = null;
+  requestRunning = false;
   if (source) source.close();
   stoppedAt = performance.now();
   clearInterval(elapsedTimer);
@@ -78,12 +83,12 @@ function finish(label, tone, description, emptyText = "No text was received.") {
   setControls(false);
   setStatus(label, tone, description);
   if (chunkCount === 0) byId("result-placeholder").textContent = emptyText;
-  if (restoreFocus) (chunkCount > 0 ? output : streamButton).focus({ preventScroll: true });
+  if (restoreFocus) (chunkCount > 0 ? output : activeButton).focus({ preventScroll: true });
 }
 
 function startStream(event) {
   event.preventDefault();
-  if (eventSource) return;
+  if (requestRunning) return;
   const prompt = message.value.trim();
   if (!prompt) {
     message.setCustomValidity("Enter a prompt before starting a stream.");
@@ -93,6 +98,8 @@ function startStream(event) {
   }
 
   const provider = providerSelect.value;
+  activeButton = streamButton;
+  requestRunning = true;
   startedAt = performance.now();
   stoppedAt = null;
   chunkCount = 0;
@@ -112,7 +119,7 @@ function startStream(event) {
   setStatus("Connecting", "primary", "Opening one HTTP connection…");
   recordActivity("START", `${providerLabel(provider)}; one streaming HTTP response.`);
   elapsedTimer = setInterval(() => {
-    if (eventSource) byId("elapsed").textContent = elapsedText();
+    if (requestRunning) byId("elapsed").textContent = elapsedText();
   }, 100);
 
   const query = new URLSearchParams({ message: prompt, provider });
@@ -164,7 +171,66 @@ function startStream(event) {
   };
 }
 
+async function getCompleteResponse() {
+  if (requestRunning) return;
+  const prompt = message.value.trim();
+  if (!prompt) {
+    message.setCustomValidity("Enter a prompt before requesting a response.");
+    message.focus();
+    message.reportValidity();
+    return;
+  }
+
+  const provider = providerSelect.value;
+  activeButton = responseButton;
+  requestRunning = true;
+  startedAt = performance.now();
+  stoppedAt = null;
+  chunkCount = 0;
+  byId("activity-body").replaceChildren();
+  byId("error").hidden = true;
+  byId("first-text-time").textContent = "—";
+  byId("chunk-count").textContent = "0";
+  byId("elapsed").textContent = `${secondsFormat.format(0)} s`;
+  byId("result-provider").textContent = `${providerLabel(provider)} · complete response`;
+  byId("result-placeholder").hidden = false;
+  byId("result-placeholder").textContent = "Waiting for the complete answer…";
+  output.replaceChildren();
+  byId("response-scroll").scrollTop = 0;
+  output.hidden = true;
+  output.setAttribute("aria-busy", "true");
+  setControls(true);
+  setStatus("Waiting", "primary", "No text is shown until generation finishes.");
+  recordActivity("START", `${providerLabel(provider)}; one non-streaming HTTP response.`);
+  elapsedTimer = setInterval(() => {
+    if (requestRunning) byId("elapsed").textContent = elapsedText();
+  }, 100);
+
+  const query = new URLSearchParams({ message: prompt, provider });
+  try {
+    const response = await fetch(`/response?${query}`);
+    if (!response.ok) throw new Error(`The server returned HTTP ${response.status}.`);
+    const result = await response.json();
+    if (result.answer) {
+      chunkCount = 1;
+      byId("first-text-time").textContent = elapsedText();
+      byId("chunk-count").textContent = "1";
+      byId("result-placeholder").hidden = true;
+      output.hidden = false;
+      output.textContent = result.answer;
+    }
+    recordActivity("RESPONSE", result.answer ? "The complete answer arrived at once." : "The complete response contained no text.");
+    finish("Completed", "success", "The complete HTTP response arrived after generation finished.");
+  } catch (error) {
+    const description = error instanceof Error ? error.message : "The request failed.";
+    recordActivity("ERROR", description);
+    showError(`${description} Check server logs, then try again.`);
+    finish("Failed", "danger", "The complete response could not be received.");
+  }
+}
+
 updateProviderSelection();
 providerSelect.addEventListener("change", updateProviderSelection);
 form.addEventListener("submit", startStream);
+responseButton.addEventListener("click", getCompleteResponse);
 message.addEventListener("input", () => message.setCustomValidity(""));

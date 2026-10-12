@@ -77,8 +77,6 @@ app.MapPost("/background", async Task<IResult> (
       title: "A non-empty message is required.");
   }
 
-  Log.Information("[SUBMIT] Starting provider background response");
-
   // Phase 1: start provider work and capture its checkpoint before returning the SSE Location.
   StreamingResponse response = await ResumableResponseStream.CaptureContinuationTokenAsync(
     chatClient, message, cancellationToken);

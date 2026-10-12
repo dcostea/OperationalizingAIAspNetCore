@@ -40,7 +40,7 @@ public sealed class ProviderFallbackTests
     Assert.Equal(ChatRole.User, message.Role);
     Assert.Equal(Prompt, message.Text);
     FallbackChatOptions options = Assert.IsType<FallbackChatOptions>(call.Options);
-    Assert.Equal(256, options.MaxOutputTokens);
+    Assert.Null(options.MaxOutputTokens);
     Assert.Equal(Enum.Parse<FallbackStage>(scenario), options.Scenario);
     Assert.Null(options.ModelId);
     Assert.Null(options.AdditionalProperties);

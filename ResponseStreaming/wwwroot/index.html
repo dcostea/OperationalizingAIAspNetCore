@@ -44,7 +44,8 @@
         </div>
       </div>
       <div class="request-actions">
-        <button id="stream-btn" class="btn btn-primary btn-sm" type="submit">Start streaming</button>
+        <button id="stream-btn" class="btn btn-primary btn-sm" type="submit">Start streaming response</button>
+        <button id="response-btn" class="btn btn-primary btn-sm" type="button">Get non-streaming response</button>
       </div>
     </form>
 
@@ -60,7 +61,7 @@
           <div><dt>Chunks</dt><dd id="chunk-count">0</dd></div>
         </dl>
         <div id="activity-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="Browser events">
-          <p class="section-note measurement-note">Each provider text update is sent directly as an SSE event. Timings start at Start; chunks are not tokens.</p>
+          <p class="section-note measurement-note">Streaming sends each text update immediately; a complete response appears only after generation finishes. Chunks are not tokens.</p>
           <table class="table table-sm activity-table mb-0">
             <caption class="visually-hidden">Browser events, oldest first. Times are measured from Start, independently of the numbered server logs.</caption>
             <thead><tr><th scope="col">Time</th><th scope="col">Event</th></tr></thead>
@@ -74,10 +75,10 @@
           <div class="answer-title"><h2 id="result-heading">Answer</h2><span id="result-provider" class="result-source">No request yet</span></div>
           <span id="status-badge" class="badge text-bg-secondary">Ready</span>
         </div>
-        <p id="status-message" class="result-status" role="status" aria-live="polite" aria-atomic="true">Start a request to see incremental delivery.</p>
-        <div id="response-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="Streamed answer; scroll to read earlier text">
+        <p id="status-message" class="result-status" role="status" aria-live="polite" aria-atomic="true">Choose streaming or a complete response.</p>
+        <div id="response-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="AI answer; scroll to read earlier text">
           <div id="error" class="alert alert-danger small py-2 mb-2" role="alert" tabindex="0" hidden></div>
-          <p id="result-placeholder" class="empty-state">Your answer will appear here, one text update at a time.</p>
+          <p id="result-placeholder" class="empty-state">Your answer will appear here.</p>
           <div id="output" tabindex="-1" aria-labelledby="result-heading" hidden></div>
         </div>
       </section>

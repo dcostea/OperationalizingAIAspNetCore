@@ -174,6 +174,24 @@ public sealed class ResponseStreamingTests
   }
 
   [Fact]
+  public async Task Response_ExplicitFakeProviderReturnsCompleteAnswer()
+  {
+    await using StreamingFactory factory = new(apiKey: null, modelId: null);
+    using HttpClient client = factory.CreateClient();
+    using HttpResponseMessage response = await client.GetAsync(
+      "/response?message=complete%20answer&provider=FAKE", TestContext.Current.CancellationToken);
+
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>(
+      cancellationToken: TestContext.Current.CancellationToken);
+    Assert.Equal("complete answer", body.GetProperty("answer").GetString());
+    FakeChatClient provider = Assert.IsType<FakeChatClient>(factory.Services.GetRequiredKeyedService<IChatClient>("FAKE"));
+    Assert.Equal(1, provider.GetStats().TotalCalls);
+    Assert.Equal(1, provider.GetStats().SuccessfulCalls);
+    Assert.Equal(0, provider.GetStats().FailedCalls);
+  }
+
+  [Fact]
   public async Task OpenApi_StreamRequiresMessageAndProviderButNoSlowConsumerParameter()
   {
     await using StreamingFactory factory = new();

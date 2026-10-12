@@ -5,7 +5,6 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
-using Serilog.Events;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -34,31 +33,6 @@ app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.Use(async (httpContext, next) =>
-{
-  bool isStreamRequest = httpContext.Request.Path.StartsWithSegments("/stream");
-
-  try
-  {
-    await next(httpContext);
-  }
-  finally
-  {
-    if (isStreamRequest)
-    {
-      Console.WriteLine("---");
-    }
-  }
-});
-app.UseSerilogRequestLogging(options =>
-{
-  options.MessageTemplate =
-    "[HTTP RESPONSE] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
-  options.GetLevel = (httpContext, _, _) =>
-    httpContext.Request.Path.StartsWithSegments("/stream")
-      ? LogEventLevel.Information
-      : LogEventLevel.Verbose;
-});
 
 app.MapGet("/stream", (
   string message,
@@ -67,6 +41,7 @@ app.MapGet("/stream", (
   CancellationToken cancellationToken,
   bool slowConsumer = false) =>
 {
+  Console.WriteLine("---");
   IChatClient chatClient = services.GetRequiredKeyedService<IChatClient>(provider);
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   StreamingOptions options = configuration.GetSection("StreamingOptions").Get<StreamingOptions>()!;
@@ -74,8 +49,11 @@ app.MapGet("/stream", (
     provider, slowConsumer, options.ChannelCapacity, options.SlowConsumerDelayMs);
 
   // Slow only server-side consumption so channel saturation and producer waits are visible.
-  return TypedResults.ServerSentEvents(BoundedChatStream.StreamAsync(
+  var response = TypedResults.ServerSentEvents(BoundedChatStream.StreamAsync(
     chatClient, message, slowConsumer, options, cancellationToken));
+
+  Log.Information("[HTTP RESPONSE] STREAM — 200 OK — SSE started");
+  return response;
 })
   .Produces<SseItem<string>>(StatusCodes.Status200OK, "text/event-stream")
   .WithName("Stream")

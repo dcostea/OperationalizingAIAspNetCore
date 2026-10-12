@@ -39,13 +39,10 @@ builder.Services.AddKeyedChatClient("IN_PROCESS", services =>
 builder.Services.AddChatClient(services => new FallbackChatClient(services));
 
 builder.Services.AddOpenApi();
-builder.Services.AddProblemDetails();
 
 WebApplication app = builder.Build();
 app.MapOpenApi();
 app.MapScalarApiReference();
-app.UseSerilogRequestLogging();
-app.UseExceptionHandler();
 
 app.MapPost("/chat", async Task<IResult> (
   ChatDomain.ChatRequest request,
@@ -53,11 +50,13 @@ app.MapPost("/chat", async Task<IResult> (
   CancellationToken cancellationToken,
   FallbackStage scenario = FallbackStage.Normal) =>
 {
+  Console.WriteLine("---");
+
   try
   {
     ChatResponse response = await chatClient.GetResponseAsync(
       [new(ChatRole.User, request.Message)],
-      new FallbackChatOptions { MaxOutputTokens = 256, Scenario = scenario },
+      new FallbackChatOptions { Scenario = scenario },
       cancellationToken);
     FallbackSelection selection = FallbackChatClient.GetSelection(response);
 

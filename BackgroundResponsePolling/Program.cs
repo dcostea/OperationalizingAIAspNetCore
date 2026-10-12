@@ -3,7 +3,6 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
-using Serilog.Events;
 
 #pragma warning disable OPENAI001 // GetResponsesClient is experimental
 
@@ -28,53 +27,22 @@ app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.Use(async (httpContext, next) =>
-{
-  bool isBackgroundRequest =
-    httpContext.Request.Path.StartsWithSegments("/background");
-
-  if (isBackgroundRequest)
-  {
-    Log.Information("[HTTP REQUEST] {RequestMethod} {RequestPath}",
-      httpContext.Request.Method,
-      httpContext.Request.Path);
-  }
-
-  try
-  {
-    await next(httpContext);
-  }
-  finally
-  {
-    if (isBackgroundRequest)
-    {
-      Console.WriteLine("---");
-    }
-  }
-});
-app.UseSerilogRequestLogging(options =>
-{
-  options.MessageTemplate =
-    "[HTTP RESPONSE] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
-  options.GetLevel = (httpContext, _, _) =>
-    httpContext.Request.Path.StartsWithSegments("/background")
-      ? LogEventLevel.Information
-      : LogEventLevel.Verbose;
-});
 
 app.MapPost("/background", async Task<IResult> (
   string message,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST] POST /background");
+
   if (string.IsNullOrWhiteSpace(message))
   {
+    Log.Information("[HTTP RESPONSE] POST /background — 400 Bad Request");
     return TypedResults.Problem(
       statusCode: StatusCodes.Status400BadRequest,
       title: "A non-empty message is required.");
   }
-
-  Log.Information("[SUBMIT] Starting provider background response");
 
   // Ask the provider to continue long-running work independently of this HTTP request.
   ChatOptions chatOptions = new() { AllowBackgroundResponses = true };
@@ -89,12 +57,17 @@ app.MapPost("/background", async Task<IResult> (
 
   // Store the initial text and continuation token when the provider returns one.
   responses[id] = new(response.ContinuationToken, response.Text);
+  if (response.ContinuationToken is not null)
+  {
+    Log.Information("[CONTINUATION SAVED] Initial provider continuation retained");
+  }
   Log.Information(response.ContinuationToken is not null
     ? "[ACCEPTED] Background work continues; poll {StatusUrl}"
     : "[ACCEPTED] Result already complete; retrieve it once from {StatusUrl}",
     statusUrl);
 
   // Return 202 and Location so the caller polls API-owned state instead of holding this request open.
+  Log.Information("[HTTP RESPONSE] POST /background — 202 Accepted");
   return TypedResults.Accepted(statusUrl, new { id });
 })
   .Produces(StatusCodes.Status202Accepted)
@@ -106,15 +79,18 @@ app.MapGet("/background/{id}", async Task<IResult> (
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST] GET /background/{Id}", id);
+
   if (!responses.TryGetValue(id, out PollingResponse? pollingResponse))
   {
+    Log.Information("[HTTP RESPONSE] GET /background/{Id} — 404 Not Found", id);
     return TypedResults.NotFound();
   }
 
   // Advance the same provider response from its retained continuation token; do not submit again.
   if (pollingResponse.ContinuationToken is not null)
   {
-    Log.Information("[POLL] Resuming provider response from saved continuation");
     ChatResponse response = await chatClient.GetResponseAsync(
       [],
       new() { ContinuationToken = pollingResponse.ContinuationToken },
@@ -123,12 +99,8 @@ app.MapGet("/background/{id}", async Task<IResult> (
     responses.TryUpdate(id, pollingResponse with { ContinuationToken = response.ContinuationToken, Text = response.Text }, pollingResponse);
     if (!responses.TryGetValue(id, out pollingResponse))
     {
+      Log.Information("[HTTP RESPONSE] GET /background/{Id} — 410 Gone", id);
       return TypedResults.StatusCode(StatusCodes.Status410Gone);
-    }
-
-    if (pollingResponse.ContinuationToken is not null)
-    {
-      Log.Information("[IN PROGRESS] New continuation saved for the next poll");
     }
   }
   var result = new
@@ -142,6 +114,7 @@ app.MapGet("/background/{id}", async Task<IResult> (
     Log.Information("[COMPLETED] Final result ready; one-time state released");
   }
 
+  Log.Information("[HTTP RESPONSE] GET /background/{Id} — 200 OK — {Status}", id, result.Status);
   return TypedResults.Ok(result);
 })
   .Produces(StatusCodes.Status200OK)

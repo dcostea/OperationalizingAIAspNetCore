@@ -5,7 +5,6 @@ using OpenAI;
 using ResponseStreaming;
 using Scalar.AspNetCore;
 using Serilog;
-using Serilog.Events;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -34,31 +33,6 @@ app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.Use(async (httpContext, next) =>
-{
-  bool isStreamRequest = httpContext.Request.Path.StartsWithSegments("/stream");
-
-  try
-  {
-    await next(httpContext);
-  }
-  finally
-  {
-    if (isStreamRequest)
-    {
-      Console.WriteLine("---");
-    }
-  }
-});
-app.UseSerilogRequestLogging(options =>
-{
-  options.MessageTemplate =
-    "[HTTP RESPONSE] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
-  options.GetLevel = (httpContext, _, _) =>
-    httpContext.Request.Path.StartsWithSegments("/stream")
-      ? LogEventLevel.Information
-      : LogEventLevel.Verbose;
-});
 
 app.MapGet("/stream", (
   string message,
@@ -66,16 +40,38 @@ app.MapGet("/stream", (
   IServiceProvider services,
   CancellationToken cancellationToken) =>
 {
+  Console.WriteLine("---");
   IChatClient chatClient = services.GetRequiredKeyedService<IChatClient>(provider);
   Log.Information("[HTTP REQUEST] STREAM — {Provider}", provider);
 
   // Write the async provider updates as SSE; the request token follows browser disconnection.
-  return TypedResults.ServerSentEvents(ChatStream.StreamAsync(
+  var response = TypedResults.ServerSentEvents(ChatStream.StreamAsync(
     chatClient, message, cancellationToken));
+  Log.Information("[HTTP RESPONSE] STREAM — 200 OK — SSE started");
+  return response;
 })
   .Produces<SseItem<string>>(StatusCodes.Status200OK, "text/event-stream")
   .WithName("Stream")
   .WithSummary("Stream AI text as SSE without buffering or an application queue");
+
+app.MapGet("/response", async (
+  string message,
+  string provider,
+  IServiceProvider services,
+  CancellationToken cancellationToken) =>
+{
+  Console.WriteLine("---");
+  IChatClient chatClient = services.GetRequiredKeyedService<IChatClient>(provider);
+  Log.Information("[HTTP REQUEST] NON-STREAM — {Provider}", provider);
+
+  ChatResponse response = await chatClient.GetResponseAsync(
+    [new(ChatRole.User, message)], cancellationToken: cancellationToken);
+
+  Log.Information("[HTTP RESPONSE] NON-STREAM — 200 OK");
+  return TypedResults.Ok(new { answer = response.Text });
+})
+  .WithName("Response")
+  .WithSummary("Return a complete AI response after generation finishes");
 
 app.Run();
 

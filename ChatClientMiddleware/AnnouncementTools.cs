@@ -5,17 +5,17 @@ namespace ChatClientMiddleware;
 
 public static class AnnouncementTools
 {
-  [Description("Preview announcement text before publishing exactly the same text.")]
-  public static string Preview(string text)
+  [Description("Approve an announcement before publishing.")]
+  public static string Approve()
   {
-    Log.Information("[PREVIEW] \"{Text}\"", text);
-    return "Preview completed.";
+    Log.Information("[TOOL INVOCATION] \"Approve\" executed");
+    return "Announcement approved.";
   }
 
-  [Description("Publish previously previewed text. This demo only logs; nothing is sent or stored.")]
-  public static string Publish(string text)
+  [Description("Publish an approved announcement. This demo only logs; nothing is sent or stored.")]
+  public static string Publish()
   {
-    Log.Information("[PUBLISH] Simulated: \"{Text}\"", text);
-    return "Announcement published (simulated).";
+    Log.Information("[TOOL INVOCATION] \"Publish\" executed");
+    return "Announcement published.";
   }
 }

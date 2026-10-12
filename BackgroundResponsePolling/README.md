@@ -36,6 +36,6 @@ dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>" --project .\Backgroun
 3. Show repeated `200 · InProgress` checks.
 4. Stop polling, wait, then resume the same response.
 5. Show `Completed` and the final answer arriving at once.
-6. Match each browser request to an `[HTTP]` completion log, then follow `[POLL]`, `[RESUME]`, `[IN PROGRESS]`, `[COMPLETED]`, and `[REMOVED]`.
+6. Match each `[HTTP REQUEST]` to its `[HTTP RESPONSE]`, then point out the final `[COMPLETED]` state release.
 
 The continuation token never reaches the browser.
