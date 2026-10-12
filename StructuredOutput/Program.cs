@@ -60,8 +60,7 @@ app.MapPost("/generic_type", async Task<IResult> (
 })
   .WithName("GenericTypeOutput")
   .WithSummary("Generate structured output from a C# type")
-  .Produces<StructuredResult>(StatusCodes.Status200OK)
-  .ProducesProblem(StatusCodes.Status400BadRequest);
+  .Produces<StructuredResult>(StatusCodes.Status200OK);
 
 app.MapPost("/json_schema", async Task<IResult> (
   ChatDomain.ChatRequest request,
@@ -85,8 +84,7 @@ app.MapPost("/json_schema", async Task<IResult> (
 })
   .WithName("JsonSchemaOutput")
   .WithSummary("Generate structured output from an explicit JSON schema")
-  .Produces<JsonElement>(StatusCodes.Status200OK)
-  .ProducesProblem(StatusCodes.Status400BadRequest);
+  .Produces<JsonElement>(StatusCodes.Status200OK);
 
 app.Run();
 

@@ -12,7 +12,7 @@ This project demonstrates one delivery model in two complementary phases:
 
 **Stop listening** closes only the current SSE connection. **Resume stream** calls the same resume-and-deliver phase again for the same response, using its latest retained provider state without another POST. Wait for the stopped request to release its provider stream before resuming.
 
-State release and the `COMPLETED`/`REMOVED` logs are API-side events, not browser acknowledgements.
+State release and the `[COMPLETED]` log are API-side events, not browser acknowledgements.
 
 ## Run
 
@@ -36,6 +36,6 @@ dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>" --project .\Backgroun
 3. Stop listening while text is arriving.
 4. Wait, then reconnect to resume the same response from its latest retained token.
 5. Show the snapshot restoring saved text before new deltas.
-6. Follow `[HTTP REQUEST]`, `[SSE OPENED]`, `[PROVIDER RESUME]`, `[SSE STOPPED]`, `[HTTP REQUEST ENDED]`, and `[REMOVED]` in the console.
+6. Follow `[HTTP REQUEST]`, `[HTTP RESPONSE]`, `[SSE OPENED]`, `[PROVIDER RESUME]`, `[SSE STOPPED]`, and `[COMPLETED]` in the console.
 
 Continuation tokens remain API-owned and never reach the browser.

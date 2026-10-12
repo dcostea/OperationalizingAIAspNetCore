@@ -62,7 +62,7 @@ It is a JSON **object**, not a string containing JSON. Actual wording depends on
 3. Show the common prompt template that reinforces both schema requests.
 4. Submit the same ticket to both in Scalar. Follow `[STRUCTURE] GENERIC TYPE` and `[STRUCTURE] JSON SCHEMA`; both return objects, not JSON strings. OpenAPI knows the C# response shape for `/generic_type`; `/json_schema` exposes a general JSON value rather than pretending to have a typed contract.
 
-Use Scalar to submit both calls and check blank-input rejection. `SharedBehavior.Tests\StructuredOutputTests.cs` uses substitutes only in its test host. It covers both schema sources and prompts, normal JSON objects, Scalar/OpenAPI, and blank input. No tests call OpenAI.
+Use Scalar to submit both calls. `SharedBehavior.Tests\StructuredOutputTests.cs` uses substitutes only in its test host. It covers both schema sources and prompts, normal JSON objects, Scalar/OpenAPI, and forwarding the caller's message. No tests call OpenAI.
 
 Structured output constrains response shape; it does not prove factual correctness or the semantic quality of a summary. This is non-streaming and adds no retries, provider failover, input filtering, custom output validation, or tool authorization. The separate `ChatClientMiddleware` sample introduces middleware forms using plain-text responses.
 

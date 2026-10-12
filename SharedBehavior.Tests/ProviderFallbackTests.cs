@@ -72,11 +72,12 @@ public sealed class ProviderFallbackTests
   {
     await using PortabilityFactory factory = new();
     factory.Clients[0].Reply = (_, _) => throw new InvalidOperationException("private application detail");
-    using HttpClient client = factory.CreateClient();
-    using HttpResponseMessage response = await SendAsync(client);
-    Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-    Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-    Assert.DoesNotContain("private application detail", await response.Content.ReadAsStringAsync(TestToken));
+    IChatClient chatClient = factory.Services.GetRequiredService<IChatClient>();
+
+    InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+      chatClient.GetResponseAsync([new(ChatRole.User, Prompt)], cancellationToken: TestToken));
+
+    Assert.Equal("private application detail", exception.Message);
     Assert.Equal([0], factory.Calls);
     Assert.Equal([1, 0, 0], factory.Resolutions);
   }
@@ -192,13 +193,13 @@ public sealed class ProviderFallbackTests
   public async Task OpenAiHttpFailure_PreservesCurrentAvailabilityClassification(int status, bool fallbackExpected)
   {
     await using PortabilityFactory factory = new();
-    factory.Clients[0].Reply = (_, _) => throw new FakeClientResultException("private provider detail", status);
-    using HttpClient client = factory.CreateClient();
-    using HttpResponseMessage response = await SendAsync(client);
-
-    Assert.Equal(fallbackExpected ? HttpStatusCode.OK : HttpStatusCode.InternalServerError, response.StatusCode);
+    FakeClientResultException providerException = new("private provider detail", status);
+    factory.Clients[0].Reply = (_, _) => throw providerException;
     if (fallbackExpected)
     {
+      using HttpClient client = factory.CreateClient();
+      using HttpResponseMessage response = await SendAsync(client);
+      Assert.Equal(HttpStatusCode.OK, response.StatusCode);
       JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestToken);
       Assert.Equal("Ollama", body.GetProperty("provider").GetString());
       Assert.Equal("Answer from stage 2.", body.GetProperty("answer").GetString());
@@ -208,8 +209,10 @@ public sealed class ProviderFallbackTests
     }
     else
     {
-      Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-      Assert.DoesNotContain("private provider detail", await response.Content.ReadAsStringAsync(TestToken));
+      IChatClient chatClient = factory.Services.GetRequiredService<IChatClient>();
+      FakeClientResultException exception = await Assert.ThrowsAsync<FakeClientResultException>(() =>
+        chatClient.GetResponseAsync([new(ChatRole.User, Prompt)], cancellationToken: TestToken));
+      Assert.Same(providerException, exception);
       Assert.Equal([0], factory.Calls);
       Assert.Equal([1, 0, 0], factory.Resolutions);
     }

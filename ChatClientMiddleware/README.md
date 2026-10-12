@@ -1,6 +1,6 @@
 # Chat-client middleware — Module 3, Clip 5
 
-**Fake-only, non-streaming, plain text.** This sample uses two tools, `Approve(text)` and `Publish(text)`, to demonstrate three `Microsoft.Extensions.AI` middleware forms. Publication is a console log: nothing is sent, stored, or published externally. There is no order lifecycle, command parser, database, or cross-request state.
+**Fake-only, non-streaming, plain text.** This sample uses two parameterless tools, `Approve()` and `Publish()`, to demonstrate three `Microsoft.Extensions.AI` middleware forms. Publication is a console log: nothing is sent, stored, or published externally. There is no order lifecycle, command parser, database, or cross-request state.
 
 ## Suggested prompts
 

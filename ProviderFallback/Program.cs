@@ -77,8 +77,7 @@ app.MapPost("/chat", async Task<IResult> (
   .WithName("PortableChat")
   .WithSummary("Chat through internet, local-network, and in-process providers with simulated outages")
   .Produces(StatusCodes.Status200OK)
-  .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-  .ProducesProblem(StatusCodes.Status500InternalServerError);
+  .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
 app.Run();
 

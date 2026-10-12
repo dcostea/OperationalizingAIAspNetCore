@@ -8,7 +8,7 @@ Module 3, Clip 1 (T05). Forward text as it arrives instead of collecting the ful
 dotnet run --project .\ResponseStreaming --launch-profile http
 ```
 
-Open `http://localhost:5098` beside the console. Run the default prompt once with **Get complete response**, then again with **Start streaming**. The compact half-screen layout keeps the answer visible; answer and activity scroll independently. Phone-width screens stack the panels.
+Open `http://localhost:5098` beside the console. Run the default prompt once with **Get non-streaming response**, then again with **Start streaming response**. The compact half-screen layout keeps the answer visible; answer and activity scroll independently. Phone-width screens stack the panels.
 
 - **Webpage:** the complete response appears all at once, while the streamed answer grows; compare **First text** with **Elapsed** and watch **Chunks**.
 - **Console:** `[HTTP REQUEST] NON-STREAM` or `[HTTP REQUEST] STREAM` begins the endpoint call. `[HTTP RESPONSE]` shows when the endpoint returns its response; streaming then reports completion and its text-chunk count.

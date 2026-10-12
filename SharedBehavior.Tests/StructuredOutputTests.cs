@@ -83,6 +83,8 @@ public sealed class StructuredOutputTests
     JsonElement jsonOperation = paths.GetProperty("/json_schema").GetProperty("post");
     Assert.False(genericOperation.TryGetProperty("parameters", out _));
     Assert.False(jsonOperation.TryGetProperty("parameters", out _));
+    Assert.Equal(["200"], genericOperation.GetProperty("responses").EnumerateObject().Select(response => response.Name));
+    Assert.Equal(["200"], jsonOperation.GetProperty("responses").EnumerateObject().Select(response => response.Name));
     JsonElement genericResponse = genericOperation.GetProperty("responses").GetProperty("200")
       .GetProperty("content").GetProperty("application/json").GetProperty("schema");
     Assert.Equal("#/components/schemas/StructuredResult", genericResponse.GetProperty("$ref").GetString());
@@ -99,15 +101,15 @@ public sealed class StructuredOutputTests
   [Theory]
   [InlineData("/generic_type")]
   [InlineData("/json_schema")]
-  public async Task BlankInput_DoesNotCallTheProvider(string endpoint)
+  public async Task BlankInput_IsForwardedToTheProvider(string endpoint)
   {
     using RecordingClient stub = new();
     await using OutputFactory factory = new(stub);
     using HttpClient client = factory.CreateClient();
     using HttpResponseMessage response = await client.PostAsJsonAsync(endpoint, new ChatRequest(" "), TestToken);
 
-    Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    Assert.Null(stub.Options);
+    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    Assert.Equal(" ", stub.Messages[1].Text);
   }
 
   private sealed class OutputFactory(RecordingClient stub) : WebApplicationFactory<StructuredOutput.Program>
