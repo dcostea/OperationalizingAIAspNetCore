@@ -34,6 +34,27 @@ app.MapOpenApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+app.MapGet("/non-stream", async (
+  string message,
+  string provider,
+  IServiceProvider services,
+  CancellationToken cancellationToken) =>
+{
+  Console.WriteLine("---");
+  IChatClient chatClient = services.GetRequiredKeyedService<IChatClient>(provider);
+  Log.Information("[HTTP REQUEST] NON-STREAM — {Provider}", provider);
+
+  // Get the complete response from the AI model after generation finishes.
+  ChatResponse response = await chatClient.GetResponseAsync(
+    [new(ChatRole.User, message)], cancellationToken: cancellationToken);
+
+  Log.Information("[HTTP RESPONSE] NON-STREAM — 200 OK");
+
+  return TypedResults.Ok(new { answer = response.Text });
+})
+  .WithName("Response")
+  .WithSummary("Return a complete AI response after generation finishes");
+
 app.MapGet("/stream", (
   string message,
   string provider,
@@ -47,31 +68,14 @@ app.MapGet("/stream", (
   // Write the async provider updates as SSE; the request token follows browser disconnection.
   var response = TypedResults.ServerSentEvents(ChatStream.StreamAsync(
     chatClient, message, cancellationToken));
+
   Log.Information("[HTTP RESPONSE] STREAM — 200 OK — SSE started");
+
   return response;
 })
   .Produces<SseItem<string>>(StatusCodes.Status200OK, "text/event-stream")
   .WithName("Stream")
   .WithSummary("Stream AI text as SSE without buffering or an application queue");
-
-app.MapGet("/response", async (
-  string message,
-  string provider,
-  IServiceProvider services,
-  CancellationToken cancellationToken) =>
-{
-  Console.WriteLine("---");
-  IChatClient chatClient = services.GetRequiredKeyedService<IChatClient>(provider);
-  Log.Information("[HTTP REQUEST] NON-STREAM — {Provider}", provider);
-
-  ChatResponse response = await chatClient.GetResponseAsync(
-    [new(ChatRole.User, message)], cancellationToken: cancellationToken);
-
-  Log.Information("[HTTP RESPONSE] NON-STREAM — 200 OK");
-  return TypedResults.Ok(new { answer = response.Text });
-})
-  .WithName("Response")
-  .WithSummary("Return a complete AI response after generation finishes");
 
 app.Run();
 

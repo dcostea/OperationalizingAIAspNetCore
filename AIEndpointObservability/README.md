@@ -1,16 +1,14 @@
 # AI endpoint observability
 
-This Module 4, Clip 1 sample combines standard `IChatClient` OpenTelemetry spans with focused operational metrics and structured logs. Deterministic fake-provider scenarios make success, failure, usage, and fallback telemetry repeatable.
+This Module 4, Clip 1 sample adds one custom operational metric to an instrumented `IChatClient`: responses truncated because they reached the model's output limit.
 
 ## What it demonstrates
 
-- **Traces** explain one request path with HTTP and GenAI spans, duration, status, Trace ID, and Span ID.
-- **Metrics** aggregate request duration, input/output tokens, stable error categories, and fallback tiers.
-- **Structured logs** describe the operational outcome and carry Trace ID and Span ID for correlation.
-- `EnableSensitiveData` is explicitly `false`, so prompts and responses are not captured by standard GenAI spans.
-- Custom telemetry also avoids prompts, responses, user identifiers, request IDs, and exception messages in metric dimensions.
-
-The GenAI semantic conventions are evolving. The custom meter uses low-cardinality teaching dimensions: provider, stable outcome, and fallback tier.
+- `UseOpenTelemetry` creates standard GenAI spans and instruments such as `gen_ai.client.operation.duration` and `gen_ai.client.token.usage`, with sensitive prompt and response capture disabled.
+- OpenTelemetry exports both the MEAI source/meter and ASP.NET Core request spans to the console.
+- Response middleware increments the one custom metric, `ai.responses.truncated`, only when `FinishReason` is `Length`.
+- A `[CUSTOM METRIC]` warning makes each increment immediately visible during the live demo.
+- One deterministic truncated-response request supplies latency, fake token usage, a length finish reason, and the custom metric at no provider cost.
 
 ## Run
 
@@ -18,41 +16,18 @@ The GenAI semantic conventions are evolving. The custom meter uses low-cardinali
 dotnet run --project AIEndpointObservability
 ```
 
-```powershell
-Invoke-RestMethod https://localhost:49391/chat?scenario=success `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body '{"message":"Explain why AI endpoint telemetry needs token usage."}' `
-  -SkipCertificateCheck
+In Scalar, send a prompt longer than 20 characters, for example:
 
+```text
+Explain why AI endpoint observability matters in production.
 ```
 
-Observe the completed HTTP and GenAI spans, the structured completion log, and the periodically exported `ai.*` metrics.
+The response has `finish_reason: length`. The warning appears immediately, while the next periodic metric export shows the updated cumulative value:
 
-## Deterministic outcomes
-
-Use the same body with these URLs:
-
-```powershell
-# Provider success with fake token usage
-Invoke-RestMethod 'https://localhost:49391/chat?scenario=success' -Method Post -ContentType application/json -Body '{"message":"Explain AI telemetry."}' -SkipCertificateCheck
-
-# Stable provider_unavailable error metric and failed span
-Invoke-RestMethod 'https://localhost:49391/chat?scenario=error' -Method Post -ContentType application/json -Body '{"message":"Explain AI telemetry."}' -SkipCertificateCheck
-
-# Successful degraded response and fallback.tier=secondary
-Invoke-RestMethod 'https://localhost:49391/chat?scenario=fallback' -Method Post -ContentType application/json -Body '{"message":"Explain AI telemetry."}' -SkipCertificateCheck
+```text
+[WRN] [CUSTOM METRIC] ai.responses.truncated +1 | response reached the output limit
+Metric Name: ai.responses.truncated
+Value: 1
 ```
 
-Caller cancellation records request duration and a cancellation log, but it does not increment `ai.requests.errors` because the provider did not fail.
-
-## OTLP export
-
-Console export is always enabled for the classroom demonstration. To also send traces and metrics to an OpenTelemetry Collector or Aspire Dashboard, set the standard OTLP endpoint before starting the API:
-
-```powershell
-$env:OTEL_EXPORTER_OTLP_ENDPOINT = 'http://localhost:4317'
-dotnet run --project AIEndpointObservability
-```
-
-The collector or dashboard owns storage and visualization. The API remains configured through standard OpenTelemetry environment variables rather than a vendor-specific SDK.
+Send `Explain` to contrast the behavior. Its response has `finish_reason: stop` and does not increment the metric.

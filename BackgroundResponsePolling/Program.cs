@@ -10,6 +10,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
+// OpenAIClient
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
@@ -57,6 +58,7 @@ app.MapPost("/background", async Task<IResult> (
 
   // Store the initial text and continuation token when the provider returns one.
   responses[id] = new(response.ContinuationToken, response.Text);
+
   if (response.ContinuationToken is not null)
   {
     Log.Information("[CONTINUATION SAVED] Initial provider continuation retained");
@@ -88,14 +90,15 @@ app.MapGet("/background/{id}", async Task<IResult> (
     return TypedResults.NotFound();
   }
 
-  // Advance the same provider response from its retained continuation token; do not submit again.
   if (pollingResponse.ContinuationToken is not null)
   {
+    // The provider may return a new continuation token or a completed response.
     ChatResponse response = await chatClient.GetResponseAsync(
       [],
       new() { ContinuationToken = pollingResponse.ContinuationToken },
       cancellationToken);
 
+    // Update the stored text and continuation token atomically to avoid race conditions.   
     responses.TryUpdate(id, pollingResponse with { ContinuationToken = response.ContinuationToken, Text = response.Text }, pollingResponse);
     if (!responses.TryGetValue(id, out pollingResponse))
     {

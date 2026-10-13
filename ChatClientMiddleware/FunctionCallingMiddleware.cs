@@ -5,31 +5,20 @@ namespace ChatClientMiddleware;
 
 public static class FunctionCallingMiddleware
 {
-  public const string ApprovalRequiredMessage = "Approve the announcement before publishing.";
+  private const string AllowedDomainSuffix = ".org";
 
-  public static async ValueTask<object?> EnforceApprovalAsync(
+  public static async ValueTask<object?> RestrictSendEmailAsync(
     FunctionInvocationContext context,
     CancellationToken cancellationToken)
   {
-    string name = context.Function.Name;
-    if (name == nameof(AnnouncementTools.Publish) && !HasApproval(context))
+    string recipient = context.Arguments["recipient"]!.ToString()!;
+    if (!recipient.EndsWith(AllowedDomainSuffix, StringComparison.OrdinalIgnoreCase))
     {
-      Log.Warning("[MIDDLEWARE: FUNCTION CALLING] Tool call \"Publish\" denied: prior \"Approve\" not found");
-      throw new InvalidOperationException(ApprovalRequiredMessage);
+      Log.Warning($"[MIDDLEWARE: FUNCTION CALLING] SendEmail blocked because the recipient is not in a {AllowedDomainSuffix} domain");
+      return $"Email not sent: the recipient must use a {AllowedDomainSuffix} domain.";
     }
 
-    if (name == nameof(AnnouncementTools.Publish))
-    {
-      Log.Information("[MIDDLEWARE: FUNCTION CALLING] Tool call \"Publish\" allowed: prior \"Approve\" found");
-    }
-
-    object? result = await context.Function.InvokeAsync(context.Arguments, cancellationToken);
-    Log.Information("[TOOL RESPONSE] \"{Tool}\": \"{Result}\"", name, result);
-    return result;
+    Log.Information($"[MIDDLEWARE: FUNCTION CALLING] SendEmail allowed for a {AllowedDomainSuffix} recipient domain");
+    return await context.Function.InvokeAsync(context.Arguments, cancellationToken);
   }
-
-  private static bool HasApproval(FunctionInvocationContext context) =>
-    context.Messages.Any(message => message.Role == ChatRole.Assistant
-      && message.Contents.OfType<FunctionCallContent>()
-        .Any(call => call.Name == nameof(AnnouncementTools.Approve)));
 }

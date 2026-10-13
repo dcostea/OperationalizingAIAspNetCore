@@ -33,6 +33,7 @@
     <ProjectReference Include="..\RagContextControl\RagContextControl.csproj" />
     <ProjectReference Include="..\NoResiliency\NoResiliency.csproj" />
     <ProjectReference Include="..\RateLimiting\RateLimiting.csproj" />
+    <ProjectReference Include="..\ScalingAndDeployment\ScalingAndDeployment.csproj" />
     <ProjectReference Include="..\ResiliencyMiddleware\ResiliencyMiddleware.csproj" />
     <ProjectReference Include="..\ResponseStreaming\ResponseStreaming.csproj" />
     <ProjectReference Include="..\SemanticResponseCache\SemanticResponseCache.csproj" />

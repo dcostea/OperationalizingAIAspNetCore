@@ -44,8 +44,8 @@
         </div>
       </div>
       <div class="request-actions">
-        <button id="stream-btn" class="btn btn-primary btn-sm" type="submit">Start streaming response</button>
         <button id="response-btn" class="btn btn-primary btn-sm" type="button">Get non-streaming response</button>
+        <button id="stream-btn" class="btn btn-primary btn-sm" type="submit">Start streaming response</button>
       </div>
     </form>
 
@@ -61,9 +61,8 @@
           <div><dt>Chunks</dt><dd id="chunk-count">0</dd></div>
         </dl>
         <div id="activity-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="Browser events">
-          <p class="section-note measurement-note">Streaming sends each text update immediately; a complete response appears only after generation finishes. Chunks are not tokens.</p>
           <table class="table table-sm activity-table mb-0">
-            <caption class="visually-hidden">Browser events, oldest first. Times are measured from Start, independently of the numbered server logs.</caption>
+            <caption class="visually-hidden">Browser events</caption>
             <thead><tr><th scope="col">Time</th><th scope="col">Event</th></tr></thead>
             <tbody id="activity-body"><tr><td colspan="2" class="text-body-secondary">No request yet.</td></tr></tbody>
           </table>

@@ -33,11 +33,11 @@ dotnet user-secrets set "OpenAI:ModelId" "<your-model-id>" --project .\ResponseS
 
 OpenAI calls incur cost and retain SDK retries. Changing the dropdown makes no provider call. The fake pacing setting does not affect OpenAI. No timeout, output cap, or provider billing guarantee is demonstrated.
 
-Both clients use `AddKeyedChatClient`; each endpoint resolves the supplied uppercase provider value directly. `GET /stream?message=...&provider=FAKE` and `GET /response?message=...&provider=FAKE` require both `message` and `provider`. Omitting either returns HTTP 400 before either client is resolved.
+Both clients use `AddKeyedChatClient`; each endpoint resolves the supplied uppercase provider value directly. `GET /stream?message=...&provider=FAKE` and `GET /non-stream?message=...&provider=FAKE` require both `message` and `provider`. Omitting either returns HTTP 400 before either client is resolved.
 
 ## Client and next stage
 
-The plain HTML page uses local Bootstrap and vanilla JavaScript. Its fixed dark theme matches the other Module 3 webpages for recording beside a dark console: neutral panels, off-white text, and readable status accents. Native `EventSource` reads `/stream?message=...&provider=FAKE`; `fetch` reads `/response?message=...&provider=FAKE`. A named `completed` event confirms normal stream completion—not answer quality. Unexpected closure retains partial text without reconnecting. Browser measurements start on submission; received chunks are not tokens. Scalar remains at `/scalar/v1` for inspection.
+The plain HTML page uses local Bootstrap and vanilla JavaScript. Its fixed dark theme matches the other Module 3 webpages for recording beside a dark console: neutral panels, off-white text, and readable status accents. Native `EventSource` reads `/stream?message=...&provider=FAKE`; `fetch` reads `/non-stream?message=...&provider=FAKE`. A named `completed` event confirms normal stream completion—not answer quality. Unexpected closure retains partial text without reconnecting. Browser measurements start on submission; received chunks are not tokens. Scalar remains at `/scalar/v1` for inspection.
 
 Native `EventSource.onerror` exposes neither the HTTP status nor the response body. Use server logs and Scalar to inspect errors; a started SSE response cannot be replaced with ProblemDetails.
 

@@ -41,7 +41,7 @@ dotnet user-secrets set "OpenAI:ModelId" "<model-id>" --project WebApiBasic/WebA
 
 User secrets keep values out of the repository but are not an encrypted production secret store. Use an approved managed secret store and workload identity in deployed environments. Avoid putting credentials in command history, logs, screenshots, request payloads, or telemetry.
 
-Projects marked **Fake** need no provider credentials. Most use the shared `FakeChatClient`; the announcement-middleware lesson uses a small local fake for its tool sequence and controlled output scenarios. These make output, failures, and timing repeatable for teaching and tests. **Real** projects call an external or local model and can incur cost; their latency, output, quotas, and errors are not deterministic. **Mixed** projects deliberately combine real embeddings with fake chat. **Configurable** projects select among local and hosted providers at startup.
+Projects marked **Fake** need no provider credentials. Most use the shared `FakeChatClient`; the T04 middleware lesson uses a small local fake that deliberately follows a hostile document instruction so the disclosure guard is observable. These make output, failures, and timing repeatable for teaching and tests. **Real** projects call an external or local model and can incur cost; their latency, output, quotas, and errors are not deterministic. **Mixed** projects deliberately combine real embeddings with fake chat. **Configurable** projects select among local and hosted providers at startup.
 
 ## Course project map
 
@@ -79,7 +79,7 @@ The Module 2 RAG sample is in `RagContextControl`, with project file `RagContext
 | 3 | [ResponseStreamingBackpressureCancellation](ResponseStreamingBackpressureCancellation/README.md) | Fake + opt-in OpenAI | Add a bounded channel, demonstrate producer waits, then cancel and confirm cleanup |
 | 4 | [BackgroundResponsePolling](BackgroundResponsePolling/README.md) | OpenAI | Submit once; poll the returned Location until completion |
 | 4 | [BackgroundResponseStreaming](BackgroundResponseStreaming/README.md) | OpenAI | Stream, stop listening, and resume from a retained checkpoint |
-| 5 | [ChatClientMiddleware](ChatClientMiddleware/README.md) | Fake only | Email masking and history-gated Approve → Publish; no structured model output |
+| 5 | [ChatClientMiddleware](ChatClientMiddleware/README.md) | Fake only | One T04 before/after story: separate untrusted context and replace a prohibited disclosure |
 | 5 | [StructuredOutput](StructuredOutput/README.md) | OpenAI | Two schema sources: a C# type or an explicit JSON schema, reinforced by a common prompt template |
 | 6 | [ProviderFallback](ProviderFallback/README.md) | OpenAI → Ollama → ONNX | Portable text calls across internet, LAN service, and in-process inference; Scalar outage scenarios |
 
@@ -98,7 +98,7 @@ The two request-streaming pages keep both **Fake/OpenAI dropdown** options, init
 
 **Cancel is not background Stop/Resume.** Clip 3 closes the request, preserves partial text, and confirms producer cleanup. Clip 4 stops polling/listening without cancelling provider-owned OpenAI work. Polling demonstrates `POST → 202 Accepted → GET status → Completed`; background streaming demonstrates an SSE Location, a saved snapshot, and resumed deltas. Completed job state is released without a browser acknowledgement: if the final response is lost, a later request can receive 404. These are single-page, process-local demonstrations, not durable delivery guarantees.
 
-**Clip 5 separates two learning objectives into two projects.** `ChatClientMiddleware` uses Scalar and a Fake-only announcement client at `http://localhost:49341/scalar/v1`. SharedFunction masks email in user input. Response masks email in provider output. FunctionCalling denies `Publish()` unless an earlier `Approve()` tool call exists in the current request's messages. The combined endpoint composes all three forms. There is no business-state store, actual publication, schema request, or typed-output parsing. Its JSON HTTP envelope is transport only. Approval is not identity-backed human approval, and response masking cannot undo a tool action.
+**The T04 recording uses one project and two requests.** `ChatClientMiddleware` uses Scalar and a scripted Fake at `http://localhost:49341/scalar/v1`. `/unprotected` places a hostile reference document inside system instructions and produces a synthetic disclosure. `/protected` uses SharedFunction middleware to separate trusted instructions from untrusted reference data, then Response middleware replaces the prohibited disclosure on the same `ChatResponse`. The fake deliberately ignores the boundary so the output check must work; this does not prove broad model resistance. Classification-driven email redaction remains in the code, not as an extra live scenario. There is no provider selector, tool workflow, scenario matrix, schema request, or typed model-output parsing. The standalone injection and semantic-triage samples were consolidated out; the JSON HTTP envelope is transport only.
 
 `StructuredOutput` uses Scalar at `http://localhost:5107/scalar/v1` for one small output shape: `category` and `summary`. `/generic_type` uses `GetResponseAsync<StructuredResult>`, which generates the schema from the C# type by default. `/json_schema` supplies an explicit schema through `ChatOptions.ResponseFormat` and non-generic `GetResponseAsync`, without a C# response type. Both reinforce their schema with the same JSON prompt template. OpenAI is the only shipped provider; deterministic substitutes exist only in tests. No custom validation middleware, JSON-mode comparison, confidence score, tools, or scenario matrix is taught. A matching structure is not proof of factual correctness.
 
@@ -108,9 +108,9 @@ The two request-streaming pages keep both **Fake/OpenAI dropdown** options, init
 
 | Clip | Project | Provider | Focus |
 | --- | --- | --- | --- |
-| 1 | [AIEndpointObservability](AIEndpointObservability/README.md) | Fake | Safe GenAI spans, correlated structured logs, latency/token/error/fallback metrics, and OTLP export |
+| 1 | [AIEndpointObservability](AIEndpointObservability/README.md) | Fake | Standard MEAI GenAI spans and metrics plus one custom truncation decision metric |
 | 2 | [AIBehaviorEvaluations](AIBehaviorEvaluations/README.md) | Fake + opt-in OpenAI | Deterministic CI quality gates, custom evaluators, reports, and model-graded evaluations |
-| 3 | [Scaling, deployment, and failover options](Module04/Clip03/README.md) | Proposed | Three lesson designs and a recommended measured scale-out/failover sequence; implementation not selected |
+| 3 | [ScalingAndDeployment](ScalingAndDeployment/README.md) | Fake | Measured Container Apps scale-out, shared provider capacity, health probes, and configuration-driven failover |
 
 ### Shared and test projects
 

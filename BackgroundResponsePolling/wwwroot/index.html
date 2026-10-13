@@ -37,8 +37,8 @@
       </div>
       <div class="request-actions">
         <button id="send-btn" class="btn btn-primary btn-sm" type="submit">Start background request</button>
-        <button id="stop-btn" class="btn btn-outline-secondary btn-sm" type="button" aria-describedby="polling-help" hidden>Stop polling</button>
-        <button id="resume-btn" class="btn btn-outline-secondary btn-sm" type="button" aria-describedby="polling-help" hidden>Resume polling</button>
+        <button id="stop-btn" class="btn btn-outline-secondary btn-sm" type="button" hidden>Stop polling</button>
+        <button id="resume-btn" class="btn btn-outline-secondary btn-sm" type="button" hidden>Resume polling</button>
       </div>
     </form>
 
@@ -66,14 +66,11 @@
           <div><dt id="count-label">Polls</dt><dd id="poll-count">0</dd></div>
         </dl>
         <div id="activity-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="HTTP activity log; scroll for earlier requests">
-          <p class="section-note measurement-note">Timings from Submit; elapsed includes pauses.</p>
-          <p id="delivery-help" class="section-note measurement-note">HTTP 200 + InProgress: successful check, not a completed answer.</p>
           <table class="table table-sm activity-table mb-0">
-            <caption class="visually-hidden">Requests for the current response, oldest first. Times are measured from submission. Latest requests appear automatically unless you scroll back.</caption>
+            <caption class="visually-hidden">Requests for the current response</caption>
             <thead><tr><th scope="col">Time</th><th scope="col">Request / response status</th><th scope="col">HTTP</th></tr></thead>
             <tbody id="activity-body"><tr><td colspan="3" class="text-body-secondary">No requests yet.</td></tr></tbody>
           </table>
-          <p id="polling-help" class="section-note panel-footnote">1 s between checks. Stop pauses future checks; an in-flight check may finish. It does not cancel the response.</p>
         </div>
       </section>
 

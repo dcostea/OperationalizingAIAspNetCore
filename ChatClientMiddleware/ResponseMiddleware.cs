@@ -1,10 +1,9 @@
 using Microsoft.Extensions.AI;
 using Serilog;
-using System.Text.RegularExpressions;
 
 namespace ChatClientMiddleware;
 
-public static partial class ResponseMiddleware
+public static class ResponseMiddleware
 {
   public static async Task<ChatResponse> SanitizeOutputAsync(
     IEnumerable<ChatMessage> messages,
@@ -13,7 +12,8 @@ public static partial class ResponseMiddleware
     CancellationToken cancellationToken)
   {
     ChatResponse response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
-    string sanitized = EmailAddress().Replace(response.Text, "[MASKED-EMAIL]");
+
+    string sanitized = EmailAddressRedactor.Redact(response.Text);
     if (sanitized != response.Text)
     {
       Log.Warning("[MIDDLEWARE: RESPONSE] Email address masked in provider output");
@@ -22,7 +22,4 @@ public static partial class ResponseMiddleware
 
     return response;
   }
-
-  [GeneratedRegex(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")]
-  private static partial Regex EmailAddress();
 }

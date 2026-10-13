@@ -174,12 +174,12 @@ public sealed class ResponseStreamingTests
   }
 
   [Fact]
-  public async Task Response_ExplicitFakeProviderReturnsCompleteAnswer()
+  public async Task NonStream_ExplicitFakeProviderReturnsCompleteAnswer()
   {
     await using StreamingFactory factory = new(apiKey: null, modelId: null);
     using HttpClient client = factory.CreateClient();
     using HttpResponseMessage response = await client.GetAsync(
-      "/response?message=complete%20answer&provider=FAKE", TestContext.Current.CancellationToken);
+      "/non-stream?message=complete%20answer&provider=FAKE", TestContext.Current.CancellationToken);
 
     Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>(

@@ -6,7 +6,6 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using Scalar.AspNetCore;
 using Serilog;
-using Serilog.Events;
 
 #pragma warning disable OPENAI001 // GetResponsesClient is experimental
 
@@ -14,6 +13,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
+// OpenAIClient
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
@@ -31,47 +31,18 @@ app.MapScalarApiReference();
 app.MapOpenApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.Use(async (httpContext, next) =>
-{
-  bool isBackgroundRequest =
-    httpContext.Request.Path.StartsWithSegments("/background");
-
-  if (isBackgroundRequest)
-  {
-    Log.Information("[HTTP REQUEST] {RequestMethod} {RequestPath}",
-      httpContext.Request.Method,
-      httpContext.Request.Path);
-  }
-
-  try
-  {
-    await next(httpContext);
-  }
-  finally
-  {
-    if (isBackgroundRequest)
-    {
-      Console.WriteLine("---");
-    }
-  }
-});
-app.UseSerilogRequestLogging(options =>
-{
-  options.MessageTemplate =
-    "[HTTP RESPONSE] {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
-  options.GetLevel = (httpContext, _, _) =>
-    httpContext.Request.Path.StartsWithSegments("/background")
-      ? LogEventLevel.Information
-      : LogEventLevel.Verbose;
-});
 
 app.MapPost("/background", async Task<IResult> (
   string message,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST] POST /background");
+
   if (string.IsNullOrWhiteSpace(message))
   {
+    Log.Information("[HTTP RESPONSE] POST /background — 400 Bad Request");
     return TypedResults.Problem(
       statusCode: StatusCodes.Status400BadRequest,
       title: "A non-empty message is required.");
@@ -88,6 +59,7 @@ app.MapPost("/background", async Task<IResult> (
     : "[ACCEPTED] Background work continues; stream from {StreamUrl}",
     streamUrl);
 
+  Log.Information("[HTTP RESPONSE] POST /background — 202 Accepted");
   return TypedResults.Accepted(streamUrl, new { id });
 })
   .Produces(StatusCodes.Status202Accepted)
@@ -99,12 +71,17 @@ app.MapGet("/background/{id}/stream", IResult (
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
+  Console.WriteLine("---");
+  Log.Information("[HTTP REQUEST] GET /background/{Id}/stream", id);
+
   if (!responses.TryGetValue(id, out StreamingResponse? response))
   {
+    Log.Information("[HTTP RESPONSE] GET /background/{Id}/stream — 404 Not Found", id);
     return TypedResults.NotFound();
   }
 
   ResumableResponseStream responseStream = new(response, updated => responses[id] = updated);
+  Log.Information("[HTTP RESPONSE] GET /background/{Id}/stream — 200 OK — SSE started", id);
   return TypedResults.ServerSentEvents(
     StreamResponseAsync(id, responseStream, chatClient, cancellationToken));
 })

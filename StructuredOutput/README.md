@@ -64,6 +64,6 @@ It is a JSON **object**, not a string containing JSON. Actual wording depends on
 
 Use Scalar to submit both calls. `SharedBehavior.Tests\StructuredOutputTests.cs` uses substitutes only in its test host. It covers both schema sources and prompts, normal JSON objects, Scalar/OpenAPI, and forwarding the caller's message. No tests call OpenAI.
 
-Structured output constrains response shape; it does not prove factual correctness or the semantic quality of a summary. This is non-streaming and adds no retries, provider failover, input filtering, custom output validation, or tool authorization. The separate `ChatClientMiddleware` sample introduces middleware forms using plain-text responses.
+Structured output constrains response shape; it does not prove factual correctness or the semantic quality of a summary. This is non-streaming and adds no retries, provider failover, input filtering, custom output validation, or tool authorization. The separate `ChatClientMiddleware` sample currently demonstrates email sanitization and tool authorization; it does not yet demonstrate a trusted/untrusted context boundary for prompt-injection defense.
 
 References: [Microsoft.Extensions.AI structured output](https://learn.microsoft.com/dotnet/ai/quickstarts/structured-output) and [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs).

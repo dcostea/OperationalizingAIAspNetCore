@@ -189,17 +189,28 @@ public sealed class FakeChatClientTests
     Assert.False(exception.Data.Contains(FakeClientResultException.ErrorCodeDataKey));
   }
 
-  [Fact]
-  public async Task TruncatedResponse_IsSuccessfulWithLengthFinishReason()
+  public static TheoryData<string, ChatFinishReason, string> TruncationCases => new()
+  {
+    { "longer than five", ChatFinishReason.Length, "longe" },
+    { "short", ChatFinishReason.Stop, "short" }
+  };
+
+  [Theory]
+  [MemberData(nameof(TruncationCases))]
+  public async Task TruncatedResponse_ReportsWhetherOutputWasActuallyTruncated(
+    string prompt,
+    ChatFinishReason expectedFinishReason,
+    string expectedText)
   {
     FakeChatClient client = new(new FakeChatClientOptions(
       Scenario: FakeChatClientScenario.TruncatedResponse,
       TruncatedResponseCharacterLimit: 5));
 
-    ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "hello")], cancellationToken: TestContext.Current.CancellationToken);
+    ChatResponse response = await client.GetResponseAsync(
+      [new(ChatRole.User, prompt)], cancellationToken: TestContext.Current.CancellationToken);
 
-    Assert.Equal(ChatFinishReason.Length, response.FinishReason);
-    Assert.Equal(5, response.Text.Length);
+    Assert.Equal(expectedFinishReason, response.FinishReason);
+    Assert.Equal(expectedText, response.Text);
   }
 
   [Fact]

@@ -26,8 +26,6 @@ public static class BoundedChatStream
     // Stopping the SSE consumer must also stop the provider producer.
     using CancellationTokenSource stopProducer =
       CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-    using CancellationTokenRegistration cancellationRegistration = cancellationToken.Register(() =>
-      Log.Information("[STREAM] CANCEL REQUESTED — request aborted"));
 
     // Producer: read provider updates and write them into the bounded channel.
     Task producerTask = ProduceToChannelAsync(
@@ -40,8 +38,9 @@ public static class BoundedChatStream
       await foreach (string chunk in channel.Reader.ReadAllAsync(cancellationToken))
       {
         Log.Information("[CHANNEL READ]  {Occupancy:l}",
-          ChannelOccupancy(channel.Reader, options.ChannelCapacity));
+          FormatChannelOccupancy(channel.Reader, options.ChannelCapacity));
 
+        // Simulate a slow consumer to demonstrate backpressure.
         if (slowConsumer)
         {
           await Task.Delay(options.SlowConsumerDelayMs, cancellationToken)
@@ -58,11 +57,12 @@ public static class BoundedChatStream
       if (cancellationToken.IsCancellationRequested) yield break;
 
       Log.Information("[STREAM] COMPLETED — {Chunks} chunks", chunksSent);
+
       yield return new SseItem<string>(string.Empty, eventType: "completed");
     }
     finally
     {
-      // Stop early production, then wait for its cleanup before ending the request.
+      // Stop the producer if the consumer is cancelled or completed.
       await stopProducer.CancelAsync();
       await producerTask;
 
@@ -81,44 +81,47 @@ public static class BoundedChatStream
     CancellationToken cancellationToken)
   {
     int waitNumber = 0;
+    Exception? completionError = null;
     try
     {
+      // Read the provider updates and write them into the bounded channel.
       await foreach (ChatResponseUpdate update in chatClient.GetStreamingResponseAsync(
         [new(ChatRole.User, message)], cancellationToken: cancellationToken))
       {
         if (string.IsNullOrEmpty(update.Text)) continue;
 
+        // Write the update to the channel; if the channel is full, this will wait until space is available.
         if (channel.Writer.TryWrite(update.Text))
         {
           Log.Information("[CHANNEL WRITE] {Occupancy:l}",
-            ChannelOccupancy(channel.Reader, channelCapacity));
+            FormatChannelOccupancy(channel.Reader, channelCapacity));
           continue;
         }
 
         waitNumber++;
         Log.Information("[BACKPRESSURE wait #{Wait}] PAUSED {Occupancy:l}",
-          waitNumber, ChannelOccupancy(channel.Reader, channelCapacity));
+          waitNumber, FormatChannelOccupancy(channel.Reader, channelCapacity));
 
         // Waiting here is backpressure: provider enumeration cannot advance until capacity is free.
         await channel.Writer.WriteAsync(update.Text, cancellationToken);
 
         Log.Information("[BACKPRESSURE wait #{Wait}] RESUMED {Occupancy:l} — waiting chunk entered",
-          waitNumber, ChannelOccupancy(channel.Reader, channelCapacity));
+          waitNumber, FormatChannelOccupancy(channel.Reader, channelCapacity));
       }
-
-      channel.Writer.TryComplete();
-    }
-    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-    {
-      channel.Writer.TryComplete();
     }
     catch (Exception exception)
     {
-      channel.Writer.TryComplete(exception);
+      completionError = exception is OperationCanceledException && cancellationToken.IsCancellationRequested
+        ? null
+        : exception;
+    }
+    finally
+    {
+      channel.Writer.TryComplete(completionError);
     }
   }
 
-  private static string ChannelOccupancy(ChannelReader<string> reader, int capacity)
+  private static string FormatChannelOccupancy(ChannelReader<string> reader, int capacity)
   {
     int used = reader.Count;
     return $"[{new string('█', used)}{new string('░', capacity - used)}] {used}/{capacity}";

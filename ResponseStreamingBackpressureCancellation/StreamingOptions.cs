@@ -1,7 +1,5 @@
 namespace ResponseStreamingBackpressureCancellation;
 
-public sealed class StreamingOptions
-{
-  public int ChannelCapacity { get; set; }
-  public int SlowConsumerDelayMs { get; set; }
-}
+public sealed record StreamingOptions(
+  int ChannelCapacity, 
+  int SlowConsumerDelayMs);

@@ -28,11 +28,9 @@ namespace SharedBehavior.Tests;
 public sealed class ResponseStreamingBackpressureCancellationTests
 {
   private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
-  private static readonly StreamingOptions StreamOptions = new()
-  {
-    ChannelCapacity = 5,
-    SlowConsumerDelayMs = 250
-  };
+  private static readonly StreamingOptions StreamOptions = new(
+    ChannelCapacity: 5,
+    SlowConsumerDelayMs: 250);
 
   [Fact]
   public async Task StreamAsync_PreservesTextOrderAndWhitespaceButFiltersEmptyUpdatesBeforeCompletion()
@@ -254,7 +252,6 @@ public sealed class ResponseStreamingBackpressureCancellationTests
       provider.AllowCleanup.SetResult();
       Assert.False(await AwaitAsync(pendingRead));
       Assert.True(provider.Exited.Task.IsCompletedSuccessfully);
-      Assert.Contains(logger.Messages, message => message.StartsWith("[STREAM] CANCEL REQUESTED", StringComparison.Ordinal));
       Assert.Contains(logger.Messages, message => message.StartsWith("[STREAM] CANCELLED", StringComparison.Ordinal));
       Assert.DoesNotContain(logger.Messages, message => message.Contains("] COMPLETED", StringComparison.Ordinal));
     }

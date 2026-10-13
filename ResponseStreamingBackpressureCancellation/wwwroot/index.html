@@ -45,9 +45,9 @@
       </div>
       <div class="request-actions">
         <button id="stream-btn" class="btn btn-primary btn-sm" type="submit">Start streaming</button>
-        <button id="cancel-btn" class="btn btn-outline-secondary btn-sm" type="button" aria-describedby="cancellation-help" disabled>Cancel stream</button>
+        <button id="cancel-btn" class="btn btn-outline-secondary btn-sm" type="button" disabled>Cancel stream</button>
         <label for="slowConsumer" class="form-check form-switch consumer-switch">
-          <input id="slowConsumer" name="slowConsumer" class="form-check-input" type="checkbox" role="switch" aria-describedby="consumer-help" />
+          <input id="slowConsumer" name="slowConsumer" class="form-check-input" type="checkbox" role="switch" />
           <span>Slow server-side consumer</span>
         </label>
       </div>
@@ -65,13 +65,11 @@
           <div><dt>Chunks</dt><dd id="chunk-count">0</dd></div>
         </dl>
         <div id="activity-scroll" class="panel-scroll" tabindex="0" role="region" aria-label="Browser events">
-          <p id="consumer-help" class="section-note measurement-note">Provider → bounded channel → HTTP response. Enable the slow consumer, then confirm producer waits in numbered <code>BACKPRESSURE</code> logs. Timings start at Start; chunks are not tokens.</p>
           <table class="table table-sm activity-table mb-0">
-            <caption class="visually-hidden">Browser events, oldest first. Times are measured from Start, independently of the numbered server logs.</caption>
+            <caption class="visually-hidden">Browser events</caption>
             <thead><tr><th scope="col">Time</th><th scope="col">Event</th></tr></thead>
             <tbody id="activity-body"><tr><td colspan="2" class="text-body-secondary">No request yet.</td></tr></tbody>
           </table>
-          <p id="cancellation-help" class="section-note panel-footnote">Cancel closes this connection. Server logs confirm request cancellation and producer cleanup.</p>
         </div>
       </section>
 

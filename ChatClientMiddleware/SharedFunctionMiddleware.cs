@@ -1,10 +1,9 @@
 using Microsoft.Extensions.AI;
 using Serilog;
-using System.Text.RegularExpressions;
 
 namespace ChatClientMiddleware;
 
-public static partial class SharedFunctionMiddleware
+public static class SharedFunctionMiddleware
 {
   public static async Task SanitizeInputAsync(
     IEnumerable<ChatMessage> messages,
@@ -12,29 +11,16 @@ public static partial class SharedFunctionMiddleware
     Func<IEnumerable<ChatMessage>, ChatOptions?, CancellationToken, Task> next,
     CancellationToken cancellationToken)
   {
-    bool masked = false;
-    IEnumerable<ChatMessage> sanitized = messages.Select(message =>
-    {
-      if (message.Role != ChatRole.User) return message;
+    cancellationToken.ThrowIfCancellationRequested();
+    ChatMessage userMessage = messages.Last(message => message.Role == ChatRole.User);
+    string sanitizedText = EmailAddressRedactor.Redact(userMessage.Text ?? "");
 
-      string text = message.Text ?? "";
-      string sanitizedText = EmailAddress().Replace(text, "[MASKED-EMAIL]");
-      if (sanitizedText != text)
-      {
-        masked = true;
-      }
-
-      return new ChatMessage(ChatRole.User, sanitizedText);
-    }).ToList();
-
-    if (masked)
+    if (sanitizedText != userMessage.Text)
     {
       Log.Information("[MIDDLEWARE: SHARED FUNCTION] Email address masked in user input");
+      userMessage.Contents = [new TextContent(sanitizedText)];
     }
 
-    await next(sanitized, options, cancellationToken);
+    await next(messages, options, cancellationToken);
   }
-
-  [GeneratedRegex(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")]
-  private static partial Regex EmailAddress();
 }

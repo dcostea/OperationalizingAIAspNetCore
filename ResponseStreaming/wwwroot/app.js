@@ -208,7 +208,7 @@ async function getCompleteResponse() {
 
   const query = new URLSearchParams({ message: prompt, provider });
   try {
-    const response = await fetch(`/response?${query}`);
+    const response = await fetch(`/non-stream?${query}`);
     if (!response.ok) throw new Error(`The server returned HTTP ${response.status}.`);
     const result = await response.json();
     if (result.answer) {

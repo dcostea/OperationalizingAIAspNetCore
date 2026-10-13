@@ -1,13 +1,12 @@
 using FakeChatClientTool;
 using AIEndpointObservability;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
-using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Scalar.AspNetCore;
 using Serilog;
+using System.Diagnostics.Metrics;
 
 const string GenAiSourceName = "OperationalizingAIAspNetCore.GenAI";
 
@@ -15,22 +14,16 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-OpenTelemetryBuilder openTelemetry = builder.Services.AddOpenTelemetry()
+builder.Services.AddOpenTelemetry()
   .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
   .WithTracing(tracing => tracing
-    .AddAspNetCoreInstrumentation(options =>
-      options.Filter = context => !context.Request.Path.StartsWithSegments("/health"))
+    .AddAspNetCoreInstrumentation()
     .AddSource(GenAiSourceName)
     .AddConsoleExporter())
   .WithMetrics(metrics => metrics
-    .AddAspNetCoreInstrumentation()
-    .AddMeter(AiOperationalTelemetry.MeterName)
+    .AddMeter(GenAiSourceName)
+    .AddMeter(TruncatedResponseTracker.MeterName)
     .AddConsoleExporter());
-
-if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
-{
-  openTelemetry.UseOtlpExporter();
-}
 
 builder.Services.AddChatClient(services =>
 {
@@ -38,7 +31,14 @@ builder.Services.AddChatClient(services =>
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>()!;
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
-  Microsoft.Extensions.Logging.ILogger operationalLogger = loggerFactory.CreateLogger("AI.Operations");
+  IMeterFactory meterFactory = services.GetRequiredService<IMeterFactory>();
+
+  Counter<int> truncatedResponseCounter = meterFactory
+    .Create(TruncatedResponseTracker.MeterName)
+    .CreateCounter<int>(
+      TruncatedResponseTracker.MetricName,
+      description: "AI responses truncated by the output limit.");
+  TruncatedResponseTracker truncatedResponseTracker = new(truncatedResponseCounter);
 
   Log.Information("[CHAT CLIENT: FakeChatClient]");
 
@@ -48,16 +48,7 @@ builder.Services.AddChatClient(services =>
         loggerFactory,
         sourceName: GenAiSourceName,
         configure: telemetry => telemetry.EnableSensitiveData = false)
-      .Use((messages, chatOptions, innerClient, cancellationToken) =>
-        AiOperationalTelemetry.RecordAsync(
-          messages,
-          chatOptions,
-          innerClient,
-          operationalLogger,
-          "fake",
-          cancellationToken),
-        null)
-      .Use(ObservableDemoScenarioMiddleware.ApplyAsync, null)
+      .Use(truncatedResponseTracker.TrackAsync, null)
     .Build();
 });
 
@@ -70,29 +61,20 @@ app.MapOpenApi();
 
 app.MapPost("/chat", async (
   ChatDomain.ChatRequest request,
-  [FromQuery] string? scenario,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
-  string scenarioPrefix = scenario?.ToLowerInvariant() switch
-  {
-    "error" => "[DEMO:error] ",
-    "fallback" => "[DEMO:fallback] ",
-    _ => string.Empty
-  };
   ChatResponse response = await chatClient.GetResponseAsync(
-    [new ChatMessage(ChatRole.User, scenarioPrefix + request.Message)],
+    [new ChatMessage(ChatRole.User, request.Message)],
     cancellationToken: cancellationToken);
 
   return Results.Ok(new
   {
     answer = response.Text,
-    finish_reason = response.FinishReason,
-    fallback_tier = response.AdditionalProperties?["telemetry.fallback_tier"]
+    finish_reason = response.FinishReason
   });
 })
   .WithName("ObservedChat")
-  .WithSummary("Send a message to the observed chat client and receive a response.")
-  .WithDescription("Send a message to the observed chat client and receive a response. Use the 'scenario' query parameter to trigger demo scenarios (e.g., 'error' or 'fallback').");
+  .WithSummary("Send a message through the observed chat client.");
 
 app.Run();
