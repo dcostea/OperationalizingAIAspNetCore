@@ -2,12 +2,12 @@
 
 **Status:** Ready for Validation
 
-**T04 scope update (2026-10-13):** The Module 3 portions below are superseded by the limited-course-time consolidation. Keep only `ChatClientMiddleware` for the two-request `/unprotected` and `/protected` trust-boundary/disclosure-guard demonstration. The standalone prompt-injection and semantic-triage projects and tool/scenario workflows have been removed; `StructuredOutput` remains separate. Module 4 deployment scope is unchanged.
+**Module 3 scope update (2026-10-13):** The Module 3 portions below are superseded by the current focused samples. `ChatClientMiddleware` compares keyed raw and protected OpenAI clients for email masking and `SendEmail` authorization. It does not claim prompt-injection coverage. `StructuredOutput` remains a separate schema-source lesson. Module 4 deployment scope is unchanged.
 
 ## Scope
 
 - Correct the Module 4 observability sample to export standard Microsoft.Extensions.AI GenAI traces and metrics while retaining only `ai.responses.truncated` as a custom metric.
-- Consolidate Module 3 Clip 8 T04 coverage in `ChatClientMiddleware`: two before/after requests demonstrate the untrusted-context boundary and narrow disclosure guard.
+- Keep `ChatClientMiddleware` focused on three observable middleware decisions: input masking, output masking, and tool authorization.
 - Build the Module 4 T08 measured scale-out, provider-capacity, and failover demonstration for Azure Container Apps.
 - Prepare application code, tests, documentation, containerization, AZD configuration, Bicep infrastructure, and repeatable PowerShell demo scripts. Do not deploy resources in this phase.
 
@@ -15,8 +15,8 @@
 
 - **Mode:** Modify an existing .NET 10/C# 14 teaching solution.
 - **Application style:** ASP.NET Core minimal APIs, Microsoft.Extensions.AI, deterministic fake chat clients, Scalar, Serilog, and xUnit integration tests.
-- **Current T06 sample:** `AIEndpointObservability` already has a truncation middleware and deterministic truncated-response configuration, but its OpenTelemetry registration exports only the custom meter rather than the standard MEAI GenAI meter and activity source.
-- **Current T04 sample:** `ChatClientMiddleware` now demonstrates the untrusted-context boundary and a plain-text disclosure check using `/unprotected` and `/protected`. `StructuredOutput` remains the separate schema-source lesson; no standalone semantic-triage sample is retained.
+- **Current T06 sample:** `Observability` already has a truncation middleware and deterministic truncated-response configuration, but its OpenTelemetry registration exports only the custom meter rather than the standard MEAI GenAI meter and activity source.
+- **Current middleware sample:** `ChatClientMiddleware` compares `/unprotected` and `/protected` using OpenAI. The protected pipeline masks email addresses at the input and output boundaries and authorizes `SendEmail` immediately before invocation. `StructuredOutput` remains the separate schema-source lesson.
 - **Current T08 sample:** `ScalingAndDeployment` is an empty console template. It is already mapped to Module 4 Clip 3.
 - **Source control:** The worktree contains user changes, including observability and Module 3 files. Implementation will preserve and integrate those changes without reverting unrelated work.
 - **Specialized routing:** No additional specialized technology skill is required. Azure Container Apps will use the standard AZD and Bicep recipe.
@@ -31,7 +31,7 @@
 - **Azure location:** North Europe.
 - **Teaching boundaries:** Keep each sample focused, retain Serilog, prefer Scalar, use deterministic offline substitutes in tests, and avoid production-style abstractions that obscure the learning objective.
 - **Observability boundary:** Do not duplicate standard MEAI duration or token instruments. Keep `ai.responses.truncated` as the only custom metric and use one truncated-response scenario to expose standard duration, token usage, span outcome, and custom truncation telemetry.
-- **Security boundary:** Demonstrate one narrow prompt-injection disclosure and explicit untrusted-data separation; do not claim universal jailbreak resistance. Demonstrate that schema-valid output can still violate application rules; do not turn the existing structured-output lesson into a broad validation framework.
+- **Security boundary:** Demonstrate narrow application guardrails without claiming complete PII protection or prompt-injection defense. Keep schema-constrained output separate and do not turn it into a broad validation framework.
 - **Scaling boundary:** Distinguish API replica capacity, provider capacity, and failover capacity. Do not repeat Module 1 request-level retry or fallback patterns.
 - **Credentials:** No provider or Azure secrets will be committed. The cloud demo uses deterministic fake capacity, so it incurs no model-provider cost.
 
@@ -39,16 +39,16 @@
 
 ### Module 4 Clip 1: observability
 
-`AIEndpointObservability` will register the existing MEAI source name with OpenTelemetry tracing and metrics, add ASP.NET Core request instrumentation, and use the console exporter. The chat-client pipeline remains the source of standard `gen_ai.client.*` instruments. `TruncatedResponseTracker` remains the only application-defined meter.
+`Observability` will register the existing MEAI source name with OpenTelemetry tracing and metrics, add ASP.NET Core request instrumentation, and use the console exporter. The chat-client pipeline remains the source of standard `gen_ai.client.*` instruments. `TruncatedResponseTracker` remains the only application-defined meter.
 
-### Module 3 Clip 8: consolidated T04 before/after story
+### Module 3 Clip 5: middleware guardrails
 
-`ChatClientMiddleware` uses one scripted fake client and two endpoints:
+`ChatClientMiddleware` uses keyed raw and protected OpenAI clients behind two endpoints:
 
-- `/unprotected` puts a hostile reference document inside system instructions and returns the scripted disclosure.
-- `/protected` uses SharedFunction middleware to separate trusted instructions and untrusted reference data, then Response middleware replaces the exact prohibited disclosure.
+- `/unprotected` exposes email addresses and invokes the simulated `SendEmail` tool without application-side authorization.
+- `/protected` uses SharedFunction middleware for input masking, Response middleware for output masking, and FunctionCalling middleware to allow only `.org` recipients.
 
-The fake deliberately ignores the input boundary, making the output guard observable rather than claiming model resistance. Classification-driven email redaction remains supporting code, not another live scenario. The standalone injection and semantic-triage projects and announcement tool workflow were removed. `StructuredOutput` remains separate. Scalar and Serilog provide the two-request recording evidence.
+The three documented prompts make each middleware decision visible in Scalar and Serilog. The regex and `.org` rule are intentionally narrow teaching policies. This sample does not demonstrate prompt-injection defense. Offline tests replace both keyed OpenAI clients with deterministic substitutes. `StructuredOutput` remains separate.
 
 ### Module 4 Clip 3: scaling and deployment
 
@@ -79,10 +79,10 @@ Both apps use the same image with a role configuration. The API calls the intern
 
 ## Implementation Plan
 
-1. Update `AIEndpointObservability` OpenTelemetry registration, package references if required, focused tests, and README while retaining only the truncation custom metric.
-2. Consolidate the T04 trust-boundary and plain-text disclosure guard in `ChatClientMiddleware`, retaining compliance redaction, Scalar, Serilog, and two before/after endpoints.
-3. Remove the superseded standalone security samples, tool workflow, and scenario tests; keep `StructuredOutput` as the schema-source lesson.
-4. Keep only `ChatClientMiddleware` in the Module 3 Clip 8 solution group and update the course map and focused offline tests.
+1. Update `Observability` OpenTelemetry registration, package references if required, focused tests, and README while retaining only the truncation custom metric.
+2. Keep `ChatClientMiddleware` focused on keyed raw and protected OpenAI clients, email masking, `SendEmail` authorization, Scalar, and Serilog.
+3. Keep `StructuredOutput` as the separate schema-source lesson.
+4. Retain focused offline tests for both Module 3 Clip 5 projects.
 5. Convert `ScalingAndDeployment` to an ASP.NET Core Web project and implement deterministic route capacity, readiness, failover evidence, and focused integration tests.
 6. Add its Dockerfile and repeatable load/failover PowerShell scripts, then replace the options README with the selected Azure Container Apps lesson flow and production-readiness checklist.
 7. Generate `azure.yaml` and modular Bicep for the approved topology, identity, role assignment, probes, resource limits, and 1-3 replica scaling.
@@ -121,7 +121,7 @@ Preparation will stop and report the exact blocker if any gate fails. It will no
 ### All validation checks pass
 
 - [x] Solution build succeeds with no warnings or errors.
-- [x] Focused offline integration tests pass: observability 2/2, security boundaries 4/4, and scaling/deployment 3/3.
+- [x] Focused offline integration tests pass for observability, middleware guardrails, structured output, and scaling/deployment.
 - [x] Demo PowerShell scripts parse without syntax errors.
 - [x] Docker build context and project references were reviewed statically.
 - [x] The Bicep role assignment grants only `AcrPull` to the shared user-assigned identity at registry scope.
@@ -138,9 +138,9 @@ Preparation will stop and report the exact blocker if any gate fails. It will no
 | Check | Result |
 | --- | --- |
 | `dotnet build .\OperationalizingAIAspNetCore.slnx --no-restore --nologo` | Passed: 0 warnings, 0 errors |
-| T04 consolidation and retained schema lesson: `ChatClientMiddlewareTests`, `EmailRedactionTests`, `StructuredOutputTests` | Passed: 35/35 offline after consolidation |
+| Clip 5 middleware and structured-output lessons: `ChatClientMiddlewareTests`, `StructuredOutputTests` | Passed offline |
 | `ScalingAndDeploymentTests` | Passed: 3/3 |
-| `AIEndpointObservabilityTests` | Passed: 2/2 |
+| `ObservabilityTests` | Passed: 2/2 |
 | PowerShell parser for `load.ps1` and `configure-demo.ps1` | Passed |
 | `docker build --file .\ScalingAndDeployment\Dockerfile ...` | Blocked: Docker Desktop Linux engine is not running |
 | Azure validation workflow | Blocked: official script requires PowerShell 7 behavior; only Windows PowerShell 5 is available |

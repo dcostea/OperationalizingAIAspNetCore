@@ -37,7 +37,7 @@ public static class TokenBudgetExtensions
           string message =
             $"Estimated demand {estimatedTokens} tokens ({estimatedInputTokens} input + " +
             $"{estimatedOutputTokens} output) exceeds the {tokensPerWindow}-token API budget. Provider skipped.";
-          logger?.LogWarning("[API TOKEN BUDGET] REJECTED — {EstimatedTokens} > {TokensPerWindow}",
+          logger?.LogWarning("[TOKEN BUDGET] REJECTED — estimate {EstimatedTokens} > window budget {TokensPerWindow}; provider skipped",
             estimatedTokens, tokensPerWindow);
           throw new TokenBudgetRejectedException(message);
         }
@@ -50,18 +50,22 @@ public static class TokenBudgetExtensions
         {
           string message =
             $"Estimated demand {estimatedTokens} tokens ({estimatedInputTokens} input + " +
-            $"{estimatedOutputTokens} output) exceeds the remaining API budget ({remainingTokens}/{tokensPerWindow}). Provider skipped.";
+            $"{estimatedOutputTokens} output) exceeds the remaining API budget; only " +
+            $"{remainingTokens} of {tokensPerWindow} remain. Provider skipped.";
 
-          logger?.LogWarning("[API TOKEN BUDGET] REJECTED — {EstimatedTokens}; {RemainingTokens}/{TokensPerWindow} remain",
+          logger?.LogWarning("[TOKEN BUDGET] REJECTED — estimate {EstimatedTokens}, remaining {RemainingTokens}/{TokensPerWindow}; provider skipped",
             estimatedTokens, remainingTokens, tokensPerWindow);
           throw new TokenBudgetRejectedException(message);
         }
 
         logger?.LogInformation(
-          "[API TOKEN BUDGET] ADMITTED — {EstimatedTokens}; {RemainingTokens}/{TokensPerWindow} remain",
+          "[TOKEN BUDGET] ADMITTED — estimate {EstimatedTokens} ({EstimatedInputTokens} input + {EstimatedOutputTokens} output); remaining {RemainingTokens}/{TokensPerWindow}; window {WindowSeconds}s",
           estimatedTokens,
+          estimatedInputTokens,
+          estimatedOutputTokens,
           remainingTokens,
-          tokensPerWindow);
+          tokensPerWindow,
+          window.TotalSeconds);
 
         return await innerClient.GetResponseAsync(messageList, options, cancellationToken);
       },

@@ -1,0 +1,91 @@
+- generic [active] [ref=e1]:
+  - link "Skip to capacity demo" [ref=e2] [cursor=pointer]:
+    - /url: "#main"
+  - main [ref=e3]:
+    - generic [ref=e4]:
+      - generic [ref=e5]:
+        - paragraph [ref=e6]: Module 4 · Capacity lab
+        - heading "One API or three?" [level=1] [ref=e7]
+        - paragraph [ref=e8]: Watch the requests. Measure useful throughput. Decide if the target is met.
+      - link "Open Scalar" [ref=e9] [cursor=pointer]:
+        - /url: /scalar/v1
+    - generic [ref=e10]:
+      - group "Declare the workload and targets" [ref=e11]:
+        - generic [ref=e13]:
+          - generic [ref=e14]:
+            - generic [ref=e15]: Chat client
+            - combobox "Chat client" [ref=e16]:
+              - option "Fake · no cost" [selected]
+              - option "OpenAI · paid"
+          - generic [ref=e17]:
+            - generic [ref=e18]: Same prompt for every request
+            - textbox "Same prompt for every request" [ref=e19]: Explain API capacity in one sentence.
+          - generic [ref=e20]:
+            - generic [ref=e21]: Requests per run
+            - spinbutton "Requests per run" [ref=e22]: "30"
+          - generic [ref=e23]:
+            - generic [ref=e24]: Burst size
+            - spinbutton "Burst size" [ref=e25]: "3"
+          - generic [ref=e26]:
+            - generic [ref=e27]: Repeat runs
+            - spinbutton "Repeat runs" [ref=e28]: "3"
+          - generic [ref=e29]:
+            - generic [ref=e30]: Max p95 (ms)
+            - spinbutton "Max p95 (ms)" [ref=e31]: "600"
+          - generic [ref=e32]:
+            - generic [ref=e33]: Max API rejection (%)
+            - spinbutton "Max API rejection (%)" [ref=e34]: "5"
+        - paragraph [ref=e35]: Fake echoes the prompt after its configured delay. These targets are teaching assumptions, not production recommendations.
+        - group [ref=e36]:
+          - generic "Start the API replicas" [ref=e37] [cursor=pointer]
+      - generic [ref=e38]:
+        - button "Test one replica" [ref=e39] [cursor=pointer]
+        - button "Compare 1 vs 3" [ref=e40] [cursor=pointer]
+        - button "Stop test" [disabled]
+        - button "Download results" [disabled]
+    - region [ref=e41]:
+      - heading "Watch the current run" [level=2] [ref=e42]
+      - status [ref=e43]: Ready. Select a client and run a test. No provider is called when selection changes.
+      - paragraph [ref=e44]: Each square is one measured HTTP request. Pending means the browser is waiting—not that a server permit was acquired. The default API limit is one active chat call per replica.
+      - generic [ref=e45]:
+        - generic [ref=e46]: Pending
+        - generic [ref=e48]: 200 OK
+        - generic [ref=e50]: API 429
+        - generic [ref=e52]: OpenAI 429
+        - generic [ref=e54]: Other error
+      - generic [ref=e56]:
+        - generic [ref=e58]:
+          - heading "API 1" [level=3] [ref=e59]
+          - paragraph [ref=e60]: http://localhost:61384
+          - paragraph [ref=e61]: Not used in this configuration
+        - generic [ref=e63]:
+          - heading "API 2" [level=3] [ref=e64]
+          - paragraph [ref=e65]: http://localhost:61385
+          - paragraph [ref=e66]: Not used in this configuration
+        - generic [ref=e68]:
+          - heading "API 3" [level=3] [ref=e69]
+          - paragraph [ref=e70]: http://localhost:61386
+          - paragraph [ref=e71]: Not used in this configuration
+    - region [ref=e72]:
+      - generic [ref=e73]:
+        - heading "Measured results" [level=2] [ref=e74]
+        - generic [ref=e75]: No test yet
+      - paragraph [ref=e76]: Warmups excluded. OK/s and p50/p95 count successful responses only. Every run must pass; all provider, transport, and other failures prevent a pass.
+      - region "Per-run capacity measurements" [ref=e77]:
+        - table [ref=e78]:
+          - caption [ref=e79]: One row for each completed measured run
+          - rowgroup [ref=e80]:
+            - row [ref=e81]:
+              - columnheader "APIs" [ref=e82]
+              - columnheader "Run" [ref=e83]
+              - columnheader "OK" [ref=e84]
+              - columnheader "API 429" [ref=e85]
+              - columnheader "AI 429" [ref=e86]
+              - columnheader "Reject %" [ref=e87]
+              - columnheader "OK/s" [ref=e88]
+              - columnheader "p50 ms" [ref=e89]
+              - columnheader "p95 ms" [ref=e90]
+              - columnheader "Errors" [ref=e91]
+              - columnheader "Result" [ref=e92]
+          - rowgroup
+    - paragraph [ref=e93]: "Fake is a controlled illustration. OpenAI adds variable model/network latency and shared provider limits: three API replicas do not guarantee three times the throughput. Small samples are exploratory, not production sizing or quality evaluation. Browser scheduling also affects measurements."

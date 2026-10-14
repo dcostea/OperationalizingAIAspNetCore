@@ -1,0 +1,31 @@
+{
+  "profiles": {
+    "CapacityTesting": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "http://localhost:61384"
+    },
+    "Replica2": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Capacity__Replica": "api-2"
+      },
+      "applicationUrl": "http://localhost:61385"
+    },
+    "Replica3": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Capacity__Replica": "api-3"
+      },
+      "applicationUrl": "http://localhost:61386"
+    }
+  }
+}

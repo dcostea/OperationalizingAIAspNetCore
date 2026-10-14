@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "Observability": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:49391;http://localhost:49392"
+    }
+  }
+}

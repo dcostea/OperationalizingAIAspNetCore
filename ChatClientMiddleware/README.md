@@ -17,8 +17,9 @@ These controls support secure AI endpoints, but email masking is not a prompt-in
 ## Recording sequence
 
 ```powershell
-$env:OpenAI__ApiKey = "your-api-key"
-dotnet run --project .\ChatClientMiddleware
+dotnet user-secrets set "OpenAI:ApiKey" "<api-key>" --project .\ChatClientMiddleware
+dotnet user-secrets set "OpenAI:ModelId" "<model-id>" --project .\ChatClientMiddleware
+dotnet run --project .\ChatClientMiddleware --launch-profile http
 ```
 
 Open **http://localhost:49341/scalar/v1** beside the Serilog console. Send each suggested prompt to both endpoints:
@@ -38,7 +39,7 @@ The tool-call prompts spell out each address so input masking does not remove th
 3. `FunctionCallingMiddleware.cs`: checks `SendEmail` arguments immediately before invocation and blocks recipients outside `.org`.
 4. `EmailTools.cs`: defines the `AITool` and its observable but side-effect-free email simulation.
 5. `ResponseMiddleware.cs`: masks email addresses in assistant text on the same `ChatResponse`.
-6. `EmailAddress.cs`: locates illustrative email patterns and replaces each value with `[MASKED-EMAIL]`.
+6. `EmailAddressRedactor.cs`: locates illustrative email patterns and replaces each value with `[MASKED-EMAIL]`.
 
 ```text
 User text with email

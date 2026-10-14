@@ -55,13 +55,13 @@
   </Folder>
   <Folder Name="/Module04/" />
   <Folder Name="/Module04/Clip01/">
-    <Project Path="AIEndpointObservability/AIEndpointObservability.csproj" />
+    <Project Path="Observability/Observability.csproj" />
   </Folder>
   <Folder Name="/Module04/Clip02/">
-    <Project Path="AIBehaviorEvaluations/AIBehaviorEvaluations.csproj" />
+    <Project Path="Evaluations/Evaluations.csproj" />
   </Folder>
   <Folder Name="/Module04/Clip03/">
-    <Project Path="ScalingAndDeployment/ScalingAndDeployment.csproj" />
+    <Project Path="CapacityTesting/CapacityTesting.csproj" />
   </Folder>
   <Folder Name="/Shared/">
     <Project Path="ChatDomain/ChatDomain.csproj" />

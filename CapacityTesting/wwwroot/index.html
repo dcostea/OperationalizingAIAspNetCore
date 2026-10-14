@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#10151e" />
+  <title>Capacity lab — one API or three?</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="lib/bootstrap/bootstrap.min.css" />
+  <link rel="stylesheet" href="demo.css" />
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+<a href="#main" class="visually-hidden-focusable">Skip to capacity demo</a>
+<main id="main" class="capacity-app">
+  <header class="app-header">
+    <div class="app-title"><h1>One API or three?</h1><p class="text-info">Module 4 · Capacity lab</p></div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-sm btn-outline-secondary" type="button" data-dialog="guide-dialog">Demo guide</button>
+      <a class="btn btn-sm btn-outline-secondary" href="/scalar/v1" target="_blank" rel="noopener">Open Scalar</a>
+    </div>
+  </header>
+  <noscript><p class="alert alert-warning">Enable JavaScript to run the capacity test.</p></noscript>
+  <div class="dashboard">
+    <form id="settings" class="card card-body settings-panel" autocomplete="off">
+      <fieldset id="inputs">
+        <legend class="h5">Workload &amp; targets</legend>
+        <div class="row g-2">
+          <div class="col-12"><label class="form-label" for="message">Same prompt for every request</label>
+            <textarea id="message" name="message" class="form-control form-control-sm" rows="2" required maxlength="1000">Explain API capacity in one sentence.</textarea></div>
+          <div class="col-6"><label class="form-label" for="requests">Requests / run</label><input id="requests" name="requests" class="form-control form-control-sm" type="number" min="1" max="100" value="60" required /></div>
+          <div class="col-6"><label class="form-label" for="burst-size">Burst size</label><input id="burst-size" name="burstSize" class="form-control form-control-sm" type="number" min="1" max="6" value="3" required /></div>
+          <div class="col-6"><label class="form-label" for="max-concurrency">Concurrency / API</label><select id="max-concurrency" name="maxConcurrency" class="form-select form-select-sm"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></div>
+          <div class="col-6"><label class="form-label" for="p95">Max p95 (ms)</label><input id="p95" name="p95" class="form-control form-control-sm" type="number" min="1" max="30000" value="600" required /></div>
+          <div class="col-6"><label class="form-label" for="rejections">Max rejection (%)</label><input id="rejections" name="rejections" class="form-control form-control-sm" type="number" min="0" max="100" step="0.1" value="5" required /></div>
+        </div>
+        <p class="panel-note">Burst = requests sent together. Concurrency / API = calls admitted per replica. Fake chat client only—no provider cost.</p>
+      </fieldset>
+      <div class="actions">
+        <button id="single" class="btn btn-sm btn-primary" type="submit">Test 1 API</button>
+        <button id="triple" class="btn btn-sm btn-primary" type="button">Test 3 APIs</button>
+        <button id="clear-results" class="btn btn-sm btn-outline-secondary" type="button" disabled>Clear results</button>
+        <button id="stop" class="btn btn-sm btn-outline-danger" type="button" disabled>Stop test</button>
+      </div>
+      <p class="panel-note mb-0">Each test adds one result. Keep workload and targets unchanged to compare APIs.</p>
+    </form>
+    <div class="monitor">
+      <section class="card card-body source-panel" aria-labelledby="source-heading">
+        <div class="source-caption"><h2 id="source-heading">REQUESTS</h2><span id="source-count">60 left</span></div>
+        <div id="source-requests" class="requests" tabindex="0" role="group" aria-label="Requests not yet dispatched in this run"></div>
+      </section>
+      <section aria-labelledby="activity-heading" class="card card-body activity-panel">
+        <div class="section-heading activity-heading"><h2 id="activity-heading" class="h5">Request activity</h2><p id="status" role="status" aria-live="polite">Test 1 API works alone. Test 3 APIs needs all 3 profiles.</p></div>
+        <div class="legend"><span><i class="request unsent" aria-hidden="true"></i>Not sent</span><span><i class="request pending" aria-hidden="true"></i>Pending</span><span><i class="request success" aria-hidden="true"></i>200 OK</span><span><i class="request api429" aria-hidden="true"></i>Rejected / failed</span><span class="text-body-secondary">Pending ≠ server permits</span></div>
+        <div id="lanes" class="row g-2"></div>
+      </section>
+      <section class="card card-body results-panel" aria-labelledby="results-heading">
+        <div class="section-heading results-heading">
+          <div><h2 id="results-heading" class="h5">Measured results</h2><p id="result-workload" class="panel-note m-0">No completed runs</p></div>
+          <div class="d-flex gap-2">
+            <button id="result-details" class="btn btn-sm btn-outline-secondary" type="button" data-dialog="results-dialog" title="Targets, failure reasons, and serving replicas" disabled>Details</button>
+            <button id="answer-details" class="btn btn-sm btn-outline-secondary" type="button" data-dialog="answer-dialog" hidden>Last answer</button>
+          </div>
+        </div>
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Per-run capacity measurements">
+          <table class="table table-sm align-middle"><caption class="visually-hidden">Completed runs in chronological order; matching row numbers and settings are in Details</caption>
+            <thead><tr><th scope="col">APIs</th><th scope="col">Successful</th><th scope="col" title="Requests rejected by this API's concurrency limit (HTTP 429)">Rejected (429)</th><th scope="col">Reject %</th><th scope="col" title="Successful requests divided by the whole measured run's duration in seconds">Successful req/s</th><th scope="col">p50 ms</th><th scope="col">p95 ms</th><th scope="col">Result</th></tr></thead>
+            <tbody id="results"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<dialog id="guide-dialog" aria-labelledby="guide-title">
+  <div class="dialog-heading"><h2 id="guide-title" class="h5">Read the capacity experiment</h2><button class="btn btn-sm btn-outline-secondary" type="button" data-close>Close</button></div>
+  <p>Open <strong>http://localhost:61384</strong>. <strong>Test 1 API</strong> needs only the primary profile. For <strong>Test 3 APIs</strong>, also start Replica2 and Replica3 in separate terminals. The page uses fixed ports 61384–61386. These are real processes; the buttons send requests, not start processes.</p>
+  <pre>dotnet run --project .\CapacityTesting --launch-profile CapacityTesting
+dotnet run --project .\CapacityTesting --launch-profile Replica2
+dotnet run --project .\CapacityTesting --launch-profile Replica3</pre>
+  <p><strong>Test 1 API</strong> sends requests only to API 1; <strong>Test 3 APIs</strong> distributes them across all three immediately. Each test runs once and appends its result to the table. Run Test 1 API and then Test 3 APIs without changing the workload or targets to compare them visually. Results stay in memory until Clear results or a page refresh. Details lists each row's original prompt, workload, concurrency, targets, and serving replicas. The activity panels show only the latest test and reset when a new test starts. Use demo.ps1 for automated repeated measurements.</p>
+  <p><strong>REQUESTS</strong> previews all numbered requests for one run. Each box moves from there to its target API when the browser dispatches it, then changes color with the response. Moving a box does not prove server receipt or admission: a rejected request also leaves REQUESTS. Unsent requests remain there when you stop. The source refills for each new test; warmups never consume its boxes. The request panels keep fixed heights; larger workloads can be scrolled inside them.</p>
+  <p><strong>Burst size</strong> controls how many requests the browser sends together. <strong>Concurrency / API</strong> independently sets 1, 2, or 3 permits on each selected replica through POST /capacity before warmups. Changing a control makes no request. A busy replica rejects a limit change; wait for other work to finish. Run one experiment at a time. With burst 3, one API admits 1, 2, or all 3 calls depending on its limit.</p>
+  <p>The default is 60 requests, three-request bursts, and one permit per API. That is 20 full bursts. Three replicas receive 20 requests each. Pending means the browser is waiting—not that a server permit was acquired.</p>
+  <p>Each burst finishes before the next starts. Warmups are excluded. <strong>Successful req/s</strong> is the number of successful requests divided by the whole run's duration: the useful throughput that scale-out can increase. p50/p95 use successful responses only. <strong>Rejected (429)</strong> counts your API's concurrency rejections. Transport and other failures still fail the run. Open <strong>Details</strong> for target decisions, failure reasons, serving replicas, and measurement notes, without extra always-zero columns or text below the table.</p>
+  <p>Stop test aborts browser requests and retains completed rows; interrupted runs have no verdict. This sample uses the shared FakeChatClient, which echoes the prompt after a configured delay. No real model is called.</p>
+  <p class="mb-0">These are illustrative targets and small samples—not production sizing or response-quality evaluation. Browser scheduling affects measurements too.</p>
+</dialog>
+<dialog id="results-dialog" aria-labelledby="results-title">
+  <div class="dialog-heading"><h2 id="results-title" class="h5">Result details</h2><button class="btn btn-sm btn-outline-secondary" type="button" data-close>Close</button></div>
+  <div id="decisions"></div>
+  <p class="panel-note mb-0">Warmups excluded · Latency counts successes only</p>
+</dialog>
+<dialog id="answer-dialog" aria-labelledby="answer-title">
+  <div class="dialog-heading"><h2 id="answer-title" class="h5">Last successful answer</h2><button class="btn btn-sm btn-outline-secondary" type="button" data-close>Close</button></div>
+  <pre id="answer"></pre>
+</dialog>
+</body>
+</html>

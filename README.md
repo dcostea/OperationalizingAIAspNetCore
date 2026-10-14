@@ -17,10 +17,10 @@ Run these commands from the repository root:
 dotnet restore OperationalizingAIAspNetCore.slnx
 dotnet build OperationalizingAIAspNetCore.slnx --no-restore
 dotnet test --project .\SharedBehavior.Tests\SharedBehavior.Tests.csproj --no-build
-dotnet test --project .\AIBehaviorEvaluations\AIBehaviorEvaluations.csproj --no-build --filter-trait "EvaluationMode=Deterministic"
+dotnet test --project .\Evaluations\Evaluations.csproj --no-build --filter-trait "EvaluationMode=Deterministic"
 ```
 
-`global.json` selects the .NET 10 Microsoft.Testing.Platform runner for both xUnit v3 test projects. Use `--project` and `--filter-trait`, not the older VSTest command syntax. Live OpenAI evaluations are explicit tests: credentials alone do not enable them. See the [evaluation demo](AIBehaviorEvaluations/README.md) for the deliberate paid opt-in.
+`global.json` selects the .NET 10 Microsoft.Testing.Platform runner for both xUnit v3 test projects. Use `--project` and `--filter-trait`, not the older VSTest command syntax. Live OpenAI evaluations are explicit tests: credentials alone do not enable them. See the [evaluation demo](Evaluations/README.md) for the deliberate paid opt-in.
 
 Run an individual sample with its project path, for example:
 
@@ -41,7 +41,7 @@ dotnet user-secrets set "OpenAI:ModelId" "<model-id>" --project WebApiBasic/WebA
 
 User secrets keep values out of the repository but are not an encrypted production secret store. Use an approved managed secret store and workload identity in deployed environments. Avoid putting credentials in command history, logs, screenshots, request payloads, or telemetry.
 
-Projects marked **Fake** need no provider credentials. Most use the shared `FakeChatClient`; the T04 middleware lesson uses a small local fake that deliberately follows a hostile document instruction so the disclosure guard is observable. These make output, failures, and timing repeatable for teaching and tests. **Real** projects call an external or local model and can incur cost; their latency, output, quotas, and errors are not deterministic. **Mixed** projects deliberately combine real embeddings with fake chat. **Configurable** projects select among local and hosted providers at startup.
+Projects marked **Fake** need no provider credentials and generally use the shared `FakeChatClient`. These make output, failures, and timing repeatable for teaching and tests. **Real** projects call an external or local model and can incur cost; their latency, output, quotas, and errors are not deterministic. **Mixed** projects deliberately combine real embeddings with fake chat. **Configurable** projects select among local and hosted providers at startup.
 
 ## Course project map
 
@@ -79,7 +79,7 @@ The Module 2 RAG sample is in `RagContextControl`, with project file `RagContext
 | 3 | [ResponseStreamingBackpressureCancellation](ResponseStreamingBackpressureCancellation/README.md) | Fake + opt-in OpenAI | Add a bounded channel, demonstrate producer waits, then cancel and confirm cleanup |
 | 4 | [BackgroundResponsePolling](BackgroundResponsePolling/README.md) | OpenAI | Submit once; poll the returned Location until completion |
 | 4 | [BackgroundResponseStreaming](BackgroundResponseStreaming/README.md) | OpenAI | Stream, stop listening, and resume from a retained checkpoint |
-| 5 | [ChatClientMiddleware](ChatClientMiddleware/README.md) | Fake only | One T04 before/after story: separate untrusted context and replace a prohibited disclosure |
+| 5 | [ChatClientMiddleware](ChatClientMiddleware/README.md) | OpenAI | Compare raw and protected clients for input masking, output masking, and tool authorization |
 | 5 | [StructuredOutput](StructuredOutput/README.md) | OpenAI | Two schema sources: a C# type or an explicit JSON schema, reinforced by a common prompt template |
 | 6 | [ProviderFallback](ProviderFallback/README.md) | OpenAI → Ollama → ONNX | Portable text calls across internet, LAN service, and in-process inference; Scalar outage scenarios |
 
@@ -98,19 +98,19 @@ The two request-streaming pages keep both **Fake/OpenAI dropdown** options, init
 
 **Cancel is not background Stop/Resume.** Clip 3 closes the request, preserves partial text, and confirms producer cleanup. Clip 4 stops polling/listening without cancelling provider-owned OpenAI work. Polling demonstrates `POST → 202 Accepted → GET status → Completed`; background streaming demonstrates an SSE Location, a saved snapshot, and resumed deltas. Completed job state is released without a browser acknowledgement: if the final response is lost, a later request can receive 404. These are single-page, process-local demonstrations, not durable delivery guarantees.
 
-**The T04 recording uses one project and two requests.** `ChatClientMiddleware` uses Scalar and a scripted Fake at `http://localhost:49341/scalar/v1`. `/unprotected` places a hostile reference document inside system instructions and produces a synthetic disclosure. `/protected` uses SharedFunction middleware to separate trusted instructions from untrusted reference data, then Response middleware replaces the prohibited disclosure on the same `ChatResponse`. The fake deliberately ignores the boundary so the output check must work; this does not prove broad model resistance. Classification-driven email redaction remains in the code, not as an extra live scenario. There is no provider selector, tool workflow, scenario matrix, schema request, or typed model-output parsing. The standalone injection and semantic-triage samples were consolidated out; the JSON HTTP envelope is transport only.
+**The Clip 5 middleware recording uses one project and two endpoints.** `ChatClientMiddleware` uses Scalar at `http://localhost:49341/scalar/v1` to compare keyed raw and protected OpenAI clients. `/unprotected` exposes caller and model-generated email addresses and invokes `SendEmail` without application-side authorization. `/protected` uses SharedFunction middleware to mask the final user message, Response middleware to mask assistant text, and FunctionCalling middleware to allow only `.org` recipients immediately before the simulated side effect. Send the three documented prompts to both endpoints to observe all three middleware decisions. The sample demonstrates narrow application guardrails, not prompt-injection defense or complete PII protection; its one-field JSON envelope is transport only.
 
 `StructuredOutput` uses Scalar at `http://localhost:5107/scalar/v1` for one small output shape: `category` and `summary`. `/generic_type` uses `GetResponseAsync<StructuredResult>`, which generates the schema from the C# type by default. `/json_schema` supplies an explicit schema through `ChatOptions.ResponseFormat` and non-generic `GetResponseAsync`, without a C# response type. Both reinforce their schema with the same JSON prompt template. OpenAI is the only shipped provider; deterministic substitutes exist only in tests. No custom validation middleware, JSON-mode comparison, confidence score, tools, or scenario matrix is taught. A matching structure is not proof of factual correctness.
 
 **Clip 6 uses Scalar** at `http://localhost:5262/scalar/v1`. Explain provider registration before the three-stage chain: OpenAI over the internet, Ollama on the local network, then ONNX Runtime GenAI in process. Simulated outage scenarios skip stages, but the answering stage runs a real model. `IChatClient` makes the contract portable, not the providers' capabilities or output identical.
 
-### Module 4 — Observability, evaluation, and production scale
+### Module 4 — Observability, evaluations, and production capacity
 
 | Clip | Project | Provider | Focus |
 | --- | --- | --- | --- |
-| 1 | [AIEndpointObservability](AIEndpointObservability/README.md) | Fake | Standard MEAI GenAI spans and metrics plus one custom truncation decision metric |
-| 2 | [AIBehaviorEvaluations](AIBehaviorEvaluations/README.md) | Fake + opt-in OpenAI | Deterministic CI quality gates, custom evaluators, reports, and model-graded evaluations |
-| 3 | [ScalingAndDeployment](ScalingAndDeployment/README.md) | Fake | Measured Container Apps scale-out, shared provider capacity, health probes, and configuration-driven failover |
+| 1 | [Observability](Observability/README.md) | Fake | Standard MEAI GenAI spans and metrics plus one custom truncation decision metric |
+| 2 | [Evaluations](Evaluations/README.md) | Fake + opt-in OpenAI | Deterministic CI quality gates, custom evaluators, reports, and model-graded evaluations |
+| 3 | [CapacityTesting](CapacityTesting/README.md) | Fake only (shared, unkeyed IChatClient) | Retained single-run 60-request results for visual comparison, independent 1–3 concurrency permits per API, and one-versus-three real API processes; optional PowerShell for repeated target checks |
 
 ### Shared and test projects
 
@@ -119,8 +119,8 @@ The two request-streaming pages keep both **Fake/OpenAI dropdown** options, init
 | `ChatDomain` | Shared chat request/response contracts used by focused samples |
 | `FakeChatClientTool` | Deterministic `IChatClient`, failure scenarios, and provider-call statistics |
 | `ResiliencyMiddleware` | Reusable timeout, retry, circuit-breaker, fallback, caching, rate-limit, budget, and accounting middleware |
-| `SharedBehavior.Tests` | Cross-project xUnit behavior tests, including prompt-injection defense and observability coverage |
-| `AIBehaviorEvaluations` | Dedicated deterministic and opt-in model-graded behavior evaluation tests and reports |
+| `SharedBehavior.Tests` | Cross-project xUnit behavior tests, including middleware guardrails and observability coverage |
+| `Evaluations` | Dedicated deterministic and opt-in model-graded behavior evaluation tests and reports |
 
 ## Experimental APIs
 
@@ -128,7 +128,7 @@ Some samples intentionally exercise APIs that are experimental or prerelease in 
 
 - [ChatContextReduction](ChatContextReduction/README.md) uses experimental Microsoft.Extensions.AI chat reducers (`MEAI001`).
 - [BackgroundResponsePolling](BackgroundResponsePolling/README.md) and [BackgroundResponseStreaming](BackgroundResponseStreaming/README.md) use the experimental OpenAI Responses client (`OPENAI001`) behind `IChatClient`.
-- [AIEndpointObservability](AIEndpointObservability/README.md) follows evolving GenAI OpenTelemetry semantic conventions.
+- [Observability](Observability/README.md) follows evolving GenAI OpenTelemetry semantic conventions.
 
 Treat these samples as focused demonstrations, review package release notes before production use, and revalidate behavior when package versions change.
 
