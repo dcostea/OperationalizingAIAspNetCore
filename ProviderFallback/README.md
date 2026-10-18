@@ -1,4 +1,4 @@
-# Provider portability with three-stage fallback
+# Provider portability with three-provider fallback
 
 **Module 3, Clip 6 · T07:** keep one endpoint on `IChatClient` while changing where inference runs.
 
@@ -30,11 +30,15 @@ $env:Ollama__ModelId = "<your-ollama-model>"
 
 Configure an ONNX Runtime GenAI model directory containing the model, tokenizer, and `genai_config.json`:
 
+This project uses `Microsoft.ML.OnnxRuntimeGenAI.Cuda` for NVIDIA GPU inference. Use a CUDA-compatible model and install the matching CUDA and cuDNN prerequisites described in the [ONNX Runtime GenAI installation guide](https://onnxruntime.ai/docs/genai/howto/install.html). The model's execution provider and the native runtime package must agree: the CPU-only `Microsoft.ML.OnnxRuntimeGenAI` package cannot load a model configured for CUDA. Reference only one native GenAI runtime variant.
+
+Version `0.18.0` brings in ONNX Runtime GPU `1.31.0`, which requires CUDA 13 and cuDNN 9 for CUDA 13. Follow the [CUDA execution provider requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html). On Windows, put the directories containing the CUDA runtime/cuBLAS DLLs and cuDNN DLLs on `PATH`, then restart Visual Studio so the API inherits the updated environment. An installed NVIDIA driver or a toolkit directory alone does not supply those runtime DLLs. A missing `cublasLt64_13.dll` means the CUDA 13 cuBLAS runtime is absent or not discoverable; changing the model path will not fix it.
+
 ```powershell
 $env:Onnx__ModelPath = "C:\models\<onnx-genai-model-directory>"
 ```
 
-Only stages that are actually reached need usable configuration and model prerequisites. A normal internet response does not connect to Ollama or load the ONNX model; a simulated skip does not initialize that adapter at all. Configure all three stages before recording the complete sequence. The sample does not prevalidate every provider's configuration, and missing configuration is not a simulated outage.
+Only providers that are actually reached need usable configuration and model prerequisites. A normal internet response does not connect to Ollama or load the ONNX model; a simulated skip does not initialize that adapter at all. Configure all three providers before recording the complete sequence. The sample does not prevalidate every provider's configuration, and missing configuration is not a simulated outage.
 
 Model setup/downloads and live calls are manual. Internet calls may incur provider charges. Offline tests replace the keyed clients and do not call or download models.
 

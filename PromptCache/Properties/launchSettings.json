@@ -1,13 +1,13 @@
 {
   "profiles": {
-    "SemanticResponseCache": {
+    "PromptCache": {
       "commandName": "Project",
       "launchBrowser": true,
       "launchUrl": "scalar",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
-      "applicationUrl": "https://localhost:49484;http://localhost:49485"
+      "applicationUrl": "https://localhost:59162;http://localhost:59163"
     }
   }
 }

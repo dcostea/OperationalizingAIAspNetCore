@@ -24,8 +24,8 @@
     <Project Path="TokenBudgetControl/TokenBudgetControl.csproj" />
   </Folder>
   <Folder Name="/Module02/Clip06/">
+    <Project Path="PromptCache/PromptCache.csproj" />
     <Project Path="ResponseCache/ResponseCache.csproj" />
-    <Project Path="SemanticResponseCache/SemanticResponseCache.csproj" />
   </Folder>
   <Folder Name="/Module02/Clip08/">
     <Project Path="ChatContextReduction/ChatContextReduction.csproj" />
@@ -54,13 +54,13 @@
     <Project Path="ProviderFallback/ProviderFallback.csproj" />
   </Folder>
   <Folder Name="/Module04/" />
-  <Folder Name="/Module04/Clip01/">
+  <Folder Name="/Module04/Clip02/">
     <Project Path="Observability/Observability.csproj" />
   </Folder>
-  <Folder Name="/Module04/Clip02/">
+  <Folder Name="/Module04/Clip04/" Id="7fc3df36-2eb0-9fd2-66ab-7fccd3261071">
     <Project Path="Evaluations/Evaluations.csproj" />
   </Folder>
-  <Folder Name="/Module04/Clip03/">
+  <Folder Name="/Module04/Clip06/">
     <Project Path="CapacityTesting/CapacityTesting.csproj" />
   </Folder>
   <Folder Name="/Shared/">

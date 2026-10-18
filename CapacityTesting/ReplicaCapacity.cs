@@ -2,7 +2,7 @@ namespace CapacityTesting;
 
 public sealed class ReplicaCapacity(int maxConcurrency) : IDisposable
 {
-  private readonly object _sync = new();
+  private readonly Lock _sync = new();
   private SemaphoreSlim _permits = new(maxConcurrency, maxConcurrency);
   private int _maxConcurrency = maxConcurrency;
 

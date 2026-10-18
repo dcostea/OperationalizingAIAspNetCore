@@ -11,6 +11,25 @@ on:
         required: true
         default: false
         type: boolean
+      openai_evaluator:
+        description: Paid evaluation scope (AllOpenAI runs the full calibration matrix)
+        required: true
+        default: SupportAnswer_IsRelevantGroundedAndComplete
+        type: choice
+        options:
+          - SupportAnswer_IsRelevantGroundedAndComplete
+          - Coherence
+          - Relevance
+          - Fluency
+          - Groundedness
+          - Equivalence
+          - Completeness
+          - Retrieval
+          - IntentResolution
+          - TaskAdherence
+          - ToolCallAccuracy
+          - RelevanceTruthAndCompleteness
+          - AllOpenAI
 
 jobs:
   deterministic-quality-gate:
@@ -42,4 +61,15 @@ jobs:
         env:
           OpenAI__ApiKey: ${{ secrets.OPENAI_API_KEY }}
           OpenAI__ModelId: ${{ secrets.OPENAI_MODEL_ID }}
-        run: dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-trait "EvaluationMode=RealOpenAI" --explicit on
+          EVALUATOR: ${{ inputs.openai_evaluator }}
+        shell: pwsh
+        run: |
+          $method = if ($env:EVALUATOR -eq 'AllOpenAI') { '*' } else { "*.$($env:EVALUATOR)" }
+          dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-trait "EvaluationMode=RealOpenAI" --filter-method $method --explicit on
+      - name: Upload quality calibration reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-calibration-reports
+          path: Evaluations\bin\Release\net10.0\EvaluationReports\quality-*.json
+          if-no-files-found: ignore

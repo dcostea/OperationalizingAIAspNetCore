@@ -78,8 +78,3 @@ app.MapGet("/stream", (
   .WithSummary("Stream AI text as SSE without buffering or an application queue");
 
 app.Run();
-
-namespace ResponseStreaming
-{
-  public partial class Program;
-}

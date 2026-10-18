@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import { configureReplicas, classify, summarize, sendRequest, runMeasurement } from '../CapacityTesting/wwwroot/capacity.js';
+import { compareLatestRun, configureReplicas, classify, summarize, sendRequest, runMeasurement } from '../CapacityTesting/wwwroot/capacity.js';
 
 const settings = { name: '3 APIs', urls: ['http://localhost:1', 'http://localhost:2'],
   requests: 5, burstSize: 3, maxConcurrency: 1, maxP95Ms: 600, maxRejectionPct: 5, message: 'same workload' };
@@ -93,6 +93,37 @@ test('retained results snapshot each run settings rather than current controls',
   assert.deepEqual(snapshot(second), ['1 API', 'changed prompt', 1, 6, 3, 800, 10]);
   assert.equal(first.p95Ms, 400);
   assert.equal(second.p95Ms, 450);
+});
+
+test('comparison distinguishes replica scale-out from per-API permits', () => {
+  const baseline = { ...summarize([success(400)], 400, settings), apis: 1, successRps: 2.5, rejectionPct: 66.7 };
+  const scaled = { ...baseline, apis: 3, successRps: 7.5, rejectionPct: 0, p95Ms: 410 };
+  const result = compareLatestRun([baseline, scaled]);
+  assert.equal(result.kind, 'Replica count');
+  assert.equal(result.throughputRatio, 3);
+  assert.equal(result.rejectionChange, -66.7);
+  assert.equal(result.p95Change, 10);
+  assert.equal(result.baselineRow, 1);
+  assert.equal(result.currentRow, 2);
+  const morePermits = { ...baseline, maxConcurrency: 2, successRps: 5, rejectionPct: 33.3 };
+  assert.equal(compareLatestRun([baseline, morePermits]).kind, 'Permits per API');
+  const reduced = compareLatestRun([scaled, baseline]);
+  assert.equal(reduced.throughputRatio, 1 / 3);
+  assert.equal(reduced.p95Change, -10);
+});
+
+test('comparison skips mismatched workloads, mixed changes, and unusable runs', () => {
+  const baseline = { ...summarize([success(400)], 400, settings), apis: 1 };
+  const current = { ...baseline, apis: 3 };
+  assert.equal(compareLatestRun([]), null);
+  assert.equal(compareLatestRun([baseline]), null);
+  for (const change of [{ message: 'different' }, { requests: 2 }, { burstSize: 6 },
+    { maxP95Ms: 900 }, { maxRejectionPct: 10 }, { maxConcurrency: 3 },
+    { errors: 1 }, { successRps: 0 }, { p95Ms: null }]) {
+    assert.equal(compareLatestRun([baseline, { ...current, ...change }]), null);
+  }
+  assert.equal(compareLatestRun([baseline, { ...baseline, errors: 1 }, current]).baselineRow, 1);
+  assert.equal(compareLatestRun([baseline, { ...baseline }]), null);
 });
 
 test('target boundaries use raw values', () => {

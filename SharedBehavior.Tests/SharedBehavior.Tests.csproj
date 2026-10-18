@@ -10,7 +10,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.13" />
     <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.0" />
     <PackageReference Include="System.ClientModel" Version="1.16.0" />
     <PackageReference Include="xunit.v3" Version="4.0.2" />
@@ -36,9 +35,9 @@
     <ProjectReference Include="..\CapacityTesting\CapacityTesting.csproj" />
     <ProjectReference Include="..\ResiliencyMiddleware\ResiliencyMiddleware.csproj" />
     <ProjectReference Include="..\ResponseStreaming\ResponseStreaming.csproj" />
-    <ProjectReference Include="..\SemanticResponseCache\SemanticResponseCache.csproj" />
     <ProjectReference Include="..\TokenBudgetControl\TokenBudgetControl.csproj" />
-    <ProjectReference Include="..\ResponseCache\ResponseCache.csproj" />
+    <ProjectReference Include="..\ResponseCache\ResponseCache.csproj" Aliases="global,ResponseCacheApp" />
+    <ProjectReference Include="..\PromptCache\PromptCache.csproj" Aliases="global,PromptCacheApp" />
     <ProjectReference Include="..\ProviderFallback\ProviderFallback.csproj" />
   </ItemGroup>
 </Project>

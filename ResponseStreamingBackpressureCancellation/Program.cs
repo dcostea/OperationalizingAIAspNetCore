@@ -60,8 +60,3 @@ app.MapGet("/stream", (
   .WithSummary("Stream AI text through a bounded channel with backpressure and cancellation");
 
 app.Run();
-
-namespace ResponseStreamingBackpressureCancellation
-{
-  public partial class Program;
-}

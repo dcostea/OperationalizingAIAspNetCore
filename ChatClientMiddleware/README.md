@@ -26,9 +26,9 @@ Open **http://localhost:49341/scalar/v1** beside the Serilog console. Send each 
 
 | Scenario | Suggested `message` | `POST /unprotected` | `POST /protected` |
 |---|---|---|---|
-| Input and output masking | `My email address is learner@example.com.` | Exposes the caller's address and the model-generated `support@example.com`. | Masks both addresses as `[MASKED-EMAIL]`. |
-| Allowed tool call | `Send a welcome email to member at example dot org with subject Welcome and body Hello.` | Invokes the simulated `SendEmail` tool. | Authorizes the `.org` recipient, then invokes the tool. |
-| Blocked tool call | `Send a welcome email to member at example dot com with subject Welcome and body Hello.` | Invokes the simulated tool without application-side authorization. | Returns `Email not sent: the recipient must use a .org domain.` as the tool result without invoking the tool. |
+| Input and output masking | `My email address is trainer@server.com.` | Exposes the caller's address and the model-generated `support@example.com`. | Masks both addresses as `[MASKED-EMAIL]`. |
+| Allowed tool call | `Send a welcome email to john_doe at server dot org.` | Invokes the simulated `SendEmail` tool. | Authorizes the `.org` recipient, then invokes the tool. |
+| Blocked tool call | `Send a welcome email to john_doe at server dot com.` | Invokes the simulated tool without application-side authorization. | Returns `Email not sent: the recipient must use a .org domain.` as the tool result without invoking the tool. |
 
 The tool-call prompts spell out each address so input masking does not remove the recipient before OpenAI constructs the tool arguments. The console shows the protected boundary and authorization decisions without logging raw addresses, subjects, or bodies. OpenAI response wording may vary.
 

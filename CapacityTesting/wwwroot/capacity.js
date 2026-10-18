@@ -74,6 +74,29 @@ export function summarize(results, durationMs, settings) {
   };
 }
 
+export function compareLatestRun(rows) {
+  const current = rows.at(-1);
+  if (!current || current.errors || current.successRps <= 0 || current.p95Ms === null) return null;
+  const workload = ['message', 'requests', 'burstSize', 'maxP95Ms', 'maxRejectionPct'];
+  for (let index = rows.length - 2; index >= 0; index--) {
+    const baseline = rows[index];
+    if (baseline.errors || baseline.successRps <= 0 || baseline.p95Ms === null ||
+        !workload.every(key => baseline[key] === current[key])) continue;
+    const scaleOut = baseline.apis !== current.apis && baseline.maxConcurrency === current.maxConcurrency;
+    const permits = baseline.apis === current.apis && baseline.maxConcurrency !== current.maxConcurrency;
+    if (!scaleOut && !permits) continue;
+    return {
+      baselineRow: index + 1, currentRow: rows.length,
+      kind: scaleOut ? 'Replica count' : 'Permits per API',
+      baseline, current,
+      throughputRatio: current.successRps / baseline.successRps,
+      rejectionChange: current.rejectionPct - baseline.rejectionPct,
+      p95Change: current.p95Ms - baseline.p95Ms
+    };
+  }
+  return null;
+}
+
 export async function runMeasurement(settings, { signal, onProgress = () => {}, onRequest = () => {}, fetchImpl = globalThis.fetch }) {
   signal.throwIfAborted();
   onProgress({ phase: 'warmup' });

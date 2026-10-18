@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#10151e" />
-  <title>Capacity lab — one API or three?</title>
+  <title>Capacity testing and scale-out</title>
   <link rel="icon" href="data:," />
   <link rel="stylesheet" href="lib/bootstrap/bootstrap.min.css" />
   <link rel="stylesheet" href="demo.css" />
@@ -14,7 +14,7 @@
 <a href="#main" class="visually-hidden-focusable">Skip to capacity demo</a>
 <main id="main" class="capacity-app">
   <header class="app-header">
-    <div class="app-title"><h1>One API or three?</h1><p class="text-info">Module 4 · Capacity lab</p></div>
+    <div class="app-title"><h1>Capacity testing and scale-out</h1><p class="text-info">Module 4 · One API vs. three</p></div>
     <div class="d-flex gap-2">
       <button class="btn btn-sm btn-outline-secondary" type="button" data-dialog="guide-dialog">Demo guide</button>
       <a class="btn btn-sm btn-outline-secondary" href="/scalar/v1" target="_blank" rel="noopener">Open Scalar</a>
@@ -56,8 +56,9 @@
       </section>
       <section class="card card-body results-panel" aria-labelledby="results-heading">
         <div class="section-heading results-heading">
-          <div><h2 id="results-heading" class="h5">Measured results</h2><p id="result-workload" class="panel-note m-0">No completed runs</p></div>
+          <h2 id="results-heading" class="visually-hidden">Measured results</h2>
           <div class="d-flex gap-2">
+            <button id="comparison-details" class="btn btn-sm btn-outline-secondary" type="button" data-dialog="comparison-dialog" disabled>Performance comparison</button>
             <button id="result-details" class="btn btn-sm btn-outline-secondary" type="button" data-dialog="results-dialog" title="Targets, failure reasons, and serving replicas" disabled>Details</button>
             <button id="answer-details" class="btn btn-sm btn-outline-secondary" type="button" data-dialog="answer-dialog" hidden>Last answer</button>
           </div>
@@ -83,8 +84,18 @@ dotnet run --project .\CapacityTesting --launch-profile Replica3</pre>
   <p><strong>Burst size</strong> controls how many requests the browser sends together. <strong>Concurrency / API</strong> independently sets 1, 2, or 3 permits on each selected replica through POST /capacity before warmups. Changing a control makes no request. A busy replica rejects a limit change; wait for other work to finish. Run one experiment at a time. With burst 3, one API admits 1, 2, or all 3 calls depending on its limit.</p>
   <p>The default is 60 requests, three-request bursts, and one permit per API. That is 20 full bursts. Three replicas receive 20 requests each. Pending means the browser is waiting—not that a server permit was acquired.</p>
   <p>Each burst finishes before the next starts. Warmups are excluded. <strong>Successful req/s</strong> is the number of successful requests divided by the whole run's duration: the useful throughput that scale-out can increase. p50/p95 use successful responses only. <strong>Rejected (429)</strong> counts your API's concurrency rejections. Transport and other failures still fail the run. Open <strong>Details</strong> for target decisions, failure reasons, serving replicas, and measurement notes, without extra always-zero columns or text below the table.</p>
+  <p>The comparison summary matches the latest run to the most recent earlier run with the same prompt, request count, burst size, and targets. It compares either replica count with unchanged per-API permits, or per-API permits with unchanged replica count—not both at once. Runs with transport/other failures or no successful measurements are excluded. Throughput is a ratio; rejection change is in percentage points; p95 change is in milliseconds. Positive rejection or p95 changes mean worse outcomes. Repeat tests to check consistency rather than treating a single run as proof.</p>
   <p>Stop test aborts browser requests and retains completed rows; interrupted runs have no verdict. This sample uses the shared FakeChatClient, which echoes the prompt after a configured delay. No real model is called.</p>
   <p class="mb-0">These are illustrative targets and small samples—not production sizing or response-quality evaluation. Browser scheduling affects measurements too.</p>
+</dialog>
+<dialog id="comparison-dialog" aria-labelledby="comparison-title">
+  <div class="dialog-heading"><h2 id="comparison-title" class="h5">Performance comparison</h2><button class="btn btn-sm btn-outline-secondary" type="button" data-close>Close</button></div>
+  <section id="comparison" class="comparison" aria-labelledby="comparison-heading" hidden>
+    <h3 id="comparison-heading" class="h6"></h3>
+    <div class="comparison-metrics"><strong id="throughput-change"></strong><span id="rejection-change"></span><span id="latency-change"></span></div>
+    <p id="comparison-capacity" class="panel-note"></p>
+    <p class="panel-note">More useful throughput is not necessarily faster answers. Single-run observations—not production sizing.</p>
+  </section>
 </dialog>
 <dialog id="results-dialog" aria-labelledby="results-title">
   <div class="dialog-heading"><h2 id="results-title" class="h5">Result details</h2><button class="btn btn-sm btn-outline-secondary" type="button" data-close>Close</button></div>

@@ -20,7 +20,7 @@ dotnet test --project .\SharedBehavior.Tests\SharedBehavior.Tests.csproj --no-bu
 dotnet test --project .\Evaluations\Evaluations.csproj --no-build --filter-trait "EvaluationMode=Deterministic"
 ```
 
-`global.json` selects the .NET 10 Microsoft.Testing.Platform runner for both xUnit v3 test projects. Use `--project` and `--filter-trait`, not the older VSTest command syntax. Live OpenAI evaluations are explicit tests: credentials alone do not enable them. See the [evaluation demo](Evaluations/README.md) for the deliberate paid opt-in.
+`global.json` selects the .NET 10 Microsoft.Testing.Platform runner for both xUnit v3 test projects. Use `--project` and `--filter-trait`, not the older VSTest command syntax. Live OpenAI and Azure Safety evaluations are explicit tests: credentials alone do not enable them. See the [evaluation demo](Evaluations/README.md) for the deliberate paid opt-in.
 
 Run an individual sample with its project path, for example:
 
@@ -64,8 +64,8 @@ The deterministic recording sequence is in [MODULE01-RECORDING.md](MODULE01-RECO
 | --- | --- | --- | --- |
 | 1 | [RateLimiting](RateLimiting/README.md) | Fake | Reject excess requests before provider work begins |
 | 2 | [TokenBudgetControl](TokenBudgetControl/README.md) | Fake | Estimated input/output token admission before provider work |
-| 3 | [ResponseCache](ResponseCache/README.md) | Fake | Exact in-memory answer reuse with explicit hit, miss, and insertion logs |
-| 3 | [SemanticResponseCache](SemanticResponseCache/README.md) | Mixed | Exact-first hybrid answer reuse with real embeddings and cosine similarity |
+| 3 | [ResponseCache](ResponseCache/README.md) | Real OpenAI | Built-in response reuse that skips repeated provider calls |
+| 3 | [PromptCache](PromptCache/README.md) | Real OpenAI | Provider-side shared-prefix reuse observed through cached input tokens |
 | 4 | [ChatContextReduction](ChatContextReduction/README.md) | Real OpenAI | Compare full, trimmed, and summarized input using one shared demo history per mode |
 | 5 | [RAG Context Control](RagContextControl/README.md) | Real OpenAI | Bound retrieved external context with top-K and similarity thresholds |
 
@@ -109,7 +109,7 @@ The two request-streaming pages keep both **Fake/OpenAI dropdown** options, init
 | Clip | Project | Provider | Focus |
 | --- | --- | --- | --- |
 | 1 | [Observability](Observability/README.md) | Fake | Standard MEAI GenAI spans and metrics plus one custom truncation decision metric |
-| 2 | [Evaluations](Evaluations/README.md) | Fake + opt-in OpenAI | Deterministic CI quality gates, custom evaluators, reports, and model-graded evaluations |
+| 2 | [Evaluations](Evaluations/README.md) | Offline + opt-in OpenAI/Azure Safety | CI quality gate, all shipped Quality/NLP/Safety evaluator examples, calibration fixtures, and reports |
 | 3 | [CapacityTesting](CapacityTesting/README.md) | Fake only (shared, unkeyed IChatClient) | Retained single-run 60-request results for visual comparison, independent 1–3 concurrency permits per API, and one-versus-three real API processes; optional PowerShell for repeated target checks |
 
 ### Shared and test projects
@@ -120,7 +120,7 @@ The two request-streaming pages keep both **Fake/OpenAI dropdown** options, init
 | `FakeChatClientTool` | Deterministic `IChatClient`, failure scenarios, and provider-call statistics |
 | `ResiliencyMiddleware` | Reusable timeout, retry, circuit-breaker, fallback, caching, rate-limit, budget, and accounting middleware |
 | `SharedBehavior.Tests` | Cross-project xUnit behavior tests, including middleware guardrails and observability coverage |
-| `Evaluations` | Dedicated deterministic and opt-in model-graded behavior evaluation tests and reports |
+| `Evaluations` | Offline NLP and evaluator-contract tests, plus explicit OpenAI quality and Azure Safety evaluations |
 
 ## Experimental APIs
 

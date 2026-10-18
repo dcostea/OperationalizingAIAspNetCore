@@ -126,8 +126,3 @@ app.MapGet("/background/{id}", async Task<IResult> (
   .WithSummary("Poll background response status and consume the completed result");
 
 app.Run();
-
-namespace BackgroundResponsePolling
-{
-  public partial class Program;
-}

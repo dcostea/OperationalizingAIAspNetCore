@@ -28,15 +28,13 @@ builder.Services.AddKeyedChatClient("PROTECTED", services =>
     .GetChatClient(configuration["OpenAI:ModelId"])
     .AsIChatClient()
     .AsBuilder()
-    // SharedFunction - prepare layer (outermost)
     .Use(SharedFunctionMiddleware.SanitizeInputAsync)
-    // Response - handle layer
     .Use(ResponseMiddleware.SanitizeOutputAsync, null)
-    // FunctionCalling - invoke layer (innermost)
-    .UseFunctionInvocation(loggerFactory: null, configure: options =>
+    .UseFunctionInvocation(configure: options =>
       options.FunctionInvoker = FunctionCallingMiddleware.RestrictSendEmailAsync)
     .Build();
 });
+
 builder.Services.AddOpenApi();
 
 WebApplication app = builder.Build();
@@ -71,7 +69,7 @@ app.MapPost("/unprotected", async Task<IResult> (
   Log.Information("[HTTP RESPONSE] POST /unprotected — 200 OK");
   return TypedResults.Ok(new { answer = response.Text });
 })
-  .WithName("UnprotectedChat")
+  .WithName("Unprotected")
   .WithSummary("Show exposed email addresses and unrestricted SendEmail calls")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
@@ -91,13 +89,8 @@ app.MapPost("/protected", async Task<IResult> (
   Log.Information("[HTTP RESPONSE] POST /protected — 200 OK");
   return TypedResults.Ok(new { answer = response.Text });
 })
-  .WithName("ProtectedChat")
-  .WithSummary("Mask email addresses and restrict SendEmail calls to .org recipients")
+  .WithName("Protected")
+  .WithSummary("Mask email addresses and restrict SendEmail calls to .org domain recipients")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
 app.Run();
-
-namespace ChatClientMiddleware
-{
-  public partial class Program;
-}

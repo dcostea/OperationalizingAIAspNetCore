@@ -8,6 +8,8 @@ using System.Text.Json;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
+
+// OpenAIClient
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
@@ -21,7 +23,7 @@ WebApplication app = builder.Build();
 app.MapOpenApi();
 app.MapScalarApiReference();
 
-// Give both approaches the same JSON template; response-format metadata provides the actual shape constraint.
+// Structured output prompt and schema
 const string StructuredOutputPrompt = """
   Classify the support ticket and write a short summary.
   Return only JSON using this template, replacing the placeholders:
@@ -32,6 +34,7 @@ const string StructuredOutputPrompt = """
   Choose exactly one of the listed categories. Do not include Markdown or extra commentary.
   """;
 
+// The output schema is derived from the C# type StructuredResult, but can also be specified explicitly.
 JsonElement outputSchema = JsonElement.Parse("""
   {
     "type": "object",
@@ -75,7 +78,7 @@ app.MapPost("/json_schema", async Task<IResult> (
     new ChatOptions
     {
       ResponseFormat = ChatResponseFormat.ForJsonSchema(outputSchema, "structured_output"),
-      AdditionalProperties = new() { ["strict"] = true }
+      AdditionalProperties = new() { ["strict"] = true } // Enforce OpenAI strict schema compliance
     },
     cancellationToken);
 
@@ -87,8 +90,3 @@ app.MapPost("/json_schema", async Task<IResult> (
   .Produces<JsonElement>(StatusCodes.Status200OK);
 
 app.Run();
-
-namespace StructuredOutput
-{
-  public partial class Program;
-}

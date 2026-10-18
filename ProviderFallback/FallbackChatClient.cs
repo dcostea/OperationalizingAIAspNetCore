@@ -8,12 +8,12 @@ namespace ProviderFallback;
 public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
 {
   private const string SelectionKey = "fallback.selection";
-  // Preserve one portable contract while stepping through internet, local-network, and in-process locations.
-  private readonly (string Key, string Provider, string Location)[] stages =
+
+  private readonly ProviderCandidate[] providers =
   [
-    ("INTERNET", "OpenAI", "internet"),
-    ("LAN", "Ollama", "local-network"),
-    ("IN_PROCESS", "ONNX", "in-process")
+    new("INTERNET", "OpenAI", "internet"),
+    new("LAN", "Ollama", "local-network"),
+    new("IN_PROCESS", "ONNX", "in-process")
   ];
 
   public async Task<ChatResponse> GetResponseAsync(
@@ -21,37 +21,37 @@ public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
     ChatOptions? options = null,
     CancellationToken cancellationToken = default)
   {
-    FallbackStage scenario = (options as FallbackChatOptions)?.Scenario ?? FallbackStage.Normal;
+    FallbackScenario scenario = (options as FallbackChatOptions)?.Scenario ?? FallbackScenario.Normal;
     List<string> route = [];
 
     Log.Information("[PORTABILITY] Scenario: {Scenario}", scenario);
-    for (int index = 0; index < stages.Length; index++)
+    for (int index = 0; index < providers.Length; index++)
     {
       cancellationToken.ThrowIfCancellationRequested();
-      var stage = stages[index];
+      ProviderCandidate provider = providers[index];
       if ((int)scenario > index)
       {
         // Simulate location failure without resolving or calling the skipped provider.
-        Log.Information("[STAGE {Stage}] {Provider} / {Location}: SIMULATED UNAVAILABLE",
-          index + 1, stage.Provider, stage.Location);
-        route.Add($"{stage.Provider} [SKIPPED]");
+        Log.Information("[PROVIDER {ProviderNumber}] {Provider} / {Location}: SIMULATED UNAVAILABLE",
+          index + 1, provider.Name, provider.Location);
+        route.Add($"{provider.Name} [SKIPPED]");
         continue;
       }
 
-      Log.Information("[STAGE {Stage}] {Provider} / {Location}: CALL",
-        index + 1, stage.Provider, stage.Location);
-      // Resolve lazily so only the reached stage needs usable configuration and model resources.
-      IChatClient client = services.GetRequiredKeyedService<IChatClient>(stage.Key);
+      Log.Information("[PROVIDER {ProviderNumber}] {Provider} / {Location}: CALL",
+        index + 1, provider.Name, provider.Location);
+      // Resolve lazily so only the reached provider needs usable configuration and model resources.
+      IChatClient client = services.GetRequiredKeyedService<IChatClient>(provider.Key);
 
       try
       {
         ChatResponse response = await client.GetResponseAsync(messages, options, cancellationToken);
         response.AdditionalProperties ??= [];
         response.AdditionalProperties[SelectionKey] = new FallbackSelection(
-          stage.Provider, stage.Location, index > 0);
+          provider.Name, provider.Location, index > 0);
         Log.Information("[ANSWER] {Provider} / {Location}; fallback={Fallback}",
-          stage.Provider, stage.Location, index > 0);
-        route.Add($"{stage.Provider} [ANSWER]");
+          provider.Name, provider.Location, index > 0);
+        route.Add($"{provider.Name} [ANSWER]");
         Log.Information("[FALLBACK ROUTE] {Route:l}", string.Join(" --> ", route));
         return response;
       }
@@ -59,9 +59,9 @@ public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
       catch (Exception exception) when (
         !cancellationToken.IsCancellationRequested && IsUnavailable(exception))
       {
-        Log.Warning("[STAGE {Stage}] {Provider}: UNAVAILABLE; trying next provider",
-          index + 1, stage.Provider);
-        route.Add($"{stage.Provider} [FAILED]");
+        Log.Warning("[PROVIDER {ProviderNumber}] {Provider}: UNAVAILABLE; trying next provider",
+          index + 1, provider.Name);
+        route.Add($"{provider.Name} [FAILED]");
       }
     }
 
@@ -95,5 +95,4 @@ public sealed class FallbackChatClient(IServiceProvider services) : IChatClient
       TimeoutException or OperationCanceledException => true,
       _ => false
     };
-
 }

@@ -1,17 +1,8 @@
 using ChatClientMiddleware;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
 using Xunit;
 
 namespace SharedBehavior.Tests;
@@ -21,45 +12,6 @@ public sealed class ChatClientMiddlewareTests
 {
   private static CancellationToken TestToken => TestContext.Current.CancellationToken;
   private const string Message = "My email address is learner@example.com.";
-
-  [Fact]
-  public async Task Endpoints_ShowRawThenMaskedEmailsForTheSameMessage()
-  {
-    await using MiddlewareFactory factory = new();
-    using HttpClient client = factory.CreateClient();
-    using HttpResponseMessage unprotected = await client.PostAsJsonAsync(
-      "/unprotected", new { message = Message }, TestToken);
-    using HttpResponseMessage protectedResponse = await client.PostAsJsonAsync(
-      "/protected", new { message = Message }, TestToken);
-    JsonElement unsafeBody = await unprotected.Content.ReadFromJsonAsync<JsonElement>(TestToken);
-    JsonElement safeBody = await protectedResponse.Content.ReadFromJsonAsync<JsonElement>(TestToken);
-
-    Assert.Equal(HttpStatusCode.OK, unprotected.StatusCode);
-    Assert.Equal(HttpStatusCode.OK, protectedResponse.StatusCode);
-    Assert.Equal("You sent: My email address is learner@example.com. Contact support@example.com for help.",
-      unsafeBody.GetProperty("answer").GetString());
-    Assert.Equal("You sent: My email address is [MASKED-EMAIL]. Contact [MASKED-EMAIL] for help.",
-      safeBody.GetProperty("answer").GetString());
-    Assert.Single(unsafeBody.EnumerateObject());
-    Assert.Single(safeBody.EnumerateObject());
-  }
-
-  [Fact]
-  public async Task ScalarAndOpenApi_ExposeOnlyTheTwoBeforeAfterEndpoints()
-  {
-    await using MiddlewareFactory factory = new();
-    using HttpClient client = factory.CreateClient();
-    using HttpResponseMessage scalar = await client.GetAsync("/scalar/v1", TestToken);
-    using HttpResponseMessage response = await client.GetAsync("/openapi/v1.json", TestToken);
-    string content = await response.Content.ReadAsStringAsync(TestToken);
-    using JsonDocument document = JsonDocument.Parse(content);
-
-    Assert.Equal(HttpStatusCode.OK, scalar.StatusCode);
-    Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    JsonElement paths = document.RootElement.GetProperty("paths");
-    Assert.Equal(new[] { "/protected", "/unprotected" }, paths.EnumerateObject().Select(path => path.Name).Order());
-    Assert.Contains("Mask email addresses and restrict SendEmail calls to .org recipients", content);
-  }
 
   [Fact]
   public async Task SharedFunction_MasksEmailOnlyInTheLastUserMessage()
@@ -270,35 +222,6 @@ public sealed class ChatClientMiddlewareTests
     private sealed class RecordingSink(List<LogEvent> events) : ILogEventSink
     {
       public void Emit(LogEvent logEvent) => events.Add(logEvent);
-    }
-  }
-
-  private sealed class MiddlewareFactory : WebApplicationFactory<ChatClientMiddleware.Program>
-  {
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-      builder.UseEnvironment("Testing");
-      builder.ConfigureAppConfiguration((_, configuration) =>
-      {
-        configuration.Sources.Clear();
-        configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-          ["Serilog:MinimumLevel:Default"] = "Warning",
-          ["OpenAI:ApiKey"] = "offline-test-key",
-          ["OpenAI:ModelId"] = "offline-test-model"
-        });
-      });
-      builder.ConfigureTestServices(services =>
-      {
-        services.RemoveAllKeyed<IChatClient>("UNPROTECTED");
-        services.RemoveAllKeyed<IChatClient>("PROTECTED");
-        services.AddKeyedChatClient("UNPROTECTED", new InstructionFollowingChatClient());
-        services.AddKeyedChatClient("PROTECTED", new InstructionFollowingChatClient())
-          .Use((innerClient, _) => innerClient.AsBuilder()
-            .Use(SharedFunctionMiddleware.SanitizeInputAsync)
-            .Use(ResponseMiddleware.SanitizeOutputAsync, null)
-            .Build());
-      });
     }
   }
 

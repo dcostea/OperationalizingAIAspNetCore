@@ -1,4 +1,4 @@
-import { configureReplicas, runMeasurement } from './capacity.js';
+import { compareLatestRun, configureReplicas, runMeasurement } from './capacity.js';
 
 const byId = id => document.getElementById(id);
 const form = byId('settings');
@@ -93,6 +93,19 @@ function appendResult(row) {
   }
 }
 
+function showComparison() {
+  const comparison = compareLatestRun(rows);
+  byId('comparison').hidden = !comparison;
+  byId('comparison-details').disabled = !comparison;
+  if (!comparison) return;
+  const { baseline, current } = comparison;
+  byId('comparison-heading').textContent = `Rows ${comparison.baselineRow} → ${comparison.currentRow} · ${comparison.kind}: ${comparison.kind === 'Replica count' ? `${baseline.apis} → ${current.apis}` : `${baseline.maxConcurrency} → ${current.maxConcurrency}`}`;
+  byId('throughput-change').textContent = `${format(comparison.throughputRatio)}× successful req/s`;
+  byId('rejection-change').textContent = `${comparison.rejectionChange > 0 ? '+' : ''}${format(comparison.rejectionChange)} percentage points rejected`;
+  byId('latency-change').textContent = `${comparison.p95Change > 0 ? '+' : ''}${format(comparison.p95Change)} ms p95`;
+  byId('comparison-capacity').textContent = `${baseline.apis} API(s) × ${baseline.maxConcurrency} permit(s) = ${baseline.apis * baseline.maxConcurrency} total → ${current.apis} API(s) × ${current.maxConcurrency} permit(s) = ${current.apis * current.maxConcurrency} total · burst ${current.burstSize}`;
+}
+
 function showDecisions() {
   byId('decisions').replaceChildren();
   rows.forEach((row, index) => {
@@ -114,7 +127,8 @@ function clearResults() {
   byId('decisions').replaceChildren();
   byId('answer').textContent = '';
   byId('answer-details').hidden = true;
-  byId('result-workload').textContent = 'No completed runs';
+  byId('comparison').hidden = true;
+  byId('comparison-details').disabled = true;
   setBusy(false);
 }
 
@@ -125,6 +139,7 @@ function setBusy(busy) {
   byId('clear-results').disabled = busy || rows.length === 0;
   byId('stop').disabled = !busy;
   byId('result-details').disabled = busy || rows.length === 0;
+  byId('comparison-details').disabled = busy || byId('comparison').hidden;
 }
 
 async function start(mode = 'single') {
@@ -177,7 +192,7 @@ async function start(mode = 'single') {
     rows.push({ ...row, apis: configuration.urls.length });
     appendResult(rows.at(-1));
     showDecisions();
-    byId('result-workload').textContent = `${rows.length} completed run(s) · settings in Details`;
+    showComparison();
     byId('status').textContent = 'Complete. Result added to the table; compare runs with matching workload and targets.';
   } catch (error) {
     controller.abort();

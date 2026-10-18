@@ -12,14 +12,14 @@ Requests go directly to replica URLs in round-robin order. This simulates traffi
 
 The project references the existing `FakeChatClientTool` library rather than creating another fake or a provider service. `AddChatClient` registers one **unkeyed `IChatClient`** backed by the shared `FakeChatClient`. There is no provider selector or provider query parameter.
 
-`FakeChatClientOptions` in `appsettings.json` contains `Scenario: "None"` and `LatencyMs: 400`. The delay belongs to the fake client, **not** the endpoint. `CapacityOptions` binds the `Capacity` section's startup settings: `Replica` and `MaxConcurrency`. `Program.cs` follows this sequence:
+`FakeChatClientOptions` in `appsettings.json` contains `Scenario: "None"` and `LatencyMs: 400`. The delay belongs to the fake client, **not** the endpoint. `CapacityOptions` binds the `Capacity` section's startup settings: `Replica` and `MaxConcurrency`. The local browser origins allowed to call the replicas are listed separately under `Cors:AllowedOrigins`. `Program.cs` follows this sequence:
 
 1. Ask `ReplicaCapacity` for a permit; return 429 immediately if full, without invoking the chat client.
 2. Send the request message to `IChatClient.GetResponseAsync`, forwarding request cancellation.
 3. Return `response.Text` as `answer`, alongside the serving `replica`.
 4. Release the permit in `finally`, including on cancellation or client failure.
 
-Serilog records the serving replica, capacity changes, and rejections. The answer is an echo, not a quality evaluation.
+Serilog records capacity changes and rejections without logging every successful request. The response identifies the serving replica. The answer is an echo, not a quality evaluation.
 
 ### Configure concurrency per API
 
@@ -60,6 +60,8 @@ The visible results table stays compact:
 | APIs | Successful | Rejected 429 | Reject % | Successful req/s | p50 | p95 | Result |
 |---|---|---|---|---|---|---|---|
 
+The results panel shows only its buttons and table, without an inline run count or comparison summary. **Performance comparison** opens the summary in a popup and is enabled only when a matching pair exists. The **comparison summary** matches the latest run to the most recent usable earlier run with the same prompt, request count, burst size, and targets. It isolates one changed dimension: replica count with fixed per-API permits, or permits per API with fixed replica count. Changing both does not produce a comparison. Transport/other failures and missing successful measurements are excluded. The summary shows the throughput ratio, rejection change in percentage points, p95 change in milliseconds, and the configured total permits (`APIs × permits per API`) alongside burst size. Positive rejection/p95 changes are worse. A throughput gain does not imply faster answers or that the targets were met. These are single-run observations, not production sizing; repeat matching tests to check consistency. Clear results also clears the summary.
+
 **Successful req/s** is successful answers divided by the entire measured run's duration. It shows useful throughput, not faster individual answers. Transport and unexpected failures prevent a pass; their explanations live in Details instead of permanent zero-filled columns.
 
 If a selected replica cannot be reached, the page identifies its number and URL before sending chat requests. Start that profile using the commands above. Closing a terminal stops its replica; the test buttons do not restart it.
@@ -84,7 +86,7 @@ Keep that terminal running, then open **http://localhost:61384/scalar/v1** in yo
    ```
 
 3. Click **Send**. Expect **200 OK**, `answer: "Explain API capacity in one sentence."` (the fake echoes the input), and `replica: "api-1"`.
-4. Look at the terminal for the `[API]` log identifying the serving replica.
+4. Check the response's `replica` property to identify the serving replica.
 
 You can also inspect **POST /capacity** in Scalar: set the `maxConcurrency` query parameter to 1, 2, or 3, and send **no body**. Do this only while the replica is idle and no browser test is running.
 
@@ -218,4 +220,3 @@ dotnet test --project .\SharedBehavior.Tests\SharedBehavior.Tests.csproj --no-re
 ```
 
 The default PowerShell checks load the actual summary/decision functions without starting servers and cover percentiles, classification, target boundaries, and failed-repeat handling. `-IncludeHttp` also builds the existing API, starts two local instances on temporary ports, exercises the native HTTP driver, and stops its processes in `finally`. The .NET checks exercise local API behavior with deterministic substitutes; browser-logic checks cover measurements and request flow. All checks remain offline, without real provider calls.
-

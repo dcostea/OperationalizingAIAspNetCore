@@ -1,7 +1,3 @@
 namespace CapacityTesting;
 
-public sealed class CapacityOptions
-{
-  public string Replica { get; set; } = "api-1";
-  public int MaxConcurrency { get; set; } = 1;
-}
+public sealed record CapacityOptions(string? Replica, int MaxConcurrency);

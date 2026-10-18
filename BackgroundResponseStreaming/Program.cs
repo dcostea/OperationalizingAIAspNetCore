@@ -123,8 +123,3 @@ async IAsyncEnumerable<SseItem<string>> StreamResponseAsync(
 }
 
 app.Run();
-
-namespace BackgroundResponseStreaming
-{
-  public partial class Program;
-}

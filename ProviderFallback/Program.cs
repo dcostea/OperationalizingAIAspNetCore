@@ -48,7 +48,7 @@ app.MapPost("/chat", async Task<IResult> (
   ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken,
-  FallbackStage scenario = FallbackStage.Normal) =>
+  FallbackScenario scenario = FallbackScenario.Normal) =>
 {
   Console.WriteLine("---");
 
@@ -71,7 +71,7 @@ app.MapPost("/chat", async Task<IResult> (
   catch (NoProviderAvailableException)
   {
     return TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "No provider is available.",
-      detail: "The internet, local-network, and in-process stages were unavailable. No static answer was substituted.");
+      detail: "The internet, local-network, and in-process providers were unavailable. No static answer was substituted.");
   }
 })
   .WithName("PortableChat")
@@ -80,8 +80,3 @@ app.MapPost("/chat", async Task<IResult> (
   .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
 app.Run();
-
-namespace ProviderFallback
-{
-  public partial class Program;
-}

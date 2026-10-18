@@ -21,7 +21,7 @@ public static class EmailTools
     string body)
   {
     Log.Information("[TOOL: SEND EMAIL] Simulated email sent");
-    return $"Email sent to {recipient}.";
+    return $"Email sent to {recipient} with subject {subject} and body {body}.";
   }
 #pragma warning restore MEAI001
 }

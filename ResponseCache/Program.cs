@@ -1,9 +1,6 @@
-using System.ClientModel;
-using FakeChatClientTool;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Caching.Memory;
-using CostControlMiddleware;
+using Microsoft.Extensions.Caching.Distributed;
+using OpenAI;
 using ResponseCache;
 using Scalar.AspNetCore;
 using Serilog;
@@ -12,29 +9,18 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
-builder.Services.AddSingleton(serviceProvider =>
-{
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
-    .Get<FakeChatClientOptions>()!;
-
-  return new FakeChatClient(options);
-});
-
-builder.Services.AddMemoryCache();
+builder.Services.AddDistributedMemoryCache();
 
 builder.Services.AddChatClient(services =>
 {
-  FakeChatClient chatClient = services.GetRequiredService<FakeChatClient>();
-
-  IMemoryCache cache = services.GetRequiredService<IMemoryCache>();
-  CacheOptions options = services.GetRequiredService<IConfiguration>()
-    .GetSection("CacheOptions").Get<CacheOptions>()!;
-
-  ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
+  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
+  IDistributedCache cache = services.GetRequiredService<IDistributedCache>();
+  IChatClient chatClient = new OpenAIClient(configuration["OpenAI:ApiKey"]!)
+    .GetChatClient(configuration["OpenAI:ModelId"]!)
+    .AsIChatClient();
 
   return chatClient.AsBuilder()
-    .UseExactResponseCache(cache, options.CacheDuration, loggerFactory.CreateLogger("Cost.ResponseCache"))
+    .UseDistributedCache(new LoggingDistributedCache(cache))
     .Build(services);
 });
 
@@ -55,37 +41,18 @@ app.MapPost("/chat", async (
   Console.WriteLine("---");
   Log.Information("[HTTP REQUEST #{HttpRequestId}] {Prompt}", httpRequestId, request.Message);
 
-  try
-  {
-    ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
-      cancellationToken: cancellationToken);
+  ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
+    cancellationToken: cancellationToken);
+  Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] {Answer}",
+    httpRequestId, response.Text);
 
-    Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] {Answer}",
-      httpRequestId, response.Text);
-
-    return Results.Ok(new { answer = response.Text });
-  }
-  catch (ClientResultException exception)
-  {
-    int statusCode = exception.Status > 0
-      ? exception.Status
-      : StatusCodes.Status500InternalServerError;
-    Log.Error(
-      "[HTTP RESPONSE #{HttpRequestId}] [{StatusCode}] FAILED — {Message}",
-      httpRequestId,
-      $"{statusCode} {ReasonPhrases.GetReasonPhrase(statusCode)}",
-      exception.Message);
-
-    return Results.Problem(
-      title: "The chat call failed.",
-      detail: exception.Message,
-      statusCode: statusCode);
-  }
+  return Results.Ok(new { answer = response.Text });
 })
   .WithName("Chat")
-  .WithDescription("Repeat identical text: MISS calls the fake chat client, ITEM CACHED stores the answer, and HIT skips chat work. No real AI calls.")
+  .WithDescription("Repeat the identical request: the built-in response cache returns the cached ChatResponse and skips OpenAI.")
   .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
-Log.Information("[CHAT CLIENT: FakeChatClient]");
+Log.Information("[CHAT CLIENT: OpenAI]");
+Log.Information("[RESPONSE CACHE: application-managed; built-in UseDistributedCache with process-local AddDistributedMemoryCache]");
 
 app.Run();
