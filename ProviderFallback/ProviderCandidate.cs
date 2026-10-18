@@ -1,3 +1,3 @@
 namespace ProviderFallback;
 
-public sealed record ProviderCandidate(string Key, string Name, string Location);
+public sealed record ProviderCandidate(string Key, string Name);

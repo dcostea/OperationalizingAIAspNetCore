@@ -23,7 +23,7 @@
     <ProjectReference Include="..\Observability\Observability.csproj" />
     <ProjectReference Include="..\BackgroundResponsePolling\BackgroundResponsePolling.csproj" />
     <ProjectReference Include="..\BackgroundResponseStreaming\BackgroundResponseStreaming.csproj" />
-    <ProjectReference Include="..\ChatClientMiddleware\ChatClientMiddleware.csproj" />
+    <ProjectReference Include="..\Guardrails\Guardrails.csproj" />
     <ProjectReference Include="..\StructuredOutput\StructuredOutput.csproj" />
     <ProjectReference Include="..\ChatContextReduction\ChatContextReduction.csproj" />
     <ProjectReference Include="..\ResponseStreamingBackpressureCancellation\ResponseStreamingBackpressureCancellation.csproj" />

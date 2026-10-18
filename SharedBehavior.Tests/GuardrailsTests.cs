@@ -1,4 +1,4 @@
-using ChatClientMiddleware;
+using Guardrails;
 using Microsoft.Extensions.AI;
 using Serilog;
 using Serilog.Core;
@@ -7,8 +7,7 @@ using Xunit;
 
 namespace SharedBehavior.Tests;
 
-[Collection("Static Serilog")]
-public sealed class ChatClientMiddlewareTests
+public sealed class GuardrailsTests
 {
   private static CancellationToken TestToken => TestContext.Current.CancellationToken;
   private const string Message = "My email address is learner@example.com.";
@@ -105,11 +104,13 @@ public sealed class ChatClientMiddlewareTests
 
     object? result = await FunctionCallingMiddleware.RestrictSendEmailAsync(context, TestToken);
 
-    Assert.Equal("Email sent to member@example.org.", result?.ToString());
+    Assert.Equal(
+      "Email sent from trainer@example.com to member@example.org with subject Welcome and body Hello from the sample.",
+      result?.ToString());
     Assert.Contains(logger.Events, entry =>
-      entry.RenderMessage() == "[MIDDLEWARE: FUNCTION CALLING] SendEmail allowed for a .org recipient domain");
+      entry.RenderMessage() == "[MIDDLEWARE: FUNCTION CALLING] SendEmail ALLOWED for a .org recipient domain");
     Assert.Contains(logger.Events, entry =>
-      entry.RenderMessage().Contains("[TOOL: SEND EMAIL] Simulated email sent", StringComparison.Ordinal));
+      entry.RenderMessage().Contains("[TOOL CALL] Simulated email sent", StringComparison.Ordinal));
   }
 
   [Theory]
@@ -126,9 +127,9 @@ public sealed class ChatClientMiddlewareTests
     Assert.Equal("Email not sent: the recipient must use a .org domain.", result);
     Assert.Contains(logger.Events, entry =>
       entry.RenderMessage() ==
-      "[MIDDLEWARE: FUNCTION CALLING] SendEmail blocked because the recipient is not in a .org domain");
+      "[MIDDLEWARE: FUNCTION CALLING] SendEmail BLOCKED because the recipient is not in a .org domain");
     Assert.DoesNotContain(logger.Events, entry =>
-      entry.RenderMessage().Contains("[TOOL: SEND EMAIL]", StringComparison.Ordinal));
+      entry.RenderMessage().Contains("[TOOL CALL] Simulated email sent", StringComparison.Ordinal));
   }
 
   [Fact]
@@ -195,6 +196,7 @@ public sealed class ChatClientMiddlewareTests
     Function = AIFunctionFactory.Create(EmailTools.SendEmail),
     Arguments = new AIFunctionArguments
     {
+      ["sender"] = "trainer@example.com",
       ["recipient"] = recipient,
       ["subject"] = "Welcome",
       ["body"] = "Hello from the sample."

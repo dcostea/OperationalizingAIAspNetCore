@@ -9,7 +9,7 @@ namespace ResiliencyMiddleware;
 ///
 /// Used by the ShouldHandle predicates of UseRetry, UseCircuitBreaker and UseFallback.
 ///
-/// Unlike the hand-rolled ChatClientMiddleware classifier there is no TimeoutException
+/// Unlike a hand-rolled provider classifier there is no TimeoutException
 /// case here: in the Polly-powered middleware a timeout surfaces as Polly's
 /// TimeoutRejectedException, which each strategy handles explicitly in its predicate.
 /// </summary>

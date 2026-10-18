@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using Serilog;
 
-namespace ChatClientMiddleware;
+namespace Guardrails;
 
 public static class ResponseMiddleware
 {

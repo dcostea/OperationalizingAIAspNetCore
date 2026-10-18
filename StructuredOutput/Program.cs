@@ -6,8 +6,8 @@ using StructuredOutput;
 using System.Text.Json;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
+builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
 // OpenAIClient
 builder.Services.AddChatClient(services =>
@@ -34,19 +34,6 @@ const string StructuredOutputPrompt = """
   Choose exactly one of the listed categories. Do not include Markdown or extra commentary.
   """;
 
-// The output schema is derived from the C# type StructuredResult, but can also be specified explicitly.
-JsonElement outputSchema = JsonElement.Parse("""
-  {
-    "type": "object",
-    "properties": {
-      "category": { "type": "string" },
-      "summary": { "type": "string" }
-    },
-    "required": ["category", "summary"],
-    "additionalProperties": false
-  }
-  """);
-
 app.MapPost("/generic_type", async Task<IResult> (
   ChatDomain.ChatRequest request,
   IChatClient chatClient,
@@ -65,13 +52,24 @@ app.MapPost("/generic_type", async Task<IResult> (
   .WithSummary("Generate structured output from a C# type")
   .Produces<StructuredResult>(StatusCodes.Status200OK);
 
+JsonElement outputSchema = JsonElement.Parse("""
+  {
+    "type": "object",
+    "properties": {
+      "category": { "type": "string" },
+      "summary": { "type": "string" }
+    },
+    "required": ["category", "summary"],
+    "additionalProperties": false
+  }
+  """);
+
 app.MapPost("/json_schema", async Task<IResult> (
   ChatDomain.ChatRequest request,
   IChatClient chatClient,
   CancellationToken cancellationToken) =>
 {
   Log.Information("[STRUCTURE] JSON SCHEMA — explicit schema without a C# response type");
-  // The non-generic call sends an explicit schema and reads the response as JSON, without a C# response type.
   
   ChatResponse response = await chatClient.GetResponseAsync(
     [new(ChatRole.System, StructuredOutputPrompt), new(ChatRole.User, request.Message)],
@@ -82,7 +80,6 @@ app.MapPost("/json_schema", async Task<IResult> (
     },
     cancellationToken);
 
-  // Schema compliance constrains shape, not the factual correctness of category or summary.
   return TypedResults.Ok(JsonElement.Parse(response.Text));
 })
   .WithName("JsonSchemaOutput")

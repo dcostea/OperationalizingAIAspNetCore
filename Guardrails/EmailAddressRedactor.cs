@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace ChatClientMiddleware;
+namespace Guardrails;
 
 internal static partial class EmailAddressRedactor
 {

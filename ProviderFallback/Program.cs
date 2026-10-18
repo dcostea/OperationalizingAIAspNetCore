@@ -6,8 +6,6 @@ using ProviderFallback;
 using Scalar.AspNetCore;
 using Serilog;
 
-#pragma warning disable OPENAI001 // The OpenAI Responses adapter is experimental.
-
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
@@ -15,8 +13,10 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 builder.Services.AddKeyedChatClient("INTERNET", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  OpenAIClient client = new(configuration["OpenAI:ApiKey"]!);
-  return client.GetResponsesClient().AsIChatClient(configuration["OpenAI:ModelId"]!);
+  OpenAIClient openAIClient = new(configuration["OpenAI:ApiKey"]!);
+  var client = openAIClient.GetChatClient(configuration["OpenAI:ModelId"]!).AsIChatClient();
+
+  return client;
 });
 
 // Ollama client
@@ -25,6 +25,7 @@ builder.Services.AddKeyedChatClient("LAN", services =>
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   OllamaApiClient client = new(new Uri(configuration["Ollama:Endpoint"]!),
     configuration["Ollama:ModelId"]!);
+
   return client;
 });
 
@@ -32,10 +33,12 @@ builder.Services.AddKeyedChatClient("LAN", services =>
 builder.Services.AddKeyedChatClient("IN_PROCESS", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return new OnnxRuntimeGenAIChatClient(configuration["Onnx:ModelPath"]!);
+  var client = new OnnxRuntimeGenAIChatClient(configuration["Onnx:ModelPath"]!);
+
+  return client;
 });
 
-// The endpoint receives one IChatClient contract; the composite owns provider/location selection.
+// Fallback chat client
 builder.Services.AddChatClient(services => new FallbackChatClient(services));
 
 builder.Services.AddOpenApi();
@@ -58,14 +61,10 @@ app.MapPost("/chat", async Task<IResult> (
       [new(ChatRole.User, request.Message)],
       new FallbackChatOptions { Scenario = scenario },
       cancellationToken);
-    FallbackSelection selection = FallbackChatClient.GetSelection(response);
 
     return TypedResults.Ok(new
     {
-      answer = response.Text,
-      provider = selection.Provider,
-      location = selection.Location,
-      fallbackUsed = selection.FallbackUsed
+      answer = response.Text
     });
   }
   catch (NoProviderAvailableException)

@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using Serilog;
 
-namespace ChatClientMiddleware;
+namespace Guardrails;
 
 public static class SharedFunctionMiddleware
 {
@@ -17,7 +17,7 @@ public static class SharedFunctionMiddleware
 
     if (sanitizedText != userMessage.Text)
     {
-      Log.Information("[MIDDLEWARE: SHARED FUNCTION] Email address masked in user input");
+      Log.Warning("[MIDDLEWARE: SHARED FUNCTION] Email address masked in user input");
       userMessage.Contents = [new TextContent(sanitizedText)];
     }
 

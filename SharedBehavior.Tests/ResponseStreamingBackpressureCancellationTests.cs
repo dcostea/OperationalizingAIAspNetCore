@@ -12,7 +12,6 @@ using Xunit;
 
 namespace SharedBehavior.Tests;
 
-[Collection("Static Serilog")]
 public sealed class ResponseStreamingBackpressureCancellationTests
 {
   private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);

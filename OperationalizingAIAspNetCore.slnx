@@ -45,7 +45,7 @@
     <Project Path="BackgroundResponseStreaming/BackgroundResponseStreaming.csproj" />
   </Folder>
   <Folder Name="/Module03/Clip08/">
-    <Project Path="ChatClientMiddleware/ChatClientMiddleware.csproj" />
+    <Project Path="Guardrails/Guardrails.csproj" />
   </Folder>
   <Folder Name="/Module03/Clip10/">
     <Project Path="StructuredOutput/StructuredOutput.csproj" />
@@ -57,7 +57,7 @@
   <Folder Name="/Module04/Clip02/">
     <Project Path="Observability/Observability.csproj" />
   </Folder>
-  <Folder Name="/Module04/Clip04/" Id="7fc3df36-2eb0-9fd2-66ab-7fccd3261071">
+  <Folder Name="/Module04/Clip04/">
     <Project Path="Evaluations/Evaluations.csproj" />
   </Folder>
   <Folder Name="/Module04/Clip06/">

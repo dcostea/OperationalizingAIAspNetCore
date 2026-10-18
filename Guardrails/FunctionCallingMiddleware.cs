@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using Serilog;
 
-namespace ChatClientMiddleware;
+namespace Guardrails;
 
 public static class FunctionCallingMiddleware
 {
@@ -14,11 +14,11 @@ public static class FunctionCallingMiddleware
     string recipient = context.Arguments["recipient"]!.ToString()!;
     if (!recipient.EndsWith(AllowedDomain, StringComparison.OrdinalIgnoreCase))
     {
-      Log.Warning($"[MIDDLEWARE: FUNCTION CALLING] SendEmail blocked because the recipient is not in a {AllowedDomain} domain");
+      Log.Error($"[MIDDLEWARE: FUNCTION CALLING] SendEmail BLOCKED because the recipient is not in a {AllowedDomain} domain");
       return $"Email not sent: the recipient must use a {AllowedDomain} domain.";
     }
 
-    Log.Information($"[MIDDLEWARE: FUNCTION CALLING] SendEmail allowed for a {AllowedDomain} recipient domain");
+    Log.Information($"[MIDDLEWARE: FUNCTION CALLING] SendEmail ALLOWED for a {AllowedDomain} recipient domain");
     return await context.Function.InvokeAsync(context.Arguments, cancellationToken);
   }
 }

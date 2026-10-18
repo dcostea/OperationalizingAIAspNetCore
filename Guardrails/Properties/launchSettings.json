@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "ChatClientMiddleware": {
+    "Guardrails": {
       "commandName": "Project",
       "launchBrowser": true,
       "launchUrl": "scalar/v1",
