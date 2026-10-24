@@ -13,7 +13,9 @@ public static class ResponseMiddleware
   {
     ChatResponse response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
 
+    // Sanitize the output to remove any email addresses
     string sanitized = EmailAddressRedactor.Redact(response.Text);
+    
     if (sanitized != response.Text)
     {
       Log.Warning("[MIDDLEWARE: RESPONSE] Email address masked in provider output");

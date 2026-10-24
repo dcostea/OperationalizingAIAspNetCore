@@ -15,15 +15,19 @@ builder.Services.AddKeyedChatClient("FAKE", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions").Get<FakeChatClientOptions>()!;
-  return new FakeChatClient(options);
+  var client = new FakeChatClient(options);
+
+  return client;
 });
 
 // OpenAIClient
 builder.Services.AddKeyedChatClient("OPENAI", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  OpenAIClient client = new(configuration["OpenAI:ApiKey"]!);
-  return client.GetChatClient(configuration["OpenAI:ModelId"]!).AsIChatClient();
+  OpenAIClient openAIClient = new(configuration["OpenAI:ApiKey"]!);
+  var client = openAIClient.GetChatClient(configuration["OpenAI:ModelId"]!).AsIChatClient();
+
+  return client;
 });
 
 builder.Services.AddOpenApi();

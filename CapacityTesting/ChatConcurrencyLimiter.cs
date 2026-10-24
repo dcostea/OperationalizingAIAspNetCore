@@ -1,6 +1,6 @@
 namespace CapacityTesting;
 
-public sealed class ReplicaCapacity(int maxConcurrency) : IDisposable
+public sealed class ChatConcurrencyLimiter(int maxConcurrency) : IDisposable
 {
   private readonly Lock _sync = new();
   private SemaphoreSlim _permits = new(maxConcurrency, maxConcurrency);

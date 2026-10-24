@@ -63,17 +63,7 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         }
       }
 
-      // Simulate the provider stopping early because it hit its max-output-tokens limit:
-      // the answer is cut short and the finish reason reflects the truncation instead of Stop.
-      if (options.Scenario == FakeChatClientScenario.TruncatedResponse &&
-          answer.Length > options.TruncatedResponseCharacterLimit)
-      {
-        answer = answer[..options.TruncatedResponseCharacterLimit];
-        estimatedOutputTokenCount = EstimateTokens(answer);
-        estimatedTotalTokenCount = estimatedInputTokenCount + estimatedOutputTokenCount;
-        finishReason = ChatFinishReason.Length;
-      }
-      else if (options.Scenario == FakeChatClientScenario.ContentFilteredResponse)
+      if (options.Scenario == FakeChatClientScenario.ContentFilteredResponse)
       {
         answer = string.Empty;
         estimatedOutputTokenCount = 0;
@@ -218,12 +208,6 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
         throw new FakeClientResultException(
           "The engine is currently overloaded. Please try again later.",
           503);
-
-      // Simulate a truncated response (FinishReason = Length). Unlike the other scenarios above,
-      // this is a successful HTTP call, so no exception is thrown here; GetResponseAsync applies
-      // the truncation and finish reason after this method returns.
-      case FakeChatClientScenario.TruncatedResponse:
-        break;
 
       // Simulate a successful response whose generated content was omitted by the provider's
       // safety filters. This is not a transient API failure and should not be retried.

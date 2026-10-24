@@ -8,11 +8,11 @@ using Scalar.AspNetCore;
 using Serilog;
 using System.Diagnostics.Metrics;
 
-const string GenAiSourceName = "OperationalizingAIAspNetCore.GenAI";
-
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+
+const string GenAiSourceName = "OperationalizingAIAspNetCore.GenAI";
 
 builder.Services.AddOpenTelemetry()
   .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
@@ -20,11 +20,10 @@ builder.Services.AddOpenTelemetry()
     .AddAspNetCoreInstrumentation(options =>
       options.Filter = context => context.Request.Path == "/chat")
     .AddSource(GenAiSourceName)
-    .SetSampler(new GenAiActivitySampler())
     .AddConsoleExporter())
   .WithMetrics(metrics => metrics
     .AddMeter(GenAiSourceName)
-    .AddMeter(TruncatedResponseTracker.MeterName)
+    .AddMeter(TruncatedResponseMetricMiddleware.MeterName)
     .AddConsoleExporter((_, reader) =>
     {
       reader.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = 10_000;
@@ -40,22 +39,24 @@ builder.Services.AddChatClient(services =>
   IMeterFactory meterFactory = services.GetRequiredService<IMeterFactory>();
 
   Counter<int> truncatedResponseCounter = meterFactory
-    .Create(TruncatedResponseTracker.MeterName)
+    .Create(TruncatedResponseMetricMiddleware.MeterName)
     .CreateCounter<int>(
-      TruncatedResponseTracker.MetricName,
+      TruncatedResponseMetricMiddleware.MetricName,
       description: "AI responses truncated by the output limit.");
-  TruncatedResponseTracker truncatedResponseTracker = new(truncatedResponseCounter);
+  TruncatedResponseMetricMiddleware truncatedResponseMetric = new(truncatedResponseCounter);
 
   Log.Information("[CHAT CLIENT: FakeChatClient]");
 
-  return new FakeChatClient(options)
+  var client = new FakeChatClient(options)
     .AsBuilder()
       .UseOpenTelemetry(
         loggerFactory,
         sourceName: GenAiSourceName,
         configure: telemetry => telemetry.EnableSensitiveData = false)
-      .Use(truncatedResponseTracker.TrackAsync, null)
+      .Use(truncatedResponseMetric.InvokeAsync, null)
     .Build();
+
+  return client;
 });
 
 builder.Services.AddOpenApi();
@@ -72,6 +73,7 @@ app.MapPost("/chat", async (
 {
   ChatResponse response = await chatClient.GetResponseAsync(
     [new ChatMessage(ChatRole.User, request.Message)],
+    new ChatOptions { MaxOutputTokens = 5 },
     cancellationToken: cancellationToken);
 
   return Results.Ok(new
@@ -84,11 +86,3 @@ app.MapPost("/chat", async (
   .WithSummary("Send a message through the observed chat client.");
 
 app.Run();
-
-sealed class GenAiActivitySampler() : Sampler
-{
-  public override SamplingResult ShouldSample(in SamplingParameters samplingParameters) =>
-    samplingParameters.Name == "chat"
-      ? new(SamplingDecision.RecordAndSample)
-      : new(SamplingDecision.Drop);
-}

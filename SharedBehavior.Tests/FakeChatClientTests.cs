@@ -189,25 +189,25 @@ public sealed class FakeChatClientTests
     Assert.False(exception.Data.Contains(FakeClientResultException.ErrorCodeDataKey));
   }
 
-  public static TheoryData<string, ChatFinishReason, string> TruncationCases => new()
+  public static TheoryData<string, ChatFinishReason, string> MaxOutputTokenCases => new()
   {
-    { "longer than five", ChatFinishReason.Length, "longe" },
-    { "short", ChatFinishReason.Stop, "short" }
+    { "longer than five", ChatFinishReason.Length, "long" },
+    { "tiny", ChatFinishReason.Stop, "tiny" }
   };
 
   [Theory]
-  [MemberData(nameof(TruncationCases))]
-  public async Task TruncatedResponse_ReportsWhetherOutputWasActuallyTruncated(
+  [MemberData(nameof(MaxOutputTokenCases))]
+  public async Task MaxOutputTokens_ReportsWhetherOutputWasActuallyTruncated(
     string prompt,
     ChatFinishReason expectedFinishReason,
     string expectedText)
   {
-    FakeChatClient client = new(new FakeChatClientOptions(
-      Scenario: FakeChatClientScenario.TruncatedResponse,
-      TruncatedResponseCharacterLimit: 5));
+    FakeChatClient client = new(new FakeChatClientOptions());
 
     ChatResponse response = await client.GetResponseAsync(
-      [new(ChatRole.User, prompt)], cancellationToken: TestContext.Current.CancellationToken);
+      [new(ChatRole.User, prompt)],
+      new ChatOptions { MaxOutputTokens = 1 },
+      TestContext.Current.CancellationToken);
 
     Assert.Equal(expectedFinishReason, response.FinishReason);
     Assert.Equal(expectedText, response.Text);

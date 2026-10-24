@@ -7,25 +7,31 @@ using Serilog;
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
-builder.Services.AddSingleton(services =>
+// ChatConcurrencyLimiter
+builder.Services.AddSingleton(serviceProvider =>
 {
-  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  CapacityOptions capacityOptions = configuration
+  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  CapacityOptions startupCapacityOptions = configuration
     .GetSection("CapacityOptions").Get<CapacityOptions>()!;
-  return new ReplicaCapacity(capacityOptions.MaxConcurrency);
+  var limiter = new ChatConcurrencyLimiter(startupCapacityOptions.MaxConcurrency);
+
+  return limiter;
 });
 
-builder.Services.AddChatClient(services =>
+// FakeChatClient
+builder.Services.AddChatClient(serviceProvider =>
 {
-  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
+  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
+  FakeChatClientOptions fakeChatClientOptions = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>()!;
-  return new FakeChatClient(options);
+  var client = new FakeChatClient(fakeChatClientOptions);
+
+  return client;
 });
 
-string[] allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins")
-  .Get<string[]>()
-  ?? throw new InvalidOperationException("Cors:AllowedOrigins must be configured.");
+// Settings CORS
+string[] allowedOrigins = builder.Configuration
+  .GetSection("Cors:AllowedOrigins").Get<string[]>()!;
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
   .WithOrigins(allowedOrigins)
   .WithMethods("GET", "POST")
@@ -39,13 +45,13 @@ app.UseCors();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+// Health check endpoints
 app.MapGet("/health/live", () => TypedResults.Ok(new { status = "live" }));
-
 app.MapGet("/health/ready", () => TypedResults.Ok(new { status = "ready" }));
 
 app.MapPost("/capacity", IResult (
   int maxConcurrency,
-  ReplicaCapacity capacity,
+  ChatConcurrencyLimiter concurrencyLimiter,
   IServiceProvider services) =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
@@ -55,18 +61,17 @@ app.MapPost("/capacity", IResult (
   {
     return Results.Problem(statusCode: 400, title: "Choose 1, 2, or 3 concurrent calls per API.");
   }
-  if (!capacity.TryConfigure(maxConcurrency))
+  if (!concurrencyLimiter.TryConfigure(maxConcurrency))
   {
     return Results.Problem(statusCode: 409, title: "This replica is busy",
       detail: "Wait for its current chat calls to finish before changing the concurrency limit.");
   }
 
   Log.Information("[API CAPACITY] {Replica} configured for {MaxConcurrency} concurrent chat call(s)",
-    options.Replica, capacity.MaxConcurrency);
-  return TypedResults.Ok(new { replica = options.Replica, maxConcurrency = capacity.MaxConcurrency });
+    options.Replica, concurrencyLimiter.MaxConcurrency);
+  return TypedResults.Ok(new { replica = options.Replica, maxConcurrency = concurrencyLimiter.MaxConcurrency });
 })
 .WithSummary("Set this replica's demo concurrency limit")
-.WithDescription("Choose 1, 2, or 3 permits before testing. The replica must be idle. This is a local teaching control, not a production administration API.")
 .Produces<object>(StatusCodes.Status200OK, "application/json")
 .ProducesProblem(StatusCodes.Status400BadRequest)
 .ProducesProblem(StatusCodes.Status409Conflict);
@@ -74,14 +79,14 @@ app.MapPost("/capacity", IResult (
 app.MapPost("/chat", async Task<IResult> (
   CapacityRequest request,
   IChatClient chatClient,
-  ReplicaCapacity capacity,
+  ChatConcurrencyLimiter concurrencyLimiter,
   IServiceProvider services,
   CancellationToken cancellationToken) =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   CapacityOptions options = configuration.GetSection("CapacityOptions").Get<CapacityOptions>()!;
 
-  if (!capacity.TryEnter(cancellationToken))
+  if (!concurrencyLimiter.TryEnter(cancellationToken))
   {
     Log.Warning("[API CAPACITY] Rejected request on {Replica}", options.Replica);
     return Results.Problem(statusCode: StatusCodes.Status429TooManyRequests,
@@ -98,17 +103,11 @@ app.MapPost("/chat", async Task<IResult> (
   }
   finally
   {
-    capacity.Release();
+    concurrencyLimiter.Release();
   }
 })
 .WithSummary("Send one chat request using the shared FakeChatClient")
-.WithDescription("Admitted requests call IChatClient. A full replica rejects immediately with HTTP 429. No real provider is called.")
 .Produces<object>(StatusCodes.Status200OK, "application/json")
 .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
 app.Run();
-
-namespace CapacityTesting
-{
-  public partial class Program;
-}

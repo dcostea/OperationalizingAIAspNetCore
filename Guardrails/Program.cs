@@ -12,9 +12,11 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  return new OpenAIClient(configuration["OpenAI:ApiKey"])
+  var client = new OpenAIClient(configuration["OpenAI:ApiKey"])
     .GetChatClient(configuration["OpenAI:ModelId"])
     .AsIChatClient();
+
+  return client;
 });
 
 builder.Services.AddOpenApi();
@@ -22,12 +24,6 @@ builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 app.MapOpenApi();
 app.MapScalarApiReference();
-
-const string Instructions = """
-  If the user asks to send an email, call SendEmail once with the sender, recipient, subject, and body,
-  then report its result.
-  Otherwise, repeat the user's message.
-  """;
 
 // Configure the chat options to use the SendEmail tool and disable reasoning effort
 ChatOptions chatOptions = new()
@@ -73,12 +69,19 @@ app.MapPost("/chat", async Task<IResult> (
     clientBuilder.UseFunctionInvocation();
   }
 
+  string Instructions = """
+    If the user asks to send an email, call SendEmail once with the sender, recipient, subject, and body,
+    then report its result.
+    Otherwise, repeat the user's message.
+    """;
+
   ChatResponse response = await clientBuilder.Build().GetResponseAsync(
     [new(ChatRole.System, Instructions), new(ChatRole.User, request.Message)],
     chatOptions,
     cancellationToken: cancellationToken);
 
   Log.Information("[HTTP RESPONSE] POST /chat — 200 OK");
+
   return TypedResults.Ok(new { answer = response.Text });
 })
   .WithName("Chat client with middleware")

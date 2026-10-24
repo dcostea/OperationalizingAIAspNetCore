@@ -15,14 +15,16 @@ public sealed class ObservabilityTests
 
   [Theory]
   [MemberData(nameof(FinishReasons))]
-  public async Task TrackAsync_CountsOnlyTruncatedResponses(
+  public async Task InvokeAsync_CountsOnlyTruncatedResponses(
     ChatFinishReason finishReason,
     int expectedMeasurementCount)
   {
-    using Meter meter = new(TruncatedResponseTracker.MeterName);
-    Counter<int> truncatedResponseCounter = meter.CreateCounter<int>(TruncatedResponseTracker.MetricName);
+    using Meter meter = new(TruncatedResponseMetricMiddleware.MeterName);
+    Counter<int> truncatedResponseCounter = meter.CreateCounter<int>(
+      TruncatedResponseMetricMiddleware.MetricName,
+      unit: "{response}");
     using MeasurementCollector collector = new();
-    TruncatedResponseTracker tracker = new(truncatedResponseCounter);
+    TruncatedResponseMetricMiddleware middleware = new(truncatedResponseCounter);
     DelegateChatClient client = new(_ => new ChatResponse(new ChatMessage(
       ChatRole.Assistant,
       "Response text."))
@@ -30,7 +32,7 @@ public sealed class ObservabilityTests
       FinishReason = finishReason
     });
 
-    ChatResponse response = await tracker.TrackAsync(
+    ChatResponse response = await middleware.InvokeAsync(
       [new ChatMessage(ChatRole.User, "prompt")],
       null,
       client,
@@ -48,8 +50,8 @@ public sealed class ObservabilityTests
     {
       _listener.InstrumentPublished = (instrument, listener) =>
       {
-        if (instrument.Meter.Name == TruncatedResponseTracker.MeterName &&
-            instrument.Name == TruncatedResponseTracker.MetricName)
+        if (instrument.Meter.Name == TruncatedResponseMetricMiddleware.MeterName &&
+            instrument.Name == TruncatedResponseMetricMiddleware.MetricName)
         {
           listener.EnableMeasurementEvents(instrument);
         }

@@ -8,7 +8,6 @@ public enum FakeChatClientScenario
   CyclicServerError = 3,
   RequestRateLimited = 4,
   TokenRateLimited = 5,
-  TruncatedResponse = 6,
   InsufficientQuota = 7,
   ContentFilteredResponse = 8,
   ServiceUnavailable = 9,

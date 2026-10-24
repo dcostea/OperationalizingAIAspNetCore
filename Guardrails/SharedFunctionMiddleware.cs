@@ -13,6 +13,8 @@ public static class SharedFunctionMiddleware
   {
     cancellationToken.ThrowIfCancellationRequested();
     ChatMessage userMessage = messages.Last(message => message.Role == ChatRole.User);
+
+    // Sanitize the user input to remove any email addresses
     string sanitizedText = EmailAddressRedactor.Redact(userMessage.Text ?? "");
 
     if (sanitizedText != userMessage.Text)
@@ -21,6 +23,7 @@ public static class SharedFunctionMiddleware
       userMessage.Contents = [new TextContent(sanitizedText)];
     }
 
+    // Call the next middleware in the pipeline
     await next(messages, options, cancellationToken);
   }
 }

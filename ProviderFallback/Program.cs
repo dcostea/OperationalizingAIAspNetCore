@@ -13,8 +13,9 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 builder.Services.AddKeyedChatClient("INTERNET", services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  OpenAIClient openAIClient = new(configuration["OpenAI:ApiKey"]!);
-  var client = openAIClient.GetChatClient(configuration["OpenAI:ModelId"]!).AsIChatClient();
+  var client = new OpenAIClient(configuration["OpenAI:ApiKey"]!)
+    .GetChatClient(configuration["OpenAI:ModelId"]!)
+    .AsIChatClient();
 
   return client;
 });

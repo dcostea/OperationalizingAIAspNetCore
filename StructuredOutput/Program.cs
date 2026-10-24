@@ -13,8 +13,11 @@ builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Confi
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  OpenAIClient client = new(configuration["OpenAI:ApiKey"]);
-  return client.GetChatClient(configuration["OpenAI:ModelId"]).AsIChatClient();
+  var client = new OpenAIClient(configuration["OpenAI:ApiKey"])
+    .GetChatClient(configuration["OpenAI:ModelId"])
+    .AsIChatClient();
+
+  return client;
 });
 
 builder.Services.AddOpenApi();
@@ -23,8 +26,7 @@ WebApplication app = builder.Build();
 app.MapOpenApi();
 app.MapScalarApiReference();
 
-// Structured output prompt and schema
-const string StructuredOutputPrompt = """
+const string Instructions = """
   Classify the support ticket and write a short summary.
   Return only JSON using this template, replacing the placeholders:
   {
@@ -43,7 +45,7 @@ app.MapPost("/generic_type", async Task<IResult> (
   
   // The generic result type supplies the JSON schema and returns a typed Result.
   ChatResponse<StructuredResult> response = await chatClient.GetResponseAsync<StructuredResult>(
-    [new(ChatRole.System, StructuredOutputPrompt), new(ChatRole.User, request.Message)],
+    [new(ChatRole.System, Instructions), new(ChatRole.User, request.Message)],
     cancellationToken: cancellationToken);
 
   return TypedResults.Ok(response.Result);
@@ -72,7 +74,7 @@ app.MapPost("/json_schema", async Task<IResult> (
   Log.Information("[STRUCTURE] JSON SCHEMA — explicit schema without a C# response type");
   
   ChatResponse response = await chatClient.GetResponseAsync(
-    [new(ChatRole.System, StructuredOutputPrompt), new(ChatRole.User, request.Message)],
+    [new(ChatRole.System, Instructions), new(ChatRole.User, request.Message)],
     new ChatOptions
     {
       ResponseFormat = ChatResponseFormat.ForJsonSchema(outputSchema, "structured_output"),

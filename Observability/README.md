@@ -1,15 +1,17 @@
 # AI endpoint observability
 
-This Module 4, Clip 1 sample adds one custom operational metric to an instrumented `IChatClient`: responses truncated because they reached the model's output limit.
+This Module 4, Clip 1 sample shows standard GenAI telemetry first, then adds one focused custom metric for an application-specific operational condition: responses truncated because they reached the model's output limit.
 
 ## What it demonstrates
 
 - `UseOpenTelemetry` creates standard GenAI spans and instruments such as `gen_ai.client.operation.duration` and `gen_ai.client.token.usage`, with sensitive prompt and response capture disabled.
 - ASP.NET Core instrumentation supplies the request activity that the MEAI span needs, while a sampler records only the GenAI `chat` activity. HTTP, Scalar, and OpenAPI spans stay out of this focused console output.
 - Metrics use a 10-second interval and delta temporality, so each export reports activity since the previous export instead of repeatedly printing unchanged cumulative totals.
-- Response middleware increments the one custom metric, `ai.responses.truncated`, only when `FinishReason` is `Length`.
-- Serilog's ANSI console theme visually distinguishes the application logs, and a `[CUSTOM METRIC]` warning makes each increment immediately visible during the live demo.
-- One deterministic truncated-response request supplies latency, fake token usage, a length finish reason, and the custom metric at no provider cost.
+- Standard tracing records `gen_ai.response.finish_reasons` on each model-call span.
+- `TruncatedResponseMetricMiddleware` intercepts the response from the next chat client in the pipeline and promotes `FinishReason.Length` into the application-defined aggregate counter `app.ai.responses.truncated`, measured in responses and suitable for dashboards and alerts.
+- The middleware observes and returns the response unchanged; it does not truncate, retry, or continue the answer.
+- Serilog's ANSI console theme visually distinguishes the application logs from OpenTelemetry console output.
+- The endpoint requests at most five output tokens through the provider-neutral `ChatOptions.MaxOutputTokens` property. The fake client honors that standard option deterministically, supplying latency, fake token usage, a length finish reason, and the custom metric at no provider cost.
 
 ## Run
 
@@ -17,17 +19,16 @@ This Module 4, Clip 1 sample adds one custom operational metric to an instrument
 dotnet run --project Observability
 ```
 
-In Scalar, send a prompt longer than 20 characters, for example:
+In Scalar, send a prompt long enough to exceed the five-output-token limit (the fake estimates one token per four characters), for example:
 
 ```text
 Explain why AI endpoint observability matters in production.
 ```
 
-The response has `finish_reason: length`. The warning appears immediately, while the next periodic metric export shows the increment recorded during that interval:
+The response has `finish_reason: length`. Its GenAI span contains the standard finish-reason attribute, while the next periodic metric export shows the custom counter increment recorded during that interval:
 
 ```text
-[WRN] [CUSTOM METRIC] ai.responses.truncated +1 | response reached the output limit
-Metric Name: ai.responses.truncated
+Metric Name: app.ai.responses.truncated
 Value: 1
 ```
 

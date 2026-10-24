@@ -15,13 +15,14 @@ builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
   IDistributedCache cache = services.GetRequiredService<IDistributedCache>();
-  IChatClient chatClient = new OpenAIClient(configuration["OpenAI:ApiKey"]!)
-    .GetChatClient(configuration["OpenAI:ModelId"]!)
-    .AsIChatClient();
-
-  return chatClient.AsBuilder()
+  var client = new OpenAIClient(configuration["OpenAI:ApiKey"])
+    .GetChatClient(configuration["OpenAI:ModelId"])
+    .AsIChatClient()
+    .AsBuilder()
     .UseDistributedCache(new LoggingDistributedCache(cache))
     .Build(services);
+
+  return client;
 });
 
 builder.Services.AddOpenApi();
@@ -43,8 +44,7 @@ app.MapPost("/chat", async (
 
   ChatResponse response = await chatClient.GetResponseAsync([new(ChatRole.User, request.Message)],
     cancellationToken: cancellationToken);
-  Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK] {Answer}",
-    httpRequestId, response.Text);
+  Log.Information("[HTTP RESPONSE #{HttpRequestId}] [200 OK]", httpRequestId);
 
   return Results.Ok(new { answer = response.Text });
 })

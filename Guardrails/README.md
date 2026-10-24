@@ -26,18 +26,18 @@ Open **http://localhost:49341/scalar/v1** beside the Serilog console. `POST /cha
 
 | Query parameter | Middleware enabled when `true` |
 |---|---|
-| `maskInput` | Masks email addresses in the final user message before the provider call. |
-| `authorizeTool` | Applies the `.org` recipient rule immediately before `SendEmail`; function invocation remains enabled when this is `false`, but without that authorization rule. |
-| `maskOutput` | Masks email addresses in assistant text before the HTTP response. |
+| `sharedFunctionMiddleware` | Masks email addresses in the final user message before the provider call. |
+| `responseMiddleware` | Applies the `.org` recipient rule immediately before `SendEmail`; function invocation remains enabled when this is `false`, but without that authorization rule. |
+| `functionCallingMiddleware` | Masks email addresses in assistant text before the HTTP response. |
 
 Use the same request body while changing one query parameter at a time:
 
 | Demonstration | Suggested `message` | Query setting | Observable result |
 |---|---|---|---|
-| Input masking | `Send a welcome email from trainer@server.com to john_doe at students dot org.` | `maskInput=true` | The provider receives `[MASKED-EMAIL]` instead of the caller's address. |
-| Tool authorization: allowed | `Send a welcome email from trainer at server dot com to john_doe at students dot org.` | `authorizeTool=true` | The `.org` recipient is authorized and the simulated tool runs. |
-| Tool authorization: blocked | `Send a welcome email from trainer at server dot com to john_doe at students dot com.` | `authorizeTool=true` | The tool result says the recipient must use `.org`, and the simulated side effect does not run. |
-| Output masking | `Send a welcome email from trainer@server.com to john_doe at students dot org.` | `maskOutput=true` | Email addresses in assistant text are replaced with `[MASKED-EMAIL]`. |
+| Input masking | `Send a welcome email from trainer@server.com to john_doe at students dot org.` | `sharedFunctionMiddleware=true` | The provider receives `[MASKED-EMAIL]` instead of the caller's address. |
+| Output masking | `Send a welcome email from trainer@server.com to john_doe at students dot org.` | `functionCallingMiddleware=true` | Email addresses in assistant text are replaced with `[MASKED-EMAIL]`. |
+| Tool authorization: allowed | `Send a welcome email from trainer@server.com to john_doe at students dot org.` | `responseMiddleware=true` | The `.org` recipient is authorized and the simulated tool runs. |
+| Tool authorization: blocked | `Send a welcome email from trainer@server.com to john_doe at students dot com.` | `responseMiddleware=true` | The tool result says the recipient must use `.org`, and the simulated side effect does not run. |
 | Unrestricted tool call | Use the blocked-tool prompt above. | All flags `false` | Function invocation still runs, but no application-side recipient authorization is applied. |
 
 The tool-call prompts spell out each address so input masking does not remove the sender or recipient before OpenAI constructs the tool arguments. The console shows the protected boundary and authorization decisions without logging raw addresses, subjects, or bodies. OpenAI response wording may vary.

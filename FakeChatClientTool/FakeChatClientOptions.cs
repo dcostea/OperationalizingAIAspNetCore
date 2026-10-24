@@ -16,9 +16,6 @@ public sealed record FakeChatClientOptions(
   // provider uses a one-minute window through EffectiveTokenEvaluationWindow.
   TimeSpan? TokenEvaluationWindow = null,
   double Randomness = 0.5,
-  // Number of characters kept from the generated answer when TruncatedResponse simulates
-  // the provider stopping early because it hit its max-output-tokens limit.
-  int TruncatedResponseCharacterLimit = 20,
   // Used only by GetStreamingResponseAsync. It delays each streamed chunk to simulate
   // tokens/words arriving incrementally instead of the whole response at once.
   int StreamingChunkDelayMs = 25)
