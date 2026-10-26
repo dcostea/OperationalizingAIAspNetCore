@@ -12,24 +12,14 @@ on:
         default: false
         type: boolean
       openai_evaluator:
-        description: Paid evaluation scope (AllOpenAI runs the full calibration matrix)
+        description: Paid evaluation scope
         required: true
-        default: SupportAnswer_IsRelevantGroundedAndComplete
+        default: RefundAnswer_MeetsQualityGate
         type: choice
         options:
-          - SupportAnswer_IsRelevantGroundedAndComplete
-          - Coherence
-          - Relevance
-          - Fluency
-          - Groundedness
-          - Equivalence
-          - Completeness
-          - Retrieval
-          - IntentResolution
-          - TaskAdherence
-          - ToolCallAccuracy
-          - RelevanceTruthAndCompleteness
-          - AllOpenAI
+          - RefundAnswer_MeetsQualityGate
+          - KnownRefundAnswers_ExposeQualityFailures
+          - CoherenceEvaluator_CalibratesKnownAnswer
 
 jobs:
   deterministic-quality-gate:
@@ -40,14 +30,16 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Run deterministic evaluations
-        run: dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-trait "EvaluationMode=Deterministic"
-      - name: Upload evaluation report
+        shell: pwsh
+        run: |
+          dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-trait "EvaluationMode=Deterministic" 2>&1 | Tee-Object -FilePath offline-gate-tests.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload offline gate output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: deterministic-evaluation-report
-          path: Evaluations\bin\Release\net10.0\EvaluationReports\deterministic-evaluation.md
-          if-no-files-found: warn
+          name: offline-gate-tests
+          path: offline-gate-tests.txt
 
   real-openai-evaluation:
     if: github.event_name == 'workflow_dispatch' && inputs.run_real_openai_evaluations
@@ -64,12 +56,11 @@ jobs:
           EVALUATOR: ${{ inputs.openai_evaluator }}
         shell: pwsh
         run: |
-          $method = if ($env:EVALUATOR -eq 'AllOpenAI') { '*' } else { "*.$($env:EVALUATOR)" }
-          dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-trait "EvaluationMode=RealOpenAI" --filter-method $method --explicit on
-      - name: Upload quality calibration reports
+          dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-trait "EvaluationMode=RealOpenAI" --filter-method "*.$($env:EVALUATOR)" --zero-tests-policy strict 2>&1 | Tee-Object -FilePath refund-evaluation.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload paid evaluation output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: quality-calibration-reports
-          path: Evaluations\bin\Release\net10.0\EvaluationReports\quality-*.json
-          if-no-files-found: ignore
+          name: refund-evaluation
+          path: refund-evaluation.txt

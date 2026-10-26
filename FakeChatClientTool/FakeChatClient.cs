@@ -41,7 +41,9 @@ public sealed class FakeChatClient(FakeChatClientOptions options) : IChatClient
     try
     {
       // Echo the prompt to provide a deterministic baseline response that scenarios can modify.
-      string answer = userPrompt;
+      // Allow a fixed answer override for evaluation and calibration exercises without changing
+      // the behavior of all other samples that rely on prompt echo by default.
+      string answer = options.ResponseText ?? userPrompt;
 
       int estimatedInputTokenCount = EstimateTokens(userPrompt);
       int estimatedOutputTokenCount = EstimateTokens(answer);

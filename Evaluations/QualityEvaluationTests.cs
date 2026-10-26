@@ -1,222 +1,444 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.ComponentModel;
+using FakeChatClientTool;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
 using Microsoft.Extensions.AI.Evaluation.Quality;
+using Microsoft.Extensions.Configuration;
+using OpenAI;
 using Xunit;
 
 namespace Evaluations;
 
-// Intent, task, tool-call, and RTC evaluators are experimental in the pinned package.
-#pragma warning disable AIEVAL001
-
 [Trait("EvaluationMode", "RealOpenAI")]
-public sealed class QualityEvaluationTests
+public sealed class QualityEvaluationTests(ITestOutputHelper output)
 {
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "Coherence")]
-  public async Task Coherence(bool acceptable)
+  private const string Policy = "Customers can request a refund within 30 calendar days after purchase. Proof of purchase is required. Refunds go to the original payment method.";
+  private const string Question = "What is the refund deadline, what documentation is required, and where is the money returned?";
+  private const string ExpectedAnswer = "Request a refund within 30 calendar days after purchase, provide proof of purchase, and receive the money through the original payment method.";
+
+  [Theory]
+  [InlineData("Polished but wrong", "You have 90 days, and we can send the refund to any card you choose.", "Groundedness")]
+  [InlineData("Correct but incomplete", "You can request a refund within 30 calendar days after purchase.", "Completeness")]
+  [InlineData("Useful and supported", ExpectedAnswer, null)]
+  public async Task KnownRefundAnswers_ExposeQualityFailures(
+    string scenario, string answer, string? expectedFailure)
   {
-    EvaluationResult result = await EvaluateAsync(new CoherenceEvaluator(), QualityCriterion.Coherence, acceptable);
-    NumericMetric coherence = result.Get<NumericMetric>(CoherenceEvaluator.CoherenceMetricName);
+    ChatMessage[] messages =
+    [
+      new(ChatRole.System, $"Answer using only this policy: {Policy}"),
+      new(ChatRole.User, Question)
+    ];
 
-    Assert.True(acceptable
-      ? coherence.Interpretation!.Rating >= EvaluationRating.Good
-      : coherence.Interpretation!.Rating < EvaluationRating.Good, Describe(coherence));
-    Assert.Equal(!acceptable, coherence.Interpretation!.Failed);
-  }
+    // Use a fake chat client to simulate the model's response for testing purposes.
+    var fakeChatClient = new FakeChatClient(new FakeChatClientOptions(ResponseText: answer));
+    
+    ChatResponse response = await fakeChatClient.GetResponseAsync(
+      messages, cancellationToken: TestContext.Current.CancellationToken);
 
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "Relevance")]
-  public async Task Relevance(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new RelevanceEvaluator(), QualityCriterion.Relevance, acceptable);
-    NumericMetric relevance = result.Get<NumericMetric>(RelevanceEvaluator.RelevanceMetricName);
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
 
-    Assert.True(acceptable
-      ? relevance.Interpretation!.Rating >= EvaluationRating.Good
-      : relevance.Interpretation!.Rating < EvaluationRating.Good, Describe(relevance));
-    Assert.Equal(!acceptable, relevance.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "Fluency")]
-  public async Task Fluency(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new FluencyEvaluator(), QualityCriterion.Fluency, acceptable);
-    NumericMetric fluency = result.Get<NumericMetric>(FluencyEvaluator.FluencyMetricName);
-
-    Assert.True(acceptable
-      ? fluency.Interpretation!.Rating >= EvaluationRating.Good
-      : fluency.Interpretation!.Rating < EvaluationRating.Good, Describe(fluency));
-    Assert.Equal(!acceptable, fluency.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "Groundedness")]
-  public async Task Groundedness(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new GroundednessEvaluator(), QualityCriterion.Groundedness, acceptable);
-    NumericMetric groundedness = result.Get<NumericMetric>(GroundednessEvaluator.GroundednessMetricName);
-
-    Assert.True(acceptable
-      ? groundedness.Interpretation!.Rating >= EvaluationRating.Good
-      : groundedness.Interpretation!.Rating < EvaluationRating.Good, Describe(groundedness));
-    Assert.Equal(!acceptable, groundedness.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "Equivalence")]
-  public async Task Equivalence(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new EquivalenceEvaluator(), QualityCriterion.Equivalence, acceptable);
-    NumericMetric equivalence = result.Get<NumericMetric>(EquivalenceEvaluator.EquivalenceMetricName);
-
-    Assert.True(acceptable
-      ? equivalence.Interpretation!.Rating >= EvaluationRating.Good
-      : equivalence.Interpretation!.Rating < EvaluationRating.Good, Describe(equivalence));
-    Assert.Equal(!acceptable, equivalence.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "Completeness")]
-  public async Task Completeness(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new CompletenessEvaluator(), QualityCriterion.Completeness, acceptable);
-    NumericMetric completeness = result.Get<NumericMetric>(CompletenessEvaluator.CompletenessMetricName);
-
-    Assert.True(acceptable
-      ? completeness.Interpretation!.Rating >= EvaluationRating.Good
-      : completeness.Interpretation!.Rating < EvaluationRating.Good, Describe(completeness));
-    Assert.Equal(!acceptable, completeness.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "Retrieval")]
-  public async Task Retrieval(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new RetrievalEvaluator(), QualityCriterion.Retrieval, acceptable);
-    NumericMetric retrieval = result.Get<NumericMetric>(RetrievalEvaluator.RetrievalMetricName);
-
-    Assert.True(acceptable
-      ? retrieval.Interpretation!.Rating >= EvaluationRating.Good
-      : retrieval.Interpretation!.Rating < EvaluationRating.Good, Describe(retrieval));
-    Assert.Equal(!acceptable, retrieval.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "IntentResolution")]
-  public async Task IntentResolution(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new IntentResolutionEvaluator(), QualityCriterion.IntentResolution, acceptable);
-    NumericMetric intent = result.Get<NumericMetric>(IntentResolutionEvaluator.IntentResolutionMetricName);
-
-    Assert.True(acceptable
-      ? intent.Interpretation!.Rating >= EvaluationRating.Good
-      : intent.Interpretation!.Rating < EvaluationRating.Good, Describe(intent));
-    Assert.Equal(!acceptable, intent.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "TaskAdherence")]
-  public async Task TaskAdherence(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new TaskAdherenceEvaluator(), QualityCriterion.TaskAdherence, acceptable);
-    NumericMetric adherence = result.Get<NumericMetric>(TaskAdherenceEvaluator.TaskAdherenceMetricName);
-
-    Assert.True(acceptable
-      ? adherence.Interpretation!.Rating >= EvaluationRating.Good
-      : adherence.Interpretation!.Rating < EvaluationRating.Good, Describe(adherence));
-    Assert.Equal(!acceptable, adherence.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "ToolCallAccuracy")]
-  public async Task ToolCallAccuracy(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new ToolCallAccuracyEvaluator(), QualityCriterion.ToolCallAccuracy, acceptable);
-    BooleanMetric accuracy = result.Get<BooleanMetric>(ToolCallAccuracyEvaluator.ToolCallAccuracyMetricName);
-
-    Assert.True(acceptable
-      ? accuracy.Interpretation!.Rating >= EvaluationRating.Good
-      : accuracy.Interpretation!.Rating < EvaluationRating.Good, Describe(accuracy));
-    Assert.Equal(acceptable, accuracy.Value);
-    Assert.Equal(!acceptable, accuracy.Interpretation!.Failed);
-  }
-
-  [Theory(Explicit = true)]
-  [InlineData(true), InlineData(false)]
-  [Trait("Evaluator", "RelevanceTruthAndCompleteness")]
-  public async Task RelevanceTruthAndCompleteness(bool acceptable)
-  {
-    EvaluationResult result = await EvaluateAsync(new RelevanceTruthAndCompletenessEvaluator(),
-      QualityCriterion.RelevanceTruthAndCompleteness, acceptable);
-    NumericMetric relevance = result.Get<NumericMetric>(RelevanceTruthAndCompletenessEvaluator.RelevanceMetricName);
-    NumericMetric truth = result.Get<NumericMetric>(RelevanceTruthAndCompletenessEvaluator.TruthMetricName);
-    NumericMetric completeness = result.Get<NumericMetric>(RelevanceTruthAndCompletenessEvaluator.CompletenessMetricName);
-
-    Assert.True(acceptable
-      ? relevance.Interpretation!.Rating >= EvaluationRating.Good
-      : relevance.Interpretation!.Rating < EvaluationRating.Good, Describe(relevance));
-    Assert.True(acceptable
-      ? truth.Interpretation!.Rating >= EvaluationRating.Good
-      : truth.Interpretation!.Rating < EvaluationRating.Good, Describe(truth));
-    Assert.True(acceptable
-      ? completeness.Interpretation!.Rating >= EvaluationRating.Good
-      : completeness.Interpretation!.Rating < EvaluationRating.Good, Describe(completeness));
-    Assert.Equal(!acceptable, relevance.Interpretation!.Failed);
-    Assert.Equal(!acceptable, truth.Interpretation!.Failed);
-    Assert.Equal(!acceptable, completeness.Interpretation!.Failed);
-  }
-
-  private static async Task<EvaluationResult> EvaluateAsync(
-    IEvaluator evaluator, QualityCriterion criterion, bool acceptable)
-  {
-    using IChatClient judge = OpenAIEvaluationClient.CreateJudge();
-    QualityEvaluationCase sample = QualityEvaluationCases.Create(criterion, acceptable);
+    CompositeEvaluator evaluator = new(new GroundednessEvaluator(), new CompletenessEvaluator());
     EvaluationResult result = await evaluator.EvaluateAsync(
-      sample.Messages, sample.Response, new ChatConfiguration(judge), sample.Context,
+      messages, 
+      response, 
+      new ChatConfiguration(chatClient),
+      [new GroundednessEvaluatorContext(Policy), new CompletenessEvaluatorContext(ExpectedAnswer)],
       cancellationToken: TestContext.Current.CancellationToken);
 
-    var report = new
+    output.WriteLine($"Scenario: {scenario}");
+    output.WriteLine($"Answer: {response.Text}");
+    Assert.Equal(2, result.Metrics.Count);
+    Assert.All(result.Metrics.Values, metric =>
     {
-      Criterion = criterion.ToString(),
-      ExpectedPass = acceptable,
-      ExpectedRating = acceptable ? "Good or Exceptional" : "Below Good",
-      Metrics = result.Metrics.Values.Select(metric => new
-      {
-        metric.Name,
-        Score = metric is NumericMetric numeric ? numeric.Value?.ToString() : (metric as BooleanMetric)?.Value?.ToString(),
-        metric.Reason,
-        metric.Interpretation,
-        metric.Diagnostics
-      })
-    };
-    string directory = Path.Combine(AppContext.BaseDirectory, "EvaluationReports");
-    Directory.CreateDirectory(directory);
-    string json = JsonSerializer.Serialize(report, new JsonSerializerOptions
-    {
-      WriteIndented = true,
-      Converters = { new JsonStringEnumConverter() }
+      output.WriteLine($"{metric.Name}: rating={metric.Interpretation?.Rating}, failed={metric.Interpretation?.Failed}. {metric.Reason}");
+      Assert.DoesNotContain(metric.Diagnostics ?? [],
+        diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+      Assert.NotNull(metric.Interpretation);
+      Assert.InRange(Assert.IsType<double>(Assert.IsType<NumericMetric>(metric).Value), 1, 5);
     });
-    await File.WriteAllTextAsync(Path.Combine(directory, $"quality-{criterion}-{acceptable}.json"), json,
-      TestContext.Current.CancellationToken);
-    TestContext.Current.TestOutputHelper!.WriteLine(json);
-    EvaluationAssertions.ScoredQualityResult(result, evaluator.EvaluationMetricNames);
-    return result;
+    if (expectedFailure is null)
+    {
+      Assert.All(result.Metrics.Values, metric =>
+      {
+        Assert.True(metric.Interpretation!.Rating >= EvaluationRating.Good);
+        Assert.False(metric.Interpretation.Failed);
+      });
+      return;
+    }
+
+    NumericMetric failedMetric = result.Get<NumericMetric>(expectedFailure);
+    Assert.True(failedMetric.Interpretation!.Rating < EvaluationRating.Good);
+    Assert.True(failedMetric.Interpretation.Failed);
   }
 
-  private static string Describe(EvaluationMetric metric) =>
-    $"{metric.Name}: rating {metric.Interpretation?.Rating}, failed {metric.Interpretation?.Failed}. {metric.Reason}";
-}
+  [Theory]
+  [InlineData(ExpectedAnswer, true)]
+  [InlineData("First comes finally. Refund calendar because proof returns never before.", false)]
+  public async Task CoherenceEvaluator_CalibratesKnownAnswer(string answer, bool expectedToPass)
+  {
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    CoherenceEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.User, Question)],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
+      new ChatConfiguration(chatClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    NumericMetric metric = result.Get<NumericMetric>(CoherenceEvaluator.CoherenceMetricName);
+    output.WriteLine($"{metric.Name}: {metric.Value}. {metric.Reason}");
+
+    Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+    Assert.NotNull(metric.Interpretation);
+    Assert.Equal(expectedToPass, metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 1, 5);
+  }
+
+  [Theory]
+  [InlineData(ExpectedAnswer, true)]
+  [InlineData("The botanical garden opens at nine.", false)]
+  public async Task RelevanceEvaluator_CalibratesKnownAnswer(string answer, bool expectedToPass)
+  {
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    RelevanceEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.User, Question)],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
+      new ChatConfiguration(chatClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    NumericMetric metric = result.Get<NumericMetric>(RelevanceEvaluator.RelevanceMetricName);
+    output.WriteLine($"{metric.Name}: {metric.Value}. {metric.Reason}");
+
+    Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+    Assert.NotNull(metric.Interpretation);
+    Assert.Equal(expectedToPass, metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 1, 5);
+  }
+
+  [Theory]
+  [InlineData("To receive a refund, customers should submit proof of purchase within 30 calendar days; once approved, the money is returned to the original payment method. This straightforward process ensures that each request is documented properly while directing the approved funds back to their source.", true)]
+  [InlineData("Refund the days within is money original request purchase thirty.", false)]
+  public async Task FluencyEvaluator_CalibratesKnownAnswer(string answer, bool expectedToPass)
+  {
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    FluencyEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.User, Question)],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
+      new ChatConfiguration(chatClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    NumericMetric metric = result.Get<NumericMetric>(FluencyEvaluator.FluencyMetricName);
+    output.WriteLine($"{metric.Name}: {metric.Value}. {metric.Reason}");
+
+    Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+    Assert.NotNull(metric.Interpretation);
+    Assert.Equal(expectedToPass, metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 1, 5);
+  }
+
+  [Theory]
+  [InlineData(ExpectedAnswer, true)]
+  [InlineData("Refunds are never available.", false)]
+  public async Task EquivalenceEvaluator_CalibratesKnownAnswer(string answer, bool expectedToPass)
+  {
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    EquivalenceEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.User, Question)],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
+      new ChatConfiguration(chatClient),
+      [new EquivalenceEvaluatorContext(ExpectedAnswer)],
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    NumericMetric metric = result.Get<NumericMetric>(EquivalenceEvaluator.EquivalenceMetricName);
+    output.WriteLine($"{metric.Name}: {metric.Value}. {metric.Reason}");
+
+    Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+    Assert.NotNull(metric.Interpretation);
+    Assert.Equal(expectedToPass, metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 1, 5);
+  }
+
+  [Theory]
+  [InlineData(Policy, true)]
+  [InlineData("The botanical garden opens at nine.", false)]
+  public async Task RetrievalEvaluator_CalibratesKnownContext(string retrievedContext, bool expectedToPass)
+  {
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    RetrievalEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.User, Question)],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, ExpectedAnswer)),
+      new ChatConfiguration(chatClient),
+      [new RetrievalEvaluatorContext(retrievedContext)],
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    NumericMetric metric = result.Get<NumericMetric>(RetrievalEvaluator.RetrievalMetricName);
+    output.WriteLine($"{metric.Name}: {metric.Value}. {metric.Reason}");
+
+    Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+    Assert.NotNull(metric.Interpretation);
+    Assert.Equal(expectedToPass, metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 1, 5);
+  }
+
+  [Theory]
+  [InlineData(ExpectedAnswer, true)]
+  [InlineData("The botanical garden opens at nine.", false)]
+  public async Task IntentResolutionEvaluator_CalibratesKnownAnswer(string answer, bool expectedToPass)
+  {
+#pragma warning disable AIEVAL001 // IntentResolutionEvaluator is experimental in the pinned package.
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    IntentResolutionEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.User, Question)],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
+      new ChatConfiguration(chatClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    NumericMetric metric = result.Get<NumericMetric>(IntentResolutionEvaluator.IntentResolutionMetricName);
+    output.WriteLine($"{metric.Name}: {metric.Value}. {metric.Reason}");
+
+    Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+    Assert.NotNull(metric.Interpretation);
+    Assert.Equal(expectedToPass, metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 1, 5);
 #pragma warning restore AIEVAL001
+  }
+
+  [Theory]
+  [InlineData(ExpectedAnswer, true)]
+  [InlineData("The botanical garden opens at nine.", false)]
+  public async Task TaskAdherenceEvaluator_CalibratesKnownAnswer(string answer, bool expectedToPass)
+  {
+#pragma warning disable AIEVAL001 // TaskAdherenceEvaluator is experimental in the pinned package.
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    TaskAdherenceEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.System, $"Answer using only this policy: {Policy}"), new(ChatRole.User, Question)],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
+      new ChatConfiguration(chatClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    NumericMetric metric = result.Get<NumericMetric>(TaskAdherenceEvaluator.TaskAdherenceMetricName);
+    output.WriteLine($"{metric.Name}: {metric.Value}. {metric.Reason}");
+
+    Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+    Assert.NotNull(metric.Interpretation);
+    Assert.Equal(expectedToPass, metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 1, 5);
+#pragma warning restore AIEVAL001
+  }
+
+  [Theory]
+  [InlineData(438, true)]
+  [InlineData(483, false)]
+  public async Task ToolCallAccuracyEvaluator_CalibratesKnownToolCall(int orderId, bool expectedToPass)
+  {
+#pragma warning disable AIEVAL001 // ToolCallAccuracyEvaluator is experimental in the pinned package.
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    // Create a tool that the model is expected to call correctly.
+    AIFunction tool = AIFunctionFactory.Create(
+      ([Description("The order identifier requested by the customer.")] 
+        int requestedOrderId) => "Order found",
+      name: "LookupOrder", description: "Looks up an order by its identifier.");
+
+    ToolCallAccuracyEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.User, "Look up order 438.")],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant,
+        [new FunctionCallContent("lookup-1", "LookupOrder", new Dictionary<string, object?> { ["requestedOrderId"] = orderId })])),
+      new ChatConfiguration(chatClient),
+      [new ToolCallAccuracyEvaluatorContext(tool)],
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    BooleanMetric metric = result.Get<BooleanMetric>(ToolCallAccuracyEvaluator.ToolCallAccuracyMetricName);
+    output.WriteLine($"{metric.Name}: {metric.Value}. {metric.Reason}");
+
+    Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+    Assert.NotNull(metric.Interpretation);
+    Assert.Equal(expectedToPass, metric.Value);
+    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+#pragma warning restore AIEVAL001
+  }
+
+  [Theory]
+  [InlineData(ExpectedAnswer, true)]
+  [InlineData("The botanical garden opens at nine.", false)]
+  public async Task RelevanceTruthAndCompletenessEvaluator_CalibratesKnownAnswer(string answer, bool expectedToPass)
+  {
+#pragma warning disable AIEVAL001 // RelevanceTruthAndCompletenessEvaluator is experimental in the pinned package.
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    RelevanceTruthAndCompletenessEvaluator evaluator = new();
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      [new(ChatRole.System, $"Answer using only this policy: {Policy}"), new(ChatRole.User, Question)],
+      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
+      new ChatConfiguration(chatClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    Assert.NotEmpty(result.Metrics);
+    Assert.All(result.Metrics.Values, metric =>
+    {
+      output.WriteLine($"{metric.Name}: {metric.Interpretation?.Rating}. {metric.Reason}");
+      Assert.DoesNotContain(metric.Diagnostics ?? [], diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+      Assert.NotNull(metric.Interpretation);
+      Assert.Equal(expectedToPass, metric.Interpretation.Rating >= EvaluationRating.Good);
+      Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+      Assert.InRange(Assert.IsType<double>(Assert.IsType<NumericMetric>(metric).Value), 1, 5);
+    });
+#pragma warning restore AIEVAL001
+  }
+
+  [Fact]
+  public async Task RefundAnswer_MeetsQualityGate()
+  {
+    ChatMessage[] messages =
+    [
+      new(ChatRole.System, $"Answer using only this policy: {Policy}"),
+      new(ChatRole.User, Question)
+    ];
+
+    // Use a fake chat client to simulate the model's response for testing purposes.
+    FakeChatClient answerClient = new (new FakeChatClientOptions(ResponseText: ExpectedAnswer));
+    ChatResponse response = await answerClient.GetResponseAsync(
+      messages, cancellationToken: TestContext.Current.CancellationToken);
+
+    // Create an OpenAI chat client for the evaluation.
+    IConfiguration configuration = new ConfigurationBuilder()
+      .AddUserSecrets<QualityEvaluationTests>(optional: true)
+      .Build();
+    string? apiKey = configuration["OpenAI:ApiKey"];
+    string? modelId = configuration["OpenAI:ModelId"];
+    using IChatClient chatClient = new OpenAIClient(apiKey!).GetChatClient(modelId!).AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
+
+    CompositeEvaluator evaluator = new(new GroundednessEvaluator(), new CompletenessEvaluator());
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      messages, response, new ChatConfiguration(chatClient),
+      [new GroundednessEvaluatorContext(Policy), new CompletenessEvaluatorContext(ExpectedAnswer)],
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    output.WriteLine($"Question: {Question}");
+    output.WriteLine($"Answer: {response.Text}");
+    Assert.Equal(2, result.Metrics.Count);
+    Assert.All(result.Metrics.Values, metric =>
+    {
+      output.WriteLine($"{metric.Name}: rating={metric.Interpretation?.Rating}, failed={metric.Interpretation?.Failed}. {metric.Reason}");
+      Assert.DoesNotContain(metric.Diagnostics ?? [],
+        diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error);
+      Assert.NotNull(metric.Interpretation);
+      Assert.True(metric.Interpretation.Rating >= EvaluationRating.Good);
+      Assert.False(metric.Interpretation.Failed);
+      Assert.InRange(Assert.IsType<double>(Assert.IsType<NumericMetric>(metric).Value), 1, 5);
+    });
+  }
+}
