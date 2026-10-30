@@ -14,7 +14,7 @@
       "launchBrowser": false,
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "Capacity__Replica": "api-2"
+        "CapacityOptions__Replica": "api-2"
       },
       "applicationUrl": "http://localhost:61385"
     },
@@ -23,7 +23,7 @@
       "launchBrowser": false,
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "Capacity__Replica": "api-3"
+        "CapacityOptions__Replica": "api-3"
       },
       "applicationUrl": "http://localhost:61386"
     }

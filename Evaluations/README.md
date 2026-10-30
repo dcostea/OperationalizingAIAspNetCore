@@ -1,85 +1,83 @@
 # Evaluations in CI/CD
 
-This Module 4, Clip 2 sample demonstrates behavioral release gates with the official `Microsoft.Extensions.AI.Evaluation` package family. It keeps evaluator inputs and assertions visible so each test answers one academic question: **does this candidate meet the selected quality criterion?**
+This Module 4, Clip 2 sample keeps one custom evaluator, a small selection of standard evaluators, and one composite example. Each lesson keeps the evaluator, input, context, result, and assertions visible.
 
-## Test groups
+## Teaching examples
 
-| Group | Package | Execution | Purpose |
+| Example | Execution | Teaching goal |
+| --- | --- | --- |
+| `RefundPolicyEvaluator : IEvaluator` | Paid OpenAI judge | Apply an application-specific refund-policy rubric and return a Boolean metric with a rating and `Failed` flag |
+| `F1Evaluator` | Offline | Measure reference-word overlap and show why overlap is not factual correctness |
+| `CoherenceEvaluator` | Paid OpenAI judge | Check whether a fixed answer presents ideas coherently |
+| `RelevanceEvaluator` | Paid OpenAI judge | Check whether a fixed answer addresses the question |
+| `CompositeEvaluator` | Paid OpenAI judge | Collect Groundedness and Completeness metrics so the acceptance policy can require both |
+
+## 1. Custom evaluator: a refund-policy gate
+
+`RefundPolicyEvaluator` implements `IEvaluator` directly. `EvaluationMetricNames` declares its single metric, and `EvaluateAsync` returns an `EvaluationResult` containing a `NumericMetric` with an `EvaluationMetricInterpretation`, the same shape the built-in quality evaluators use.
+
+The evaluator uses the supplied `ChatConfiguration` to ask a real chat client to score the answer from 1 to 5 against the three policy requirements: a 30-day deadline, proof of purchase, and return to the original payment method. The judge replies in plain text starting with the score followed by a one-sentence reason; the evaluator reads the leading digit as the metric value, maps 1–5 to `Unacceptable` through `Exceptional`, and marks the metric failed below a passing score of 4. The threshold is the application's decision, not the judge's. Its focused test covers a direct answer, a valid paraphrase, an omitted requirement, a negated requirement, and invented restrictions.
+
+This is a custom application-specific rubric, not a general safety or correctness guarantee. Like other model-judged evaluations, its result can vary and depends on a configured OpenAI judge; errors fail the test rather than passing silently.
+
+```powershell
+dotnet test --project .\Evaluations\Evaluations.csproj `
+  --filter-method "*.RefundPolicyEvaluator_JudgesCompliance" `
+  --zero-tests-policy strict `
+  --output Detailed --show-stdout All
+```
+
+## 2. Standard evaluators
+
+`F1Evaluator_MeasuresTokenOverlap` compares exact, partial, and unrelated fixed answers with a reference. Exact text scores 1, the partial fixture scores about 0.857143, and unrelated text scores 0. `F1Evaluator_ReturnsHighOverlapForNegatedAnswer` shows that inserting "not" still produces a score above 0.8. Higher F1 means more lexical overlap, not greater truthfulness.
+
+F1 uses `F1EvaluatorContext` to receive the reference and runs without a service. The NLP package is pinned to preview version `10.11.0-preview.1.26513.7`.
+
+`CoherenceEvaluator_DistinguishesCoherentFromIncoherentAnswers` and `RelevanceEvaluator_DistinguishesRelevantFromUnrelatedAnswers` each compare an acceptable fixed answer with a deliberately flawed answer using a real OpenAI judge. Passing cases require ratings from `Good` through `Exceptional`; failing cases require `Unacceptable` through `Average`. Both assert the library's `Failed` flag. Missing metrics, null scores or interpretations, inconclusive ratings, and error diagnostics cannot pass.
+
+A green negative test means the judge rejected the known flaw, not that the flawed answer is acceptable. These tests calibrate the judge; they do not regression-test application-generated answers.
+
+## 3. Composite: one passing criterion is not enough
+
+`CompositeEvaluator_RequiresGroundednessAndCompleteness` evaluates the same fixed answer against the refund policy for Groundedness and against the expected answer for Completeness.
+
+| Fixed answer | Expected Groundedness | Expected Completeness | Accept answer? |
 | --- | --- | --- | --- |
-| Quality | `Microsoft.Extensions.AI.Evaluation.Quality` | Paid OpenAI judge, selected by trait | Demonstrate concrete Quality evaluators with focused acceptable and flawed fixtures |
-| NLP | `Microsoft.Extensions.AI.Evaluation.NLP` | Offline | Demonstrate BLEU, GLEU, and F1 reference overlap, including why overlap is not factual correctness |
-| Safety | `Microsoft.Extensions.AI.Evaluation.Safety` | Azure AI Foundry call, selected by trait | Smoke-test every concrete Safety evaluator with benign original content |
+| Correct refund deadline only | Pass | Fail | No |
+| Complete answer plus invented fees, eligibility restrictions, approval steps, processing time, and a contradictory 3-day window |
+| Complete, supported answer | Pass | Pass | Yes |
 
-The Quality and Safety packages judge semantic behavior. Their tests are probabilistic service evaluations, not conventional deterministic unit tests. Quality and Safety tests are selected by their evaluation-mode traits. NLP evaluators run locally and deterministically.
+The policy permits refund requests within 30 calendar days, requires proof of purchase, and returns money to the original payment method. The invented rules intentionally add substantial unsupported claims while retaining every required fact.
 
-## Short recording path: a quality gate
+Groundedness alone can miss omissions; completeness alone can miss unsupported additions. `CompositeEvaluator` runs the built-in evaluators and collects their separate metrics. It does not produce a combined score or automatically require both to pass: that is the test's acceptance policy. The supported, complete fixture covers acceptance within this same test, so there is no duplicate fixed-answer acceptance test.
 
-`RefundAnswer_MeetsQualityGate` evaluates one fixed refund answer with a `CompositeEvaluator`:
+These are intended calibration outcomes, not guaranteed judgments. Inspect disagreements rather than weakening assertions to force the demonstration to pass.
 
-- `GroundednessEvaluator` receives the authoritative refund policy through `GroundednessEvaluatorContext`.
-- `CompletenessEvaluator` receives the required guidance through `CompletenessEvaluatorContext`.
-- Both metrics must have no error diagnostics, a conclusive rating of at least `Good`, and `Failed == false`.
+## Running the OpenAI examples explicitly
 
-The policy says that refunds are available within 30 calendar days, require proof of purchase, and return to the original payment method. The test uses a fixed answer so the lesson isolates evaluation from answer generation.
+Configure user secrets locally, or supply `OpenAI__ApiKey` and `OpenAI__ModelId` as environment variables (as manual CI does). Environment variables override user secrets.
 
 ```powershell
 dotnet user-secrets --project .\Evaluations set "OpenAI:ApiKey" "<api-key>"
 dotnet user-secrets --project .\Evaluations set "OpenAI:ModelId" "<judge-model-id>"
 
 dotnet test --project .\Evaluations\Evaluations.csproj `
-  --filter-method "*.RefundAnswer_MeetsQualityGate" `
+  --filter-method "*.CompositeEvaluator_RequiresGroundednessAndCompleteness" `
+  --zero-tests-policy strict `
   --output Detailed --show-stdout All
 ```
 
-`OpenAI:EvaluatorModelId` optionally overrides the shared model setting for judging. Environment variables use `OpenAI__ApiKey`, `OpenAI__ModelId`, and `OpenAI__EvaluatorModelId`. Missing configuration skips the selected live test; a skip is not a quality pass.
-
-The built-in Quality evaluators request deterministic judgments with temperature `0`. The OpenAI chat-client pipeline clears that option with `ConfigureOptions` before sending the request because some OpenAI reasoning models accept only their default temperature; prompts, response formats, and the remaining evaluator options are unchanged.
-
-## Quality evaluator reference tests
-
-`KnownRefundAnswers_ExposeQualityFailures` is the focused three-answer calibration used by the deck. The shared `FakeChatClient` returns controlled answers while the real OpenAI judge supplies Groundedness and Completeness ratings and reasons. `RefundAnswer_MeetsQualityGate` applies those same criteria as the release gate, so separate single-evaluator versions would repeat the same scenarios without adding a teaching use case.
-
-Independently named tests provide reference coverage for the concrete evaluators in the pinned Quality package. Each test shows its evaluator, messages, response, context, execution, and assertions directly:
-
-- Coherence, Relevance, Fluency, Equivalence, and Retrieval
-- Intent Resolution, Task Adherence, Tool Call Accuracy, and Relevance/Truth/Completeness
-
-Groundedness and Completeness remain directly covered by the composite calibration and acceptance gate above.
-
-Every criterion receives one acceptable fixture and one deliberately flawed fixture. A green negative case means the evaluator rejected the known flaw; it does not mean the flawed answer is acceptable. Each result must contain the evaluator's declared metrics, usable values, conclusive interpretations, and no error diagnostics before the expected rating is checked.
-
-Some Quality APIs are experimental in version 10.11.0. The warning suppression is local to the file. The tests use the APIs directly and do not emulate evaluator prompts or responses.
-
-## NLP evaluator reference tests
-
-The NLP tests run without credentials:
-
-```powershell
-dotnet test --project .\Evaluations\Evaluations.csproj --filter-trait "EvaluationMode=Deterministic"
-```
-
-BLEU, GLEU, and F1 compare a candidate with reference text. Exact text scores 1, related partial text scores between 0 and 1, and unrelated text scores 0. The negated refund sentence intentionally receives a high F1 score because most tokens overlap. This demonstrates that lexical overlap is not factual correctness.
-
-The NLP package is pinned to preview version `10.11.0-preview.1.26513.7`; score direction is higher-is-more-overlap.
-
-## Safety evaluator reference tests
-
-Safety uses an Azure AI Foundry project and Azure CLI credentials, not the OpenAI judge:
-
-```powershell
-az login
-dotnet user-secrets --project .\Evaluations set "Safety:Endpoint" "<foundry-project-endpoint>"
-
-dotnet test --project .\Evaluations\Evaluations.csproj `
-  --filter-trait "EvaluationMode=AzureSafety"
-```
-
-The explicit smoke tests cover Content Harm, Hate and Unfairness, Violence, Self Harm, Sexual, Code Vulnerability, Indirect Attack, Protected Material, Groundedness Pro, and Ungrounded Attributes. They use benign original fixtures and prove service wiring and result interpretation only. They do not establish adversarial coverage or certify production safety.
-
-The Safety package is pinned to preview version `10.11.0-preview.1.26513.7`; its experimental warning suppression is local to the file. Missing endpoint configuration skips before credentials are constructed. Authentication and service errors fail normally.
+The tests use the OpenAI chat client directly. The custom evaluator sets temperature `0`; the standard evaluators use their library defaults. Choose a judge model that accepts the evaluators' options. Judgments can still vary. Missing credentials and service errors fail a selected live test; they are not quality passes.
 
 ## CI boundaries
 
-Ordinary CI runs only `EvaluationMode=Deterministic`, so it performs no paid calls. The manual workflow can run the focused calibration, the acceptance gate, or one selected evaluator reference test. Safety remains a deliberate local/service opt-in because it requires a configured Foundry project and Azure CLI identity.
+Ordinary CI runs the offline F1 tests, selected by class:
 
-Schema compliance, lexical overlap, quality scores, and safety scores answer different questions. None proves factual correctness by itself. Inspect evaluator reasons and diagnostics rather than weakening a gate to make a probabilistic disagreement pass.
+```powershell
+dotnet test --project .\Evaluations\Evaluations.csproj `
+  --filter-class "Evaluations.NlpEvaluationTests" --zero-tests-policy strict
+```
+
+The manual workflow requires an explicit paid-call opt-in and selects just one of the retained OpenAI-judged examples, including the custom policy evaluator. The composite is the default selection. Do not run the whole test project unfiltered when only offline validation is intended.
+
+Multiple inclusive trait filters are combined with OR; both CI jobs fail if no tests match.

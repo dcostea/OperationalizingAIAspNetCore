@@ -3,7 +3,7 @@ using System.Diagnostics.Metrics;
 
 namespace Observability;
 
-public sealed class TruncatedResponseMetricMiddleware(Counter<int> truncatedResponseCounter)
+public sealed class TruncatedResponseMiddleware(Counter<int> truncatedResponseCounter)
 {
   public const string MeterName = "OperationalizingAIAspNetCore.CustomMetrics";
   public const string MetricName = "app.ai.responses.truncated";
@@ -11,10 +11,10 @@ public sealed class TruncatedResponseMetricMiddleware(Counter<int> truncatedResp
   public async Task<ChatResponse> InvokeAsync(
     IEnumerable<ChatMessage> messages,
     ChatOptions? options,
-    IChatClient nextClient,
+    IChatClient innerClient,
     CancellationToken cancellationToken)
   {
-    ChatResponse response = await nextClient.GetResponseAsync(messages, options, cancellationToken);
+    ChatResponse response = await innerClient.GetResponseAsync(messages, options, cancellationToken);
 
     if (response.FinishReason == ChatFinishReason.Length)
     {

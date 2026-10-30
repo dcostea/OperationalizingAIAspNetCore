@@ -23,7 +23,7 @@ builder.Services.AddOpenTelemetry()
     .AddConsoleExporter())
   .WithMetrics(metrics => metrics
     .AddMeter(GenAiSourceName)
-    .AddMeter(TruncatedResponseMetricMiddleware.MeterName)
+    .AddMeter(TruncatedResponseMiddleware.MeterName)
     .AddConsoleExporter((_, reader) =>
     {
       reader.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = 10_000;
@@ -36,18 +36,18 @@ builder.Services.AddChatClient(services =>
   FakeChatClientOptions options = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>()!;
   ILoggerFactory loggerFactory = services.GetRequiredService<ILoggerFactory>();
+  
   IMeterFactory meterFactory = services.GetRequiredService<IMeterFactory>();
-
   Counter<int> truncatedResponseCounter = meterFactory
-    .Create(TruncatedResponseMetricMiddleware.MeterName)
+    .Create(TruncatedResponseMiddleware.MeterName)
     .CreateCounter<int>(
-      TruncatedResponseMetricMiddleware.MetricName,
+      TruncatedResponseMiddleware.MetricName,
       description: "AI responses truncated by the output limit.");
-  TruncatedResponseMetricMiddleware truncatedResponseMetric = new(truncatedResponseCounter);
+  TruncatedResponseMiddleware truncatedResponseMetric = new(truncatedResponseCounter);
 
   Log.Information("[CHAT CLIENT: FakeChatClient]");
 
-  var client = new FakeChatClient(options)
+  IChatClient client = new FakeChatClient(options)
     .AsBuilder()
       .UseOpenTelemetry(
         loggerFactory,

@@ -175,7 +175,8 @@ async function start(mode = 'single') {
           signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]) });
       } catch (error) {
         if (signal.aborted) throw error;
-        throw new Error(`API ${urls.indexOf(url) + 1} is unreachable at ${url}. Start its profile shown in Demo guide.`);
+        const profile = ['CapacityTesting', 'Replica2', 'Replica3'][urls.indexOf(url)];
+        throw new Error(`API ${urls.indexOf(url) + 1} is unreachable at ${url}. Test buttons do not start API processes. From the repository root, run in a separate terminal: dotnet run --project .\\CapacityTesting --launch-profile ${profile}`);
       }
       if (!response.ok) throw new Error(`API at ${url} is not ready (HTTP ${response.status}). Check its console logs.`);
     }

@@ -19,12 +19,12 @@ public sealed class ObservabilityTests
     ChatFinishReason finishReason,
     int expectedMeasurementCount)
   {
-    using Meter meter = new(TruncatedResponseMetricMiddleware.MeterName);
+    using Meter meter = new(TruncatedResponseMiddleware.MeterName);
     Counter<int> truncatedResponseCounter = meter.CreateCounter<int>(
-      TruncatedResponseMetricMiddleware.MetricName,
+      TruncatedResponseMiddleware.MetricName,
       unit: "{response}");
     using MeasurementCollector collector = new();
-    TruncatedResponseMetricMiddleware middleware = new(truncatedResponseCounter);
+    TruncatedResponseMiddleware middleware = new(truncatedResponseCounter);
     DelegateChatClient client = new(_ => new ChatResponse(new ChatMessage(
       ChatRole.Assistant,
       "Response text."))
@@ -50,8 +50,8 @@ public sealed class ObservabilityTests
     {
       _listener.InstrumentPublished = (instrument, listener) =>
       {
-        if (instrument.Meter.Name == TruncatedResponseMetricMiddleware.MeterName &&
-            instrument.Name == TruncatedResponseMetricMiddleware.MetricName)
+        if (instrument.Meter.Name == TruncatedResponseMiddleware.MeterName &&
+            instrument.Name == TruncatedResponseMiddleware.MetricName)
         {
           listener.EnableMeasurementEvents(instrument);
         }

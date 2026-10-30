@@ -17,10 +17,10 @@ Run these commands from the repository root:
 dotnet restore OperationalizingAIAspNetCore.slnx
 dotnet build OperationalizingAIAspNetCore.slnx --no-restore
 dotnet test --project .\SharedBehavior.Tests\SharedBehavior.Tests.csproj --no-build
-dotnet test --project .\Evaluations\Evaluations.csproj --no-build --filter-trait "EvaluationMode=Deterministic"
+dotnet test --project .\Evaluations\Evaluations.csproj --no-build --filter-class "Evaluations.NlpEvaluationTests"
 ```
 
-`global.json` selects the .NET 10 Microsoft.Testing.Platform runner for both xUnit v3 test projects. Use `--project` and `--filter-trait`, not the older VSTest command syntax. Live OpenAI and Azure Safety evaluations are explicit tests: credentials alone do not enable them. See the [evaluation demo](Evaluations/README.md) for the deliberate paid opt-in.
+Use `--project` with `--filter-class` or `--filter-method`, not the older VSTest command syntax.
 
 Run an individual sample with its project path, for example:
 

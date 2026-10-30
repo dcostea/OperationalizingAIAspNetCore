@@ -24,11 +24,11 @@ $project = Join-Path $projectDirectory "CapacityTesting.csproj"
 $application = Join-Path $projectDirectory "bin\Release\net10.0\CapacityTesting.dll"
 $processes = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 $configuration = Get-Content (Join-Path $projectDirectory "appsettings.json") -Raw | ConvertFrom-Json
-$maxConcurrency = [int]$configuration.Capacity.MaxConcurrency
+$maxConcurrency = [int]$configuration.CapacityOptions.MaxConcurrency
 $fakeChatClientOptions = $configuration.FakeChatClientOptions
 $latencyMs = [int]$fakeChatClientOptions.LatencyMs
 if ($maxConcurrency -lt 1 -or $latencyMs -lt 1) {
-  throw "This comparison requires positive Capacity:MaxConcurrency and FakeChatClientOptions:LatencyMs."
+  throw "This comparison requires positive CapacityOptions:MaxConcurrency and FakeChatClientOptions:LatencyMs."
 }
 if ($fakeChatClientOptions.Scenario -ne "None") {
   throw "This fixed-latency capacity comparison requires FakeChatClientOptions:Scenario = None."
@@ -40,8 +40,8 @@ function Start-Application {
     [string]$Replica
   )
 
-  $arguments = "`"$application`" --environment Development --urls http://localhost:$Port --Capacity:Replica $Replica " +
-    "--Capacity:MaxConcurrency $maxConcurrency --FakeChatClientOptions:Scenario $($fakeChatClientOptions.Scenario) " +
+  $arguments = "`"$application`" --environment Development --urls http://localhost:$Port --CapacityOptions:Replica $Replica " +
+    "--CapacityOptions:MaxConcurrency $maxConcurrency --FakeChatClientOptions:Scenario $($fakeChatClientOptions.Scenario) " +
     "--FakeChatClientOptions:LatencyMs $latencyMs"
   # Separate files prevent the three processes from interleaving console fragments.
   $process = Start-Process -FilePath "dotnet" -ArgumentList $arguments `

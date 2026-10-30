@@ -14,25 +14,26 @@ on:
       openai_evaluator:
         description: Paid evaluation scope
         required: true
-        default: RefundAnswer_MeetsQualityGate
+        default: CompositeEvaluator_RequiresGroundednessAndCompleteness
         type: choice
         options:
-          - RefundAnswer_MeetsQualityGate
-          - KnownRefundAnswers_ExposeQualityFailures
-          - CoherenceEvaluator_CalibratesKnownAnswer
+          - CompositeEvaluator_RequiresGroundednessAndCompleteness
+          - RefundPolicyEvaluator_JudgesCompliance
+          - CoherenceEvaluator_DistinguishesCoherentFromIncoherentAnswers
+          - RelevanceEvaluator_DistinguishesRelevantFromUnrelatedAnswers
 
 jobs:
-  deterministic-quality-gate:
+  offline-nlp-gate:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Run deterministic evaluations
+      - name: Run offline NLP evaluations
         shell: pwsh
         run: |
-          dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-trait "EvaluationMode=Deterministic" 2>&1 | Tee-Object -FilePath offline-gate-tests.txt
+          --configuration Release --filter-class "Evaluations.NlpEvaluationTests" --zero-tests-policy strict 2>&1 | Tee-Object -FilePath offline-gate-tests.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload offline gate output
         if: always()
@@ -56,11 +57,11 @@ jobs:
           EVALUATOR: ${{ inputs.openai_evaluator }}
         shell: pwsh
         run: |
-          dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-trait "EvaluationMode=RealOpenAI" --filter-method "*.$($env:EVALUATOR)" --zero-tests-policy strict 2>&1 | Tee-Object -FilePath refund-evaluation.txt
+          --configuration Release --filter-method "*.$($env:EVALUATOR)" --zero-tests-policy strict 2>&1 | Tee-Object -FilePath selected-evaluation.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload paid evaluation output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: refund-evaluation
-          path: refund-evaluation.txt
+          name: selected-evaluation
+          path: selected-evaluation.txt

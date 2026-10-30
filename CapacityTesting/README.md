@@ -12,7 +12,7 @@ Requests go directly to replica URLs in round-robin order. This simulates traffi
 
 The project references the existing `FakeChatClientTool` library rather than creating another fake or a provider service. `AddChatClient` registers one **unkeyed `IChatClient`** backed by the shared `FakeChatClient`. There is no provider selector or provider query parameter.
 
-`FakeChatClientOptions` in `appsettings.json` contains `Scenario: "None"` and `LatencyMs: 400`. The delay belongs to the fake client, **not** the endpoint. `CapacityOptions` binds the `Capacity` section's startup settings: `Replica` and `MaxConcurrency`. The local browser origins allowed to call the replicas are listed separately under `Cors:AllowedOrigins`. `Program.cs` follows this sequence:
+`FakeChatClientOptions` in `appsettings.json` contains `Scenario: "None"` and `LatencyMs: 400`. The delay belongs to the fake client, **not** the endpoint. `CapacityOptions` binds the `CapacityOptions` section's startup settings: `Replica` and `MaxConcurrency`. The local browser origins allowed to call the replicas are listed separately under `Cors:AllowedOrigins`. `Program.cs` follows this sequence:
 
 1. Ask `ChatConcurrencyLimiter` for a permit; return 429 immediately if full, without invoking the chat client.
 2. Send the request message to `IChatClient.GetResponseAsync`, forwarding request cancellation.
@@ -64,7 +64,7 @@ The results panel shows only its buttons and table, without an inline run count 
 
 **Successful req/s** is successful answers divided by the entire measured run's duration. It shows useful throughput, not faster individual answers. Transport and unexpected failures prevent a pass; their explanations live in Details instead of permanent zero-filled columns.
 
-If a selected replica cannot be reached, the page identifies its number and URL before sending chat requests. Start that profile using the commands above. Closing a terminal stops its replica; the test buttons do not restart it.
+If a selected replica cannot be reached, the page identifies its number and URL before sending chat requests and shows its exact startup command. Visual Studio F5 starts only the selected profile. Leave the primary running and run the Replica2 and Replica3 commands above in two additional terminals. Confirm all three terminals report listening on ports 61384, 61385, and 61386, respectively. Closing a terminal stops its replica; the test buttons do not restart it.
 
 The panels show **browser-observed HTTP activity**, not live permit occupancy or a server queue. Three blue boxes on one replica mean three requests were dispatched; the server may immediately reject two. Browser connection scheduling and rendering are part of the measurement environment. This is not a production load generator.
 
@@ -106,7 +106,7 @@ pwsh -NoProfile -File .\CapacityTesting\demo.ps1
 
 Inside an existing PowerShell 7 terminal, `.\CapacityTesting\demo.ps1` also works. From the project directory, use `pwsh -NoProfile -File .\demo.ps1`. `#Requires -Version 7.0` reports a clear prerequisite error if the script is accidentally run with Windows PowerShell 5.1.
 
-The script is also Fake-only. Its defaults are **`-Requests 60 -Concurrency 3 -Runs 3`**. Here **`-Concurrency` means burst size**, not the number of permits on an API. The script reads the initial per-API `Capacity:MaxConcurrency` from `appsettings.json`; it does not inherit the browser's runtime setting. It starts its own processes on ports **5089–5091**, separate from the browser launch profiles. There are no `-Provider` or `-AllowPaidCalls` switches.
+The script is also Fake-only. Its defaults are **`-Requests 60 -Concurrency 3 -Runs 3`**. Here **`-Concurrency` means burst size**, not the number of permits on an API. The script reads the initial per-API `CapacityOptions:MaxConcurrency` from `appsettings.json`; it does not inherit the browser's runtime setting. It starts its own processes on ports **5089–5091**, separate from the browser launch profiles. There are no `-Provider` or `-AllowPaidCalls` switches.
 
 The question is **“Does this configuration meet our target workload?”**, not just “Does throughput increase?” Before running, declare these **illustrative classroom criteria**, not production recommendations:
 
@@ -119,7 +119,7 @@ The script runs one replica first, then three under the same workload and criter
 
 These are controlled expectations, not assertions baked into the driver. Measured outcomes determine the verdict, including failure when the machine is too slow. Do not raise a threshold after seeing a failure just to obtain a green result.
 
-The script builds **Release**, waits for readiness, and completes one unmeasured `/chat` warmup on **every participating replica before every run**. It reads `Capacity:MaxConcurrency` and `FakeChatClientOptions:LatencyMs` from `appsettings.json` and applies the same values to each process using command-line configuration. The comparison requires `FakeChatClientOptions:Scenario` to remain `None` so fault injection or extra scenario delays do not distort this isolated capacity lesson. Ports 5089–5091 must be free; the script stops only the processes it starts, including on failure.
+The script builds **Release**, waits for readiness, and completes one unmeasured `/chat` warmup on **every participating replica before every run**. It reads `CapacityOptions:MaxConcurrency` and `FakeChatClientOptions:LatencyMs` from `appsettings.json` and applies the same values to each process using command-line configuration. The comparison requires `FakeChatClientOptions:Scenario` to remain `None` so fault injection or extra scenario delays do not distort this isolated capacity lesson. Ports 5089–5091 must be free; the script stops only the processes it starts, including on failure.
 
 The console shows progress, a compact table with all repeats, and one target decision per configuration. `Replicas` means configured replica count, `OK` means successes, `API429` means local capacity rejections, `Reject%` means rejection percentage, `OK/s` means successful throughput, and `Errors` means transport or unexpected failures. Successful p50/p95 and each run's verdict remain visible. Final lines name the serving replicas and explain failed targets.
 
@@ -129,7 +129,7 @@ Scalar is for individual requests; PowerShell supplies the concurrent workload. 
 
 ### Check the boundaries without adding another project
 
-In the page, keep **Concurrency per API = 1** and the criteria fixed, then change **Burst size** to 1, 3, then 6 between comparisons. Do not change both controls at once when demonstrating the effect of offered load. With the default `Capacity:MaxConcurrency = 1`, the equivalent PowerShell 7 commands are:
+In the page, keep **Concurrency per API = 1** and the criteria fixed, then change **Burst size** to 1, 3, then 6 between comparisons. Do not change both controls at once when demonstrating the effect of offered load. With the default `CapacityOptions:MaxConcurrency = 1`, the equivalent PowerShell 7 commands are:
 
 ```powershell
 # Below saturation: both configurations should pass; more replicas are not needed for this load.

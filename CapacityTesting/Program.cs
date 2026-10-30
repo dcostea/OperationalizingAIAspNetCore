@@ -13,7 +13,7 @@ builder.Services.AddSingleton(serviceProvider =>
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   CapacityOptions startupCapacityOptions = configuration
     .GetSection("CapacityOptions").Get<CapacityOptions>()!;
-  var limiter = new ChatConcurrencyLimiter(startupCapacityOptions.MaxConcurrency);
+  ChatConcurrencyLimiter limiter = new(startupCapacityOptions.MaxConcurrency);
 
   return limiter;
 });
@@ -24,7 +24,7 @@ builder.Services.AddChatClient(serviceProvider =>
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
   FakeChatClientOptions fakeChatClientOptions = configuration.GetSection("FakeChatClientOptions")
     .Get<FakeChatClientOptions>()!;
-  var client = new FakeChatClient(fakeChatClientOptions);
+  FakeChatClient client = new(fakeChatClientOptions);
 
   return client;
 });
@@ -63,12 +63,13 @@ app.MapPost("/capacity", IResult (
   }
   if (!concurrencyLimiter.TryConfigure(maxConcurrency))
   {
-    return Results.Problem(statusCode: 409, title: "This replica is busy",
+    return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "This replica is busy",
       detail: "Wait for its current chat calls to finish before changing the concurrency limit.");
   }
 
   Log.Information("[API CAPACITY] {Replica} configured for {MaxConcurrency} concurrent chat call(s)",
     options.Replica, concurrencyLimiter.MaxConcurrency);
+
   return TypedResults.Ok(new { replica = options.Replica, maxConcurrency = concurrencyLimiter.MaxConcurrency });
 })
 .WithSummary("Set this replica's demo concurrency limit")
@@ -89,6 +90,7 @@ app.MapPost("/chat", async Task<IResult> (
   if (!concurrencyLimiter.TryEnter(cancellationToken))
   {
     Log.Warning("[API CAPACITY] Rejected request on {Replica}", options.Replica);
+
     return Results.Problem(statusCode: StatusCodes.Status429TooManyRequests,
       title: "API capacity reached",
       detail: "This API replica has no concurrency permit available.");
