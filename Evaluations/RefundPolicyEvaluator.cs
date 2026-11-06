@@ -6,7 +6,7 @@ namespace Evaluations;
 public sealed class RefundPolicyEvaluator : IEvaluator
 {
   public const string MetricName = "Refund policy compliance";
-  private const int PassingScore = 4;
+  private const EvaluationRating PassingRating = EvaluationRating.Good;
 
   private const string Instructions = """
     Grade the answer against this refund policy: refunds within 30 calendar days after purchase,
@@ -38,18 +38,19 @@ public sealed class RefundPolicyEvaluator : IEvaluator
 
     // The score is the first digit of the reply; the pass threshold is ours, not the judge's.
     int score = verdict.Text.TrimStart()[0] - '0';
+    EvaluationRating rating = score switch
+    {
+      5 => EvaluationRating.Exceptional,
+      4 => EvaluationRating.Good,
+      3 => EvaluationRating.Average,
+      2 => EvaluationRating.Poor,
+      _ => EvaluationRating.Unacceptable
+    };
     NumericMetric metric = new(MetricName, score, reason: verdict.Text)
     {
       Interpretation = new EvaluationMetricInterpretation(
-        score switch
-        {
-          5 => EvaluationRating.Exceptional,
-          4 => EvaluationRating.Good,
-          3 => EvaluationRating.Average,
-          2 => EvaluationRating.Poor,
-          _ => EvaluationRating.Unacceptable
-        },
-        failed: score < PassingScore)
+        rating,
+        failed: rating < PassingRating)
     };
 
     return new EvaluationResult(metric);

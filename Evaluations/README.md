@@ -6,7 +6,7 @@ This Module 4, Clip 2 sample keeps one custom evaluator, a small selection of st
 
 | Example | Execution | Teaching goal |
 | --- | --- | --- |
-| `RefundPolicyEvaluator : IEvaluator` | Paid OpenAI judge | Apply an application-specific refund-policy rubric and return a Boolean metric with a rating and `Failed` flag |
+| `RefundPolicyEvaluator : IEvaluator` | Paid OpenAI judge | Apply an application-specific refund-policy rubric and return a numeric metric with a rating and `Failed` flag |
 | `F1Evaluator` | Offline | Measure reference-word overlap and show why overlap is not factual correctness |
 | `CoherenceEvaluator` | Paid OpenAI judge | Check whether a fixed answer presents ideas coherently |
 | `RelevanceEvaluator` | Paid OpenAI judge | Check whether a fixed answer addresses the question |
@@ -17,6 +17,8 @@ This Module 4, Clip 2 sample keeps one custom evaluator, a small selection of st
 `RefundPolicyEvaluator` implements `IEvaluator` directly. `EvaluationMetricNames` declares its single metric, and `EvaluateAsync` returns an `EvaluationResult` containing a `NumericMetric` with an `EvaluationMetricInterpretation`, the same shape the built-in quality evaluators use.
 
 The evaluator uses the supplied `ChatConfiguration` to ask a real chat client to score the answer from 1 to 5 against the three policy requirements: a 30-day deadline, proof of purchase, and return to the original payment method. The judge replies in plain text starting with the score followed by a one-sentence reason; the evaluator reads the leading digit as the metric value, maps 1–5 to `Unacceptable` through `Exceptional`, and marks the metric failed below a passing score of 4. The threshold is the application's decision, not the judge's. Its focused test covers a direct answer, a valid paraphrase, an omitted requirement, a negated requirement, and invented restrictions.
+
+The pass check compares the mapped rating against `EvaluationRating.Good`, not the numeric score against an enum value. The enum's underlying values do not match the judge's 1–5 scale. Offline `RefundPolicyEvaluatorTests` verify all five score-to-rating mappings and their `Failed` flags using a scripted judge; they test interpretation, not semantic quality.
 
 This is a custom application-specific rubric, not a general safety or correctness guarantee. Like other model-judged evaluations, its result can vary and depends on a configured OpenAI judge; errors fail the test rather than passing silently.
 

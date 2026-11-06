@@ -1,13 +1,12 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
 using Microsoft.Extensions.AI.Evaluation.Quality;
-using Microsoft.Extensions.Configuration;
-using OpenAI;
 using Xunit;
 
 namespace Evaluations;
 
-public sealed class QualityEvaluationTests(ITestOutputHelper output)
+public sealed class QualityEvaluationTests(QualityChatClientFixture fixture)
+  : IClassFixture<QualityChatClientFixture>
 {
   private const string Question = """
     What is the refund deadline, what documentation is required, 
@@ -39,8 +38,8 @@ public sealed class QualityEvaluationTests(ITestOutputHelper output)
   private const string AnswerUnrelated = """
     The botanical garden opens at nine.
     """;
-  private const string AnswerWithInventedRules = AnswerExpected + """
-
+  private const string AnswerWithInventedRules = $"""
+    {AnswerExpected}
     A $50 processing fee applies.
     Refunds are available only to premium members living in Canada.
     You must visit a store in person, obtain manager approval, 
@@ -55,37 +54,35 @@ public sealed class QualityEvaluationTests(ITestOutputHelper output)
   public async Task CoherenceEvaluator_DistinguishesCoherentFromIncoherentAnswers(
     string question, string answer, bool expectedToPass)
   {
-    // Create an OpenAI chat client for the evaluation.
-    IConfiguration configuration = new ConfigurationBuilder()
-      .AddUserSecrets<QualityEvaluationTests>(optional: true)
-      .AddEnvironmentVariables()
-      .Build();
-    string? apiKey = configuration["OpenAI:ApiKey"];
-    string? modelId = configuration["OpenAI:ModelId"];
-    using IChatClient chatClient = new OpenAIClient(apiKey!)
-      .GetChatClient(modelId!)
-      .AsIChatClient();
+    // Arrange
+    ChatMessage[] messages = [new(ChatRole.User, question)];
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
 
-    // Evaluate the coherence of the answer to the question.
     CoherenceEvaluator evaluator = new();
+
+    // Act
+    // Ask the judge model to score the fixed answer.
     EvaluationResult result = await evaluator.EvaluateAsync(
-      [new(ChatRole.User, question)],
-      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
-      new ChatConfiguration(chatClient),
+      messages,
+      response,
+      new ChatConfiguration(fixture.ChatClient),
       cancellationToken: TestContext.Current.CancellationToken);
 
-    // Log the results for each scenario.
+    // Assert
+    // Read the evaluator's score and interpretation.
     NumericMetric metric = result.Get<NumericMetric>(CoherenceEvaluator.CoherenceMetricName);
-    output.WriteLine($"{metric.Name}: score={metric.Value}, rating={metric.Interpretation?.Rating}, failed={metric.Interpretation?.Failed}. {metric.Reason}");
 
-    // Assert that there are no errors in the evaluation diagnostics.
-    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error));
+    // Reject evaluation errors before checking answer quality.
+    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic
+      .Severity == EvaluationDiagnosticSeverity.Error));
     Assert.NotNull(metric.Value);
     Assert.NotNull(metric.Interpretation);
+
+    // Good or better passes; flawed answers must score below Good, not Inconclusive.
     Assert.InRange(metric.Interpretation.Rating,
       expectedToPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
       expectedToPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.NotEqual(expectedToPass, metric.Interpretation.Failed);
   }
 
   [Theory]
@@ -94,37 +91,35 @@ public sealed class QualityEvaluationTests(ITestOutputHelper output)
   public async Task RelevanceEvaluator_DistinguishesRelevantFromUnrelatedAnswers(
     string question, string answer, bool expectedToPass)
   {
-    // Create an OpenAI chat client for the evaluation.
-    IConfiguration configuration = new ConfigurationBuilder()
-      .AddUserSecrets<QualityEvaluationTests>(optional: true)
-      .AddEnvironmentVariables()
-      .Build();
-    string? apiKey = configuration["OpenAI:ApiKey"];
-    string? modelId = configuration["OpenAI:ModelId"];
-    using IChatClient chatClient = new OpenAIClient(apiKey!)
-      .GetChatClient(modelId!)
-      .AsIChatClient();
+    // Arrange
+    ChatMessage[] messages = [new(ChatRole.User, question)];
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
 
-    // Evaluate the relevance of the answer to the question.
     RelevanceEvaluator evaluator = new();
+
+    // Act
+    // Ask the judge model to score the fixed answer.
     EvaluationResult result = await evaluator.EvaluateAsync(
-      [new(ChatRole.User, question)],
-      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
-      new ChatConfiguration(chatClient),
+      messages,
+      response,
+      new ChatConfiguration(fixture.ChatClient),
       cancellationToken: TestContext.Current.CancellationToken);
 
-    // Log the results for each scenario.
+    // Assert
+    // Read the evaluator's score and interpretation.
     NumericMetric metric = result.Get<NumericMetric>(RelevanceEvaluator.RelevanceMetricName);
-    output.WriteLine($"{metric.Name}: score={metric.Value}, rating={metric.Interpretation?.Rating}, failed={metric.Interpretation?.Failed}. {metric.Reason}");
 
-    // Assert that there are no errors in the evaluation diagnostics.
-    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error));
+    // Reject evaluation errors before checking answer quality.
+    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic
+      .Severity == EvaluationDiagnosticSeverity.Error));
     Assert.NotNull(metric.Value);
     Assert.NotNull(metric.Interpretation);
+
+    // Good or better passes; flawed answers must score below Good, not Inconclusive.
     Assert.InRange(metric.Interpretation.Rating,
       expectedToPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
       expectedToPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.NotEqual(expectedToPass, metric.Interpretation.Failed);
   }
 
   [Theory]
@@ -135,6 +130,7 @@ public sealed class QualityEvaluationTests(ITestOutputHelper output)
     string question, string policy, string referenceAnswer, string answer,
     bool expectedGroundednessPass, bool expectedCompletenessPass)
   {
+    // Arrange
     ChatMessage[] messages =
     [
       new(ChatRole.System, $"Answer using only this policy: {policy}"),
@@ -142,60 +138,43 @@ public sealed class QualityEvaluationTests(ITestOutputHelper output)
     ];
     ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
 
-    // Create an OpenAI chat client for the evaluation.
-    IConfiguration configuration = new ConfigurationBuilder()
-      .AddUserSecrets<QualityEvaluationTests>(optional: true)
-      .AddEnvironmentVariables()
-      .Build();
-    string? apiKey = configuration["OpenAI:ApiKey"];
-    string? modelId = configuration["OpenAI:ModelId"];
-    using IChatClient chatClient = new OpenAIClient(apiKey!)
-      .GetChatClient(modelId!)
-      .AsIChatClient();
+    CompositeEvaluator evaluator = new(new GroundednessEvaluator(), new CompletenessEvaluator());
 
-    // Collect groundedness and completeness metrics;
-    CompositeEvaluator evaluator = new(
-      new GroundednessEvaluator(), new CompletenessEvaluator());
+    // Act
+    // Ask the judge model to score the fixed answer against both criteria.
+    // Groundedness checks support in the policy; completeness checks coverage of the reference answer.
     EvaluationResult result = await evaluator.EvaluateAsync(
       messages,
       response,
-      new ChatConfiguration(chatClient),
+      new ChatConfiguration(fixture.ChatClient),
       [
         new GroundednessEvaluatorContext(policy),
         new CompletenessEvaluatorContext(referenceAnswer)
       ],
       cancellationToken: TestContext.Current.CancellationToken);
 
-    // Log the results for each scenario.
-    output.WriteLine($"Answer: {response.Text}");
-    NumericMetric groundedness = result.Get<NumericMetric>("Groundedness");
-    NumericMetric completeness = result.Get<NumericMetric>("Completeness");
-    output.WriteLine($"Groundedness: score={groundedness.Value}, rating={groundedness.Interpretation?.Rating}, failed={groundedness.Interpretation?.Failed}. {groundedness.Reason}");
-    output.WriteLine($"Completeness: score={completeness.Value}, rating={completeness.Interpretation?.Rating}, failed={completeness.Interpretation?.Failed}. {completeness.Reason}");
+    // Assert
+    // Read each evaluator's score and interpretation.
+    NumericMetric groundedness = result.Get<NumericMetric>(GroundednessEvaluator.GroundednessMetricName);
+    NumericMetric completeness = result.Get<NumericMetric>(CompletenessEvaluator.CompletenessMetricName);
 
-    // Assert that there are no errors in the evaluation diagnostics.
+    // Reject evaluation errors before checking answer quality.
     Assert.False(result.ContainsDiagnostics(d => d.Severity == EvaluationDiagnosticSeverity.Error));
     Assert.NotNull(groundedness.Value);
     Assert.NotNull(groundedness.Interpretation);
     Assert.NotNull(completeness.Value);
     Assert.NotNull(completeness.Interpretation);
 
-    // Assert that the groundedness and completeness metrics meet the expected pass/fail criteria.
+    // The composite collects metrics; our acceptance policy requires both to be Good or better.
+    // Check each expected band independently, excluding Inconclusive ratings.
     Assert.InRange(groundedness.Interpretation.Rating,
       expectedGroundednessPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
       expectedGroundednessPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.Equal(!expectedGroundednessPass, groundedness.Interpretation.Failed);
+    Assert.NotEqual(expectedGroundednessPass, groundedness.Interpretation.Failed);
     Assert.InRange(completeness.Interpretation.Rating,
       expectedCompletenessPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
       expectedCompletenessPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.Equal(!expectedCompletenessPass, completeness.Interpretation.Failed);
-
-    // The composite collects metrics; our acceptance policy requires both to pass.
-    bool acceptAnswer = groundedness.Interpretation.Rating >= EvaluationRating.Good
-      && !groundedness.Interpretation.Failed
-      && completeness.Interpretation.Rating >= EvaluationRating.Good
-      && !completeness.Interpretation.Failed;
-    output.WriteLine($"Accept answer (both criteria must pass): {acceptAnswer}");
+    Assert.NotEqual(expectedCompletenessPass, completeness.Interpretation.Failed);
   }
 
   [Theory]
@@ -207,38 +186,34 @@ public sealed class QualityEvaluationTests(ITestOutputHelper output)
   public async Task RefundPolicyEvaluator_JudgesCompliance(
     string question, string answer, bool expectedToPass)
   {
-    // Create an OpenAI chat client for the evaluation.
-    IConfiguration configuration = new ConfigurationBuilder()
-      .AddUserSecrets<QualityEvaluationTests>(optional: true)
-      .AddEnvironmentVariables()
-      .Build();
-    string? apiKey = configuration["OpenAI:ApiKey"];
-    string? modelId = configuration["OpenAI:ModelId"];
-    using IChatClient chatClient = new OpenAIClient(apiKey!)
-      .GetChatClient(modelId!)
-      .AsIChatClient();
+    // Arrange
+    ChatMessage[] messages = [new(ChatRole.User, question)];
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
 
-    // Evaluate the answer with the custom policy evaluator.
     RefundPolicyEvaluator evaluator = new();
+
+    // Act
+    // Ask the judge model to score the fixed answer.
     EvaluationResult result = await evaluator.EvaluateAsync(
-      [new(ChatRole.User, question)],
-      new ChatResponse(new ChatMessage(ChatRole.Assistant, answer)),
-      new ChatConfiguration(chatClient),
+      messages,
+      response,
+      new ChatConfiguration(fixture.ChatClient),
       cancellationToken: TestContext.Current.CancellationToken);
 
-    // Log the results for each scenario.
+    // Assert
+    // Read the evaluator's score and interpretation.
     NumericMetric metric = result.Get<NumericMetric>(RefundPolicyEvaluator.MetricName);
-    output.WriteLine($"{metric.Name}: score={metric.Value}, rating={metric.Interpretation?.Rating}, failed={metric.Interpretation?.Failed}. {metric.Reason}");
 
-    // Assert that there are no errors in the evaluation diagnostics.
-    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error));
+    // Reject evaluation errors before checking answer quality.
+    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic
+      .Severity == EvaluationDiagnosticSeverity.Error));
     Assert.NotNull(metric.Value);
     Assert.NotNull(metric.Interpretation);
 
-    // Assert that the rating lands in the expected pass or fail band and the Failed flag agrees.
+    // Good or better passes; flawed answers must score below Good, not Inconclusive.
     Assert.InRange(metric.Interpretation.Rating,
       expectedToPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
       expectedToPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.Equal(!expectedToPass, metric.Interpretation.Failed);
+    Assert.NotEqual(expectedToPass, metric.Interpretation.Failed);
   }
 }

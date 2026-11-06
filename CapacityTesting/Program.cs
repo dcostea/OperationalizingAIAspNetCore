@@ -4,19 +4,12 @@ using Microsoft.Extensions.AI;
 using Scalar.AspNetCore;
 using Serilog;
 
+// Fixed teaching limits match the browser's concurrency choices, not the startup setting.
+const int MinDemoConcurrency = 1;
+const int MaxDemoConcurrency = 3;
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
-
-// ChatConcurrencyLimiter
-builder.Services.AddSingleton(serviceProvider =>
-{
-  IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
-  CapacityOptions startupCapacityOptions = configuration
-    .GetSection("CapacityOptions").Get<CapacityOptions>()!;
-  ChatConcurrencyLimiter limiter = new(startupCapacityOptions.MaxConcurrency);
-
-  return limiter;
-});
 
 // FakeChatClient
 builder.Services.AddChatClient(serviceProvider =>
@@ -45,32 +38,42 @@ app.UseCors();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-// Health check endpoints
+// Both endpoints share this process-local state; the browser changes only the runtime limit.
+CapacityOptions options = app.Configuration.GetSection("CapacityOptions").Get<CapacityOptions>()!;
+Lock capacityLock = new();
+int activeCalls = 0;
+int concurrencyLimit = options.MaxConcurrency;
+ArgumentOutOfRangeException.ThrowIfNegativeOrZero(concurrencyLimit);
+
 app.MapGet("/health/live", () => TypedResults.Ok(new { status = "live" }));
+
 app.MapGet("/health/ready", () => TypedResults.Ok(new { status = "ready" }));
 
-app.MapPost("/capacity", IResult (
-  int maxConcurrency,
-  ChatConcurrencyLimiter concurrencyLimiter,
-  IServiceProvider services) =>
+app.MapPost("/capacity", IResult (int maxConcurrency) =>
 {
-  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  CapacityOptions options = configuration.GetSection("CapacityOptions").Get<CapacityOptions>()!;
-
-  if (maxConcurrency is < 1 or > 3)
+  // Validate the requested concurrency limit against the permit limits.
+  if (maxConcurrency is < MinDemoConcurrency or > MaxDemoConcurrency)
   {
-    return Results.Problem(statusCode: 400, title: "Choose 1, 2, or 3 concurrent calls per API.");
+    return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
+      title: $"Choose between {MinDemoConcurrency} and {MaxDemoConcurrency} concurrent calls per API.");
   }
-  if (!concurrencyLimiter.TryConfigure(maxConcurrency))
+
+  // Change the limit only between experiments, when no chat calls are active.
+  lock (capacityLock)
   {
-    return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "This replica is busy",
-      detail: "Wait for its current chat calls to finish before changing the concurrency limit.");
+    if (activeCalls > 0)
+    {
+      return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "This replica is busy",
+        detail: "Wait for its current chat calls to finish before changing the concurrency limit.");
+    }
+
+    concurrencyLimit = maxConcurrency;
   }
 
   Log.Information("[API CAPACITY] {Replica} configured for {MaxConcurrency} concurrent chat call(s)",
-    options.Replica, concurrencyLimiter.MaxConcurrency);
+    options.Replica, maxConcurrency);
 
-  return TypedResults.Ok(new { replica = options.Replica, maxConcurrency = concurrencyLimiter.MaxConcurrency });
+  return TypedResults.Ok(new { replica = options.Replica, maxConcurrency });
 })
 .WithSummary("Set this replica's demo concurrency limit")
 .Produces<object>(StatusCodes.Status200OK, "application/json")
@@ -80,20 +83,22 @@ app.MapPost("/capacity", IResult (
 app.MapPost("/chat", async Task<IResult> (
   CapacityRequest request,
   IChatClient chatClient,
-  ChatConcurrencyLimiter concurrencyLimiter,
-  IServiceProvider services,
   CancellationToken cancellationToken) =>
 {
-  IConfiguration configuration = services.GetRequiredService<IConfiguration>();
-  CapacityOptions options = configuration.GetSection("CapacityOptions").Get<CapacityOptions>()!;
-
-  if (!concurrencyLimiter.TryEnter(cancellationToken))
+  // Check and increment together so overlapping requests cannot claim the same slot.
+  lock (capacityLock)
   {
-    Log.Warning("[API CAPACITY] Rejected request on {Replica}", options.Replica);
+    cancellationToken.ThrowIfCancellationRequested();
+    if (activeCalls >= concurrencyLimit)
+    {
+      Log.Warning("[API CAPACITY] Rejected request on {Replica}", options.Replica);
 
-    return Results.Problem(statusCode: StatusCodes.Status429TooManyRequests,
-      title: "API capacity reached",
-      detail: "This API replica has no concurrency permit available.");
+      return Results.Problem(statusCode: StatusCodes.Status429TooManyRequests,
+        title: "API capacity reached",
+        detail: "This API replica has no concurrency permit available.");
+    }
+
+    activeCalls++;
   }
 
   try
@@ -105,7 +110,8 @@ app.MapPost("/chat", async Task<IResult> (
   }
   finally
   {
-    concurrencyLimiter.Release();
+    // Free the slot on success, provider failure, or request cancellation.
+    lock (capacityLock) activeCalls--;
   }
 })
 .WithSummary("Send one chat request using the shared FakeChatClient")

@@ -7,10 +7,21 @@ using OpenTelemetry.Trace;
 using Scalar.AspNetCore;
 using Serilog;
 using System.Diagnostics.Metrics;
+using OpenTelemetry.Logs;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+builder.Logging.ClearProviders();
+builder.Host.UseSerilog((ctx, cfg) => cfg
+  .ReadFrom.Configuration(ctx.Configuration)
+  .Enrich.FromLogContext(), writeToProviders: true);
+builder.Logging.AddOpenTelemetry(logging =>
+{
+  logging.IncludeFormattedMessage = true;
+  logging.IncludeScopes = true;
+  logging.ParseStateValues = true;
+  logging.AddConsoleExporter();
+});
 
 const string GenAiSourceName = "OperationalizingAIAspNetCore.GenAI";
 
@@ -69,12 +80,15 @@ app.MapOpenApi();
 app.MapPost("/chat", async (
   ChatDomain.ChatRequest request,
   IChatClient chatClient,
+  ILogger<Program> logger,
   CancellationToken cancellationToken) =>
 {
   ChatResponse response = await chatClient.GetResponseAsync(
     [new ChatMessage(ChatRole.User, request.Message)],
     new ChatOptions { MaxOutputTokens = 5 },
     cancellationToken: cancellationToken);
+
+  Log.Information("Chat completed with finish reason {FinishReason}", response.FinishReason);
 
   return Results.Ok(new
   {

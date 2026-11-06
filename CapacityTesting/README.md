@@ -14,10 +14,10 @@ The project references the existing `FakeChatClientTool` library rather than cre
 
 `FakeChatClientOptions` in `appsettings.json` contains `Scenario: "None"` and `LatencyMs: 400`. The delay belongs to the fake client, **not** the endpoint. `CapacityOptions` binds the `CapacityOptions` section's startup settings: `Replica` and `MaxConcurrency`. The local browser origins allowed to call the replicas are listed separately under `Cors:AllowedOrigins`. `Program.cs` follows this sequence:
 
-1. Ask `ChatConcurrencyLimiter` for a permit; return 429 immediately if full, without invoking the chat client.
+1. Under a shared lock, check the active-call count against the runtime limit; return 429 immediately if full, otherwise increment the count before invoking the chat client.
 2. Send the request message to `IChatClient.GetResponseAsync`, forwarding request cancellation.
 3. Return `response.Text` as `answer`, alongside the serving `replica`.
-4. Release the permit in `finally`, including on cancellation or client failure.
+4. Decrement the active-call count under the same lock in `finally`, including on cancellation or client failure.
 
 Serilog records capacity changes and rejections without logging every successful request. The response identifies the serving replica. The answer is an echo, not a quality evaluation.
 
@@ -31,7 +31,9 @@ Before warmups, the browser applies the selected limit to each participating rep
 POST http://localhost:61384/capacity?maxConcurrency=2
 ```
 
-There is **no request DTO and no JSON body** for `/capacity`. Supported values are 1, 2, and 3; unsupported values return **400**. Only an idle replica accepts a change; a busy replica returns **409**. `ChatConcurrencyLimiter` synchronizes semaphore replacement, admission, and release so reconfiguration cannot replace an in-use semaphore.
+There is **no request DTO and no JSON body** for `/capacity`. Supported values are 1, 2, and 3; unsupported values return **400**. Only an idle replica accepts a change; a busy replica returns **409**. Both endpoints in `Program.cs` share a lock, an active-call counter, and a runtime limit. Admission increments the counter only if capacity is available; `finally` decrements it. There is no separate limiter class, waiting queue, or semaphore to replace or dispose, and the limit can change only when the counter is zero. The lock protects only these short state updates, never the model call.
+
+`MinDemoConcurrency` and `MaxDemoConcurrency` in `Program.cs` name the fixed teaching limits that match the browser choices. They are separate from `CapacityOptions:MaxConcurrency`, which sets the startup permit count.
 
 This is a **per-process runtime setting**, not an edit to `appsettings.json`; restarting a process restores its startup configuration. Test 1 API configures only the primary replica. Test 3 APIs configures all three replicas before their warmups. Run **one local experiment at a time**, without competing browser tabs, manual chat calls, or capacity changes. This is a local teaching control, not a production administration API.
 
@@ -192,7 +194,7 @@ For the optional `-Requests 30 -Concurrency 6 -Runs 1` check with one permit per
 ## Short recording walkthrough
 
 1. **Frame the decision.** “We offer 60 chat requests in bursts of three, once per configuration. Our teaching targets are at most 5% rejections and successful p95 of 600 ms, with no transport or other failures.”
-2. **Show the mechanism briefly.** Point to `AddChatClient`, `ChatConcurrencyLimiter`, the 429 response, `GetResponseAsync`, and `finally`. “Only admitted requests reach the shared fake. It waits 400 ms and echoes the input; the API keeps its permit until the call finishes. This configurable limit belongs to our sample, not ASP.NET Core itself.” Optionally send one request in Scalar first.
+2. **Show the mechanism briefly.** Point to `AddChatClient`, the counter check in `/chat`, the 429 response, `GetResponseAsync`, and `finally`. “Only admitted requests reach the shared fake. It waits 400 ms and echoes the input; the API counts the call as active until it finishes. This configurable limit belongs to our sample, not ASP.NET Core itself.” Optionally send one request in Scalar first.
 3. **Keep one permit per API and click Test 1 API.** “The profiles are already running. The page applies the per-API limit and warms the participating replica before measurement. Yellow boxes are unsent; moving into an API panel means browser dispatch, not server admission.”
 4. **Read the one-API row.** “We expect 20 successes and 40 rejections per run. Good latency for admitted calls is not enough when this much work is rejected.”
 5. **Click Test 3 APIs with unchanged settings, then compare the retained rows and Details.** “Each process contributes one permit. We expect 60 successes, distributed 20 per replica. Check that the measured result meets both targets without errors. Scale-out increases successful throughput, not the speed of each answer.” Read any failure reason instead of claiming success.
@@ -207,16 +209,16 @@ Scale-out increases application admission capacity; it does **not** make the sim
 
 ## Offline regression checks
 
-Node 22+ is needed only for the browser-logic tests, not to run the page. No npm install or frontend build is needed.
+Node 22+ is needed only for the browser-logic and endpoint tests, not to run the page. No npm install or frontend build is needed.
 
 ```powershell
-node --test .\SharedBehavior.Tests\CapacityPage.Tests.js
+dotnet build .\CapacityTesting\CapacityTesting.csproj --no-restore
+node --test .\SharedBehavior.Tests\CapacityPage.Tests.js .\SharedBehavior.Tests\CapacityEndpoints.Tests.js
 pwsh -NoProfile -File .\SharedBehavior.Tests\CapacityDemo.Tests.ps1
 
 # Also verify native parallel HTTP timing, errors, timeouts, and partial bursts against local fake-backed APIs.
 pwsh -NoProfile -File .\SharedBehavior.Tests\CapacityDemo.Tests.ps1 -IncludeHttp
 
-dotnet test --project .\SharedBehavior.Tests\SharedBehavior.Tests.csproj --no-restore --filter-class SharedBehavior.Tests.CapacityTestingTests
 ```
 
-The default PowerShell checks load the actual summary/decision functions without starting servers and cover percentiles, classification, target boundaries, and failed-repeat handling. `-IncludeHttp` also builds the existing API, starts two local instances on temporary ports, exercises the native HTTP driver, and stops its processes in `finally`. The .NET checks exercise local API behavior with deterministic substitutes; browser-logic checks cover measurements and request flow. All checks remain offline, without real provider calls.
+The default PowerShell checks load the actual summary/decision functions without starting servers and cover percentiles, classification, target boundaries, and failed-repeat handling. `-IncludeHttp` also builds the existing API, starts two local instances on temporary ports, exercises the native HTTP driver, and stops its processes in `finally`. The Node endpoint checks start the Debug-built API on temporary local ports and stop their processes after each test. They exercise the supported limits, overlapping requests, busy-replica rejection, and slot release after cancellation and deterministic fake failures. Browser-logic checks cover measurements and request flow. All checks remain offline, without real provider calls.
