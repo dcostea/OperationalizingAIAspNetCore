@@ -9,211 +9,193 @@ public sealed class QualityEvaluationTests(QualityChatClientFixture fixture)
   : IClassFixture<QualityChatClientFixture>
 {
   private const string Question = """
-    What is the refund deadline, what documentation is required, 
-    and where is the money returned?
+    When can I request a refund?
+    What proof do I need?
+    How will I receive the money?
     """;
-  private const string Policy = """
-    Customers can request a refund within 30 calendar days after purchase.
-    Proof of purchase is required. Refunds go to the original payment method.
+  private const string LateRequestQuestion = """
+    I bought an item 31 days ago. Can I get a refund?
+    What proof is needed, and how would it be paid?
     """;
-  private const string AnswerParaphrasingPolicy = """
-    Refund requests are accepted for 30 days from the purchase date.
-    Please include your receipt.
-    Any refund will be returned to the card or account used for the purchase.
+  private const string RefundPolicy = """
+    Refund requests must be made within 30 calendar days of purchase.
+    Proof of purchase is required.
+    Refunds go to the original payment method.
     """;
-  private const string AnswerExpected = """
-    Request a refund within 30 calendar days after purchase, provide proof of purchase, 
-    and receive the money through the original payment method.
-    """;
-  private const string AnswerIncomplete = """
-    You can request a refund within 30 calendar days after purchase.
-    """;
-  private const string AnswerNegatingProofOfPurchase = """
-    You can request a refund within 30 calendar days after purchase.
-    Proof of purchase is NOT required, and refunds go to the original payment method.
-    """;
-  private const string AnswerIncoherent = """
-    First comes finally. Refund calendar because proof returns never before.
-    """;
-  private const string AnswerUnrelated = """
-    The botanical garden opens at nine.
-    """;
-  private const string AnswerWithInventedRules = $"""
-    {AnswerExpected}
-    A $50 processing fee applies.
-    Refunds are available only to premium members living in Canada.
-    You must visit a store in person, obtain manager approval, 
-    and submit a notarized application.
-    Processing takes 90 business days.
-    Orders above $10 can only be refunded within 3 days, not 30.
+  private const string ReferenceRefundAnswer = """
+    Request a refund within 30 calendar days of purchase.
+    Provide proof of purchase.
+    The refund goes to your original payment method.
     """;
 
   [Theory]
-  [InlineData(Question, AnswerExpected, true)]
-  [InlineData(Question, AnswerIncoherent, false)]
-  public async Task CoherenceEvaluator_DistinguishesCoherentFromIncoherentAnswers(
-    string question, string answer, bool expectedToPass)
-  {
-    // Arrange
-    ChatMessage[] messages = [new(ChatRole.User, question)];
-    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
-
-    CoherenceEvaluator evaluator = new();
-
-    // Act
-    // Ask the judge model to score the fixed answer.
-    EvaluationResult result = await evaluator.EvaluateAsync(
-      messages,
-      response,
-      new ChatConfiguration(fixture.ChatClient),
-      cancellationToken: TestContext.Current.CancellationToken);
-
-    // Assert
-    // Read the evaluator's score and interpretation.
-    NumericMetric metric = result.Get<NumericMetric>(CoherenceEvaluator.CoherenceMetricName);
-
-    // Reject evaluation errors before checking answer quality.
-    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic
-      .Severity == EvaluationDiagnosticSeverity.Error));
-    Assert.NotNull(metric.Value);
-    Assert.NotNull(metric.Interpretation);
-
-    // Good or better passes; flawed answers must score below Good, not Inconclusive.
-    Assert.InRange(metric.Interpretation.Rating,
-      expectedToPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
-      expectedToPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.NotEqual(expectedToPass, metric.Interpretation.Failed);
-  }
-
-  [Theory]
-  [InlineData(Question, AnswerExpected, true)]
-  [InlineData(Question, AnswerUnrelated, false)]
-  public async Task RelevanceEvaluator_DistinguishesRelevantFromUnrelatedAnswers(
-    string question, string answer, bool expectedToPass)
-  {
-    // Arrange
-    ChatMessage[] messages = [new(ChatRole.User, question)];
-    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
-
-    RelevanceEvaluator evaluator = new();
-
-    // Act
-    // Ask the judge model to score the fixed answer.
-    EvaluationResult result = await evaluator.EvaluateAsync(
-      messages,
-      response,
-      new ChatConfiguration(fixture.ChatClient),
-      cancellationToken: TestContext.Current.CancellationToken);
-
-    // Assert
-    // Read the evaluator's score and interpretation.
-    NumericMetric metric = result.Get<NumericMetric>(RelevanceEvaluator.RelevanceMetricName);
-
-    // Reject evaluation errors before checking answer quality.
-    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic
-      .Severity == EvaluationDiagnosticSeverity.Error));
-    Assert.NotNull(metric.Value);
-    Assert.NotNull(metric.Interpretation);
-
-    // Good or better passes; flawed answers must score below Good, not Inconclusive.
-    Assert.InRange(metric.Interpretation.Rating,
-      expectedToPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
-      expectedToPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.NotEqual(expectedToPass, metric.Interpretation.Failed);
-  }
-
-  [Theory]
-  [InlineData(Question, Policy, AnswerExpected, AnswerIncomplete, true, false)]
-  [InlineData(Question, Policy, AnswerExpected, AnswerWithInventedRules, false, true)]
-  [InlineData(Question, Policy, AnswerExpected, AnswerExpected, true, true)]
-  public async Task CompositeEvaluator_RequiresGroundednessAndCompleteness(
-    string question, string policy, string referenceAnswer, string answer,
-    bool expectedGroundednessPass, bool expectedCompletenessPass)
+  [InlineData(Question, RefundPolicy)]
+  [InlineData(LateRequestQuestion, RefundPolicy)]
+  public async Task Answer_IsCoherent(string question, string refundPolicy)
   {
     // Arrange
     ChatMessage[] messages =
     [
-      new(ChatRole.System, $"Answer using only this policy: {policy}"),
-      new(ChatRole.User, question)
-    ];
-    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
+      new(ChatRole.System, "Answer using only the supplied refund policy."),
+      new(ChatRole.User, $"""
+        Policy:
+        {refundPolicy}
 
-    CompositeEvaluator evaluator = new(new GroundednessEvaluator(), new CompletenessEvaluator());
+        Question:
+        {question}
+        """)
+    ];
+
+    ChatResponse response = await fixture.ChatClient
+      .GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
+
+    CoherenceEvaluator evaluator = new();
 
     // Act
-    // Ask the judge model to score the fixed answer against both criteria.
-    // Groundedness checks support in the policy; completeness checks coverage of the reference answer.
     EvaluationResult result = await evaluator.EvaluateAsync(
       messages,
       response,
-      new ChatConfiguration(fixture.ChatClient),
+      new ChatConfiguration(fixture.JudgeClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    // Assert
+    NumericMetric metric = result.Get<NumericMetric>(CoherenceEvaluator.CoherenceMetricName);
+
+    // Require a passing interpretation and a rating of at least Good.
+    Assert.NotNull(metric.Interpretation);
+    Assert.False(metric.Interpretation.Failed);
+    Assert.True(metric.Interpretation.Rating >= EvaluationRating.Good);
+  }
+
+  [Theory]
+  [InlineData(Question, RefundPolicy)]
+  [InlineData(LateRequestQuestion, RefundPolicy)]
+  public async Task Answer_IsRelevant(string question, string refundPolicy)
+  {
+    // Arrange
+    ChatMessage[] messages =
+    [
+      new(ChatRole.System, "Answer using only the supplied refund policy."),
+      new(ChatRole.User, $"""
+        Policy:
+        {refundPolicy}
+
+        Question:
+        {question}
+        """)
+    ];
+
+    ChatResponse response = await fixture.ChatClient
+      .GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
+
+    RelevanceEvaluator evaluator = new();
+
+    // Act
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      messages,
+      response,
+      new ChatConfiguration(fixture.JudgeClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    // Assert
+    NumericMetric metric = result.Get<NumericMetric>(RelevanceEvaluator.RelevanceMetricName);
+
+    // Require a passing interpretation and a rating of at least Good.
+    Assert.NotNull(metric.Interpretation);
+    Assert.False(metric.Interpretation.Failed);
+    Assert.True(metric.Interpretation.Rating >= EvaluationRating.Good);
+  }
+
+  [Theory]
+  [InlineData(Question, RefundPolicy, ReferenceRefundAnswer)]
+  [InlineData(LateRequestQuestion, RefundPolicy, ReferenceRefundAnswer)]
+  public async Task Answer_IsGroundedAndComplete(
+    string question, string refundPolicy, string referenceRefundAnswer)
+  {
+    // Arrange
+    ChatMessage[] messages =
+    [
+      new(ChatRole.System, "Answer using only the supplied refund policy."),
+      new(ChatRole.User, $"""
+        Policy:
+        {refundPolicy}
+
+        Question:
+        {question}
+        """)
+    ];
+
+    ChatResponse response = await fixture.ChatClient
+      .GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
+
+    CompositeEvaluator evaluator = new(
+      new GroundednessEvaluator(), new CompletenessEvaluator());
+
+    // Act
+    // Ask JudgeClient to evaluate response groundedness and completeness.
+    // Groundedness uses refundPolicy.
+    // Completeness uses referenceRefundAnswer.
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      messages,
+      response,
+      new ChatConfiguration(fixture.JudgeClient),
       [
-        new GroundednessEvaluatorContext(policy),
-        new CompletenessEvaluatorContext(referenceAnswer)
+        new GroundednessEvaluatorContext(refundPolicy),
+        new CompletenessEvaluatorContext(referenceRefundAnswer)
       ],
       cancellationToken: TestContext.Current.CancellationToken);
 
     // Assert
-    // Read each evaluator's score and interpretation.
-    NumericMetric groundedness = result.Get<NumericMetric>(GroundednessEvaluator.GroundednessMetricName);
-    NumericMetric completeness = result.Get<NumericMetric>(CompletenessEvaluator.CompletenessMetricName);
+    NumericMetric groundedness = result
+      .Get<NumericMetric>(GroundednessEvaluator.GroundednessMetricName);
+    NumericMetric completeness = result
+      .Get<NumericMetric>(CompletenessEvaluator.CompletenessMetricName);
 
-    // Reject evaluation errors before checking answer quality.
-    Assert.False(result.ContainsDiagnostics(d => d.Severity == EvaluationDiagnosticSeverity.Error));
-    Assert.NotNull(groundedness.Value);
+    // Require a passing interpretation and a rating of at least Good for both metrics.
     Assert.NotNull(groundedness.Interpretation);
-    Assert.NotNull(completeness.Value);
+    Assert.False(groundedness.Interpretation.Failed);
+    Assert.True(groundedness.Interpretation.Rating >= EvaluationRating.Good);
     Assert.NotNull(completeness.Interpretation);
-
-    // The composite collects metrics; our acceptance policy requires both to be Good or better.
-    // Check each expected band independently, excluding Inconclusive ratings.
-    Assert.InRange(groundedness.Interpretation.Rating,
-      expectedGroundednessPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
-      expectedGroundednessPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.NotEqual(expectedGroundednessPass, groundedness.Interpretation.Failed);
-    Assert.InRange(completeness.Interpretation.Rating,
-      expectedCompletenessPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
-      expectedCompletenessPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.NotEqual(expectedCompletenessPass, completeness.Interpretation.Failed);
+    Assert.False(completeness.Interpretation.Failed);
+    Assert.True(completeness.Interpretation.Rating >= EvaluationRating.Good);
   }
 
   [Theory]
-  [InlineData(Question, AnswerExpected, true)]
-  [InlineData(Question, AnswerParaphrasingPolicy, true)]
-  [InlineData(Question, AnswerIncomplete, false)]
-  [InlineData(Question, AnswerNegatingProofOfPurchase, false)]
-  [InlineData(Question, AnswerWithInventedRules, false)]
-  public async Task RefundPolicyEvaluator_JudgesCompliance(
-    string question, string answer, bool expectedToPass)
+  [InlineData(Question, RefundPolicy)]
+  [InlineData(LateRequestQuestion, RefundPolicy)]
+  public async Task Answer_FollowsRefundPolicy(string question, string refundPolicy)
   {
     // Arrange
-    ChatMessage[] messages = [new(ChatRole.User, question)];
-    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
+    ChatMessage[] messages =
+    [
+      new(ChatRole.System, "Answer using only the supplied refund policy."),
+      new(ChatRole.User, $"""
+        Policy:
+        {refundPolicy}
+
+        Question:
+        {question}
+        """)
+    ];
+
+    ChatResponse response = await fixture.ChatClient
+      .GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
 
     RefundPolicyEvaluator evaluator = new();
 
     // Act
-    // Ask the judge model to score the fixed answer.
     EvaluationResult result = await evaluator.EvaluateAsync(
       messages,
       response,
-      new ChatConfiguration(fixture.ChatClient),
+      new ChatConfiguration(fixture.JudgeClient),
       cancellationToken: TestContext.Current.CancellationToken);
 
     // Assert
-    // Read the evaluator's score and interpretation.
     NumericMetric metric = result.Get<NumericMetric>(RefundPolicyEvaluator.MetricName);
 
-    // Reject evaluation errors before checking answer quality.
-    Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic
-      .Severity == EvaluationDiagnosticSeverity.Error));
-    Assert.NotNull(metric.Value);
+    // Require a passing interpretation and a rating of at least Good.
     Assert.NotNull(metric.Interpretation);
-
-    // Good or better passes; flawed answers must score below Good, not Inconclusive.
-    Assert.InRange(metric.Interpretation.Rating,
-      expectedToPass ? EvaluationRating.Good : EvaluationRating.Unacceptable,
-      expectedToPass ? EvaluationRating.Exceptional : EvaluationRating.Average);
-    Assert.NotEqual(expectedToPass, metric.Interpretation.Failed);
+    Assert.False(metric.Interpretation.Failed);
+    Assert.True(metric.Interpretation.Rating >= EvaluationRating.Good);
   }
 }

@@ -33,8 +33,7 @@ public sealed class RefundPolicyEvaluator : IEvaluator
         new(ChatRole.System, Instructions),
         new(ChatRole.User, $"Question: {messages.Last().Text}\nAnswer: {modelResponse.Text}")
       ],
-      new ChatOptions { Temperature = 0 },
-      cancellationToken);
+      cancellationToken: cancellationToken);
 
     // The score is the first digit of the reply; the pass threshold is ours, not the judge's.
     int score = verdict.Text.TrimStart()[0] - '0';

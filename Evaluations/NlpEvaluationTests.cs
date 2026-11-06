@@ -26,7 +26,6 @@ public sealed class NlpEvaluationTests
     F1Evaluator evaluator = new();
 
     // Act
-    // Measure token overlap with the reference answer locally; no judge model is called.
     EvaluationResult result = await evaluator.EvaluateAsync(
       messages,
       response,
@@ -34,7 +33,6 @@ public sealed class NlpEvaluationTests
       cancellationToken: TestContext.Current.CancellationToken);
 
     // Assert
-    // Read the evaluator's score and interpretation.
     NumericMetric metric = result.Get<NumericMetric>(F1Evaluator.F1MetricName);
 
     // Reject evaluation errors before checking token overlap.
@@ -56,7 +54,6 @@ public sealed class NlpEvaluationTests
     F1Evaluator evaluator = new();
 
     // Act
-    // Measure token overlap with the reference answer locally; no judge model is called.
     EvaluationResult result = await evaluator.EvaluateAsync(
       messages,
       response,
@@ -64,7 +61,6 @@ public sealed class NlpEvaluationTests
       cancellationToken: TestContext.Current.CancellationToken);
 
     // Assert
-    // Read the evaluator's score and interpretation.
     NumericMetric metric = result.Get<NumericMetric>(F1Evaluator.F1MetricName);
 
     // Reject evaluation errors before checking token overlap.

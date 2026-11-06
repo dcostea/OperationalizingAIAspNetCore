@@ -12,15 +12,15 @@ on:
         default: false
         type: boolean
       openai_evaluator:
-        description: Paid evaluation scope
+        description: Paid generated-answer evaluation scope
         required: true
-        default: CompositeEvaluator_RequiresGroundednessAndCompleteness
+        default: Answer_IsGroundedAndComplete
         type: choice
         options:
-          - CompositeEvaluator_RequiresGroundednessAndCompleteness
-          - RefundPolicyEvaluator_JudgesCompliance
-          - CoherenceEvaluator_DistinguishesCoherentFromIncoherentAnswers
-          - RelevanceEvaluator_DistinguishesRelevantFromUnrelatedAnswers
+          - Answer_IsGroundedAndComplete
+          - Answer_FollowsRefundPolicy
+          - Answer_IsCoherent
+          - Answer_IsRelevant
 
 jobs:
   offline-nlp-gate:
@@ -33,7 +33,7 @@ jobs:
       - name: Run offline NLP evaluations
         shell: pwsh
         run: |
-          --configuration Release --filter-class "Evaluations.NlpEvaluationTests" --zero-tests-policy strict 2>&1 | Tee-Object -FilePath offline-gate-tests.txt
+          dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-class "Evaluations.NlpEvaluationTests" --zero-tests-policy strict 2>&1 | Tee-Object -FilePath offline-gate-tests.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload offline gate output
         if: always()
@@ -53,11 +53,12 @@ jobs:
       - name: Run paid OpenAI evaluations
         env:
           OpenAI__ApiKey: ${{ secrets.OPENAI_API_KEY }}
-          OpenAI__ModelId: ${{ secrets.OPENAI_MODEL_ID }}
+          OpenAI__JudgeModelId: ${{ secrets.OPENAI_MODEL_ID }}
+          OpenAI__GenerationModelId: ${{ vars.OPENAI_GENERATION_MODEL_ID }}
           EVALUATOR: ${{ inputs.openai_evaluator }}
         shell: pwsh
         run: |
-          --configuration Release --filter-method "*.$($env:EVALUATOR)" --zero-tests-policy strict 2>&1 | Tee-Object -FilePath selected-evaluation.txt
+          dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-method "*.$($env:EVALUATOR)" --zero-tests-policy strict --output Detailed --show-stdout All 2>&1 | Tee-Object -FilePath selected-evaluation.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload paid evaluation output
         if: always()

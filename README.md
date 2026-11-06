@@ -109,7 +109,7 @@ The two request-streaming pages keep both **Fake/OpenAI dropdown** options, init
 | Clip | Project | Provider | Focus |
 | --- | --- | --- | --- |
 | 1 | [Observability](Observability/README.md) | Fake | Standard MEAI GenAI spans and metrics plus one custom truncation decision metric |
-| 2 | [Evaluations](Evaluations/README.md) | Offline + opt-in OpenAI/Azure Safety | CI quality gate, all shipped Quality/NLP/Safety evaluator examples, calibration fixtures, and reports |
+| 2 | [Evaluations](Evaluations/README.md) | Offline + opt-in OpenAI | Generated-answer quality gates and offline F1 examples |
 | 3 | [CapacityTesting](CapacityTesting/README.md) | Fake only (shared, unkeyed IChatClient) | Retained single-run 60-request results for visual comparison, independent 1–3 concurrency permits per API, and one-versus-three real API processes; optional PowerShell for repeated target checks |
 
 ### Shared and test projects
@@ -120,7 +120,7 @@ The two request-streaming pages keep both **Fake/OpenAI dropdown** options, init
 | `FakeChatClientTool` | Deterministic `IChatClient`, failure scenarios, and provider-call statistics |
 | `ResiliencyMiddleware` | Reusable timeout, retry, circuit-breaker, fallback, caching, rate-limit, budget, and accounting middleware |
 | `SharedBehavior.Tests` | Cross-project xUnit behavior tests, including middleware guardrails and observability coverage |
-| `Evaluations` | Offline NLP and evaluator-contract tests, plus explicit OpenAI quality and Azure Safety evaluations |
+| `Evaluations` | Offline NLP tests and opt-in OpenAI generation and quality judgments |
 
 ## Experimental APIs
 

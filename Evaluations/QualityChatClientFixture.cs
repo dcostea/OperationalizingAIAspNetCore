@@ -13,13 +13,29 @@ public sealed class QualityChatClientFixture : IDisposable
       .AddEnvironmentVariables()
       .Build();
     string? apiKey = configuration["OpenAI:ApiKey"];
-    string? modelId = configuration["OpenAI:ModelId"];
-    ChatClient = new OpenAIClient(apiKey)
-      .GetChatClient(modelId)
+    string? judgeModelId = configuration["OpenAI:JudgeModelId"];
+    string? generationModelId = configuration["OpenAI:ModelId"];
+
+    OpenAIClient openAI = new(apiKey);
+
+    ChatClient = openAI
+      .GetChatClient(string.IsNullOrWhiteSpace(generationModelId) ? judgeModelId : generationModelId)
       .AsIChatClient();
+
+    JudgeClient = openAI
+      .GetChatClient(judgeModelId)
+      .AsIChatClient()
+      .AsBuilder()
+      .ConfigureOptions(options => options.Temperature = null)
+      .Build();
   }
 
   public IChatClient ChatClient { get; }
+  public IChatClient JudgeClient { get; }
 
-  public void Dispose() => ChatClient.Dispose();
+  public void Dispose()
+  {
+    ChatClient.Dispose();
+    JudgeClient.Dispose();
+  }
 }

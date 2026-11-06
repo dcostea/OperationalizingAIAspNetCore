@@ -1,0 +1,46 @@
+trigger:
+- main
+
+pr:
+- '*'
+
+parameters:
+- name: runPaidEvaluations
+  displayName: Run paid OpenAI evaluations
+  type: boolean
+  default: false
+
+- name: evaluator
+  displayName: Generated-answer evaluation
+  type: string
+  default: Answer_IsGroundedAndComplete
+  values:
+  - Answer_IsGroundedAndComplete
+  - Answer_FollowsRefundPolicy
+  - Answer_IsCoherent
+  - Answer_IsRelevant
+
+pool:
+  vmImage: windows-latest
+
+steps:
+- task: UseDotNet@2
+  displayName: Install .NET 10 SDK
+  inputs:
+    packageType: sdk
+    version: 10.0.x
+
+- pwsh: |
+    dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-class "Evaluations.NlpEvaluationTests" --zero-tests-policy strict
+    exit $LASTEXITCODE
+  displayName: Run offline evaluations
+
+- pwsh: |
+    dotnet test --project .\Evaluations\Evaluations.csproj --configuration Release --filter-method "*.$($env:EVALUATOR)" --zero-tests-policy strict
+    exit $LASTEXITCODE
+  displayName: Run selected paid OpenAI evaluations
+  condition: and(succeeded(), eq(variables['Build.Reason'], 'Manual'), ${{ eq(parameters.runPaidEvaluations, true) }})
+  env:
+    OpenAI__ApiKey: $(OPENAI_API_KEY)
+    OpenAI__JudgeModelId: $(OPENAI_MODEL_ID)
+    EVALUATOR: ${{ parameters.evaluator }}
