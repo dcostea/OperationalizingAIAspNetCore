@@ -12,6 +12,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
+// Fake chat client
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -30,6 +31,9 @@ builder.Services.AddSingleton(serviceProvider =>
 // Hybrid approach: MEAI chat-client middleware composition, Polly strategies inside.
 // ResiliencyOptions is only needed here, so it is read directly from configuration
 // instead of being registered as its own DI singleton.
+
+// Add a typed IChatClient that resolves to the singleton FakeChatClient,
+// but with a timeout strategy applied.
 builder.Services.AddChatClient(services =>
 {
   FakeChatClient innerChatClient = services.GetRequiredService<FakeChatClient>();

@@ -8,24 +8,25 @@ using System.ClientModel;
 namespace ResiliencyMiddleware;
 
 /// <summary>
-/// The pipeline is built ONCE when UseCircuitBreaker is called and captured by the
-/// middleware closure. That single instance is what holds the breaker state
-/// (Closed → Open → Half-Open) across requests — rebuilding the pipeline per call
-/// would reset the circuit every time.
-///
-/// While the circuit is OPEN the pipeline throws <see cref="BrokenCircuitException"/>
-/// without invoking the inner client (fail-fast).
+/// Provides an extension method for adding a circuit-breaker policy to a chat client pipeline.
 /// </summary>
+/// <remarks>The policy handles transient client errors and rejected timeouts for non-streaming responses. When
+/// the circuit is open, provider calls are paused and a <see cref="BrokenCircuitException"/> is thrown.</remarks>
 public static class CircuitBreakerExtensions
 {
   /// <summary>
-  /// Fails fast when the provider is unhealthy: opens the circuit for
-  /// <paramref name="breakDuration"/> when at least <paramref name="failureRatio"/> of the
-  /// calls within <paramref name="samplingDuration"/> failed (with a minimum of
-  /// <paramref name="minimumThroughput"/> executions observed before the ratio is evaluated).
-  /// Transient <see cref="ClientResultException"/> and <see cref="TimeoutRejectedException"/>
-  /// count toward the failure ratio.
+  /// Adds a circuit-breaker policy to the chat client pipeline.
   /// </summary>
+  /// <remarks>The policy handles transient client errors and rejected timeouts. Streaming responses are not
+  /// wrapped by this policy.</remarks>
+  /// <param name="builder">The chat client builder to configure.</param>
+  /// <param name="failureRatio">The failure ratio that opens the circuit.</param>
+  /// <param name="samplingDuration">The duration of the failure sampling window.</param>
+  /// <param name="minimumThroughput">The minimum number of calls in the sampling window before the failure ratio is evaluated.</param>
+  /// <param name="breakDuration">The duration the circuit remains open before a health probe is allowed.</param>
+  /// <param name="logger">The optional logger for circuit state changes and rejected calls.</param>
+  /// <returns>The chat client builder with the circuit-breaker policy added.</returns>
+  /// <exception cref="BrokenCircuitException">The circuit is open and provider calls are paused.</exception>
   public static ChatClientBuilder UseCircuitBreaker(
     this ChatClientBuilder builder,
     double failureRatio,

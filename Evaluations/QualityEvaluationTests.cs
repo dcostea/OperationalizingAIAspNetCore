@@ -8,46 +8,15 @@ namespace Evaluations;
 public sealed class QualityEvaluationTests(QualityChatClientFixture fixture)
   : IClassFixture<QualityChatClientFixture>
 {
-  private const string Question = """
-    When can I request a refund?
-    What proof do I need?
-    How will I receive the money?
-    """;
-  private const string LateRequestQuestion = """
-    I bought an item 31 days ago. Can I get a refund?
-    What proof is needed, and how would it be paid?
-    """;
-  private const string RefundPolicy = """
-    Refund requests must be made within 30 calendar days of purchase.
-    Proof of purchase is required.
-    Refunds go to the original payment method.
-    """;
-  private const string ReferenceRefundAnswer = """
-    Request a refund within 30 calendar days of purchase.
-    Provide proof of purchase.
-    The refund goes to your original payment method.
-    """;
-
   [Theory]
-  [InlineData(Question, RefundPolicy)]
-  [InlineData(LateRequestQuestion, RefundPolicy)]
-  public async Task Answer_IsCoherent(string question, string refundPolicy)
+  [InlineData("Rehearsal reveals unclear points. Revising them improves clarity.", true)]
+  [InlineData("Rehearsal helps timing. The chairs are blue. Therefore, add more slides.", false)]
+  public async Task Coherence_JudgesInternalStructure(string answer, bool success)
   {
     // Arrange
-    ChatMessage[] messages =
-    [
-      new(ChatRole.System, "Answer using only the supplied refund policy."),
-      new(ChatRole.User, $"""
-        Policy:
-        {refundPolicy}
-
-        Question:
-        {question}
-        """)
-    ];
-
-    ChatResponse response = await fixture.ChatClient
-      .GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
+    ChatMessage[] messages = [new(ChatRole.User, 
+      "How does rehearsing a conference talk improve delivery?")];
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
 
     CoherenceEvaluator evaluator = new();
 
@@ -61,127 +30,60 @@ public sealed class QualityEvaluationTests(QualityChatClientFixture fixture)
     // Assert
     NumericMetric metric = result.Get<NumericMetric>(CoherenceEvaluator.CoherenceMetricName);
 
-    // Require a passing interpretation and a rating of at least Good.
     Assert.NotNull(metric.Interpretation);
-    Assert.False(metric.Interpretation.Failed);
-    Assert.True(metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.NotEqual(success, metric.Interpretation.Failed);
+    Assert.Equal(success, metric.Interpretation.Rating >= EvaluationRating.Good);
   }
 
   [Theory]
-  [InlineData(Question, RefundPolicy)]
-  [InlineData(LateRequestQuestion, RefundPolicy)]
-  public async Task Answer_IsRelevant(string question, string refundPolicy)
+  [InlineData("The token budgeting session starts at 11:00 in Room B.", true)]
+  [InlineData("The token budgeting session starts at 09:00 in Room A.", false)]
+  public async Task Groundedness_JudgesAgainstReference(string answer, bool success)
   {
     // Arrange
-    ChatMessage[] messages =
-    [
-      new(ChatRole.System, "Answer using only the supplied refund policy."),
-      new(ChatRole.User, $"""
-        Policy:
-        {refundPolicy}
+    ChatMessage[] messages = [new(ChatRole.User, "When and where is the token budgeting session?")];
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
 
-        Question:
-        {question}
-        """)
-    ];
-
-    ChatResponse response = await fixture.ChatClient
-      .GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
-
-    RelevanceEvaluator evaluator = new();
+    GroundednessEvaluator evaluator = new();
 
     // Act
-    EvaluationResult result = await evaluator.EvaluateAsync(
-      messages,
-      response,
-      new ChatConfiguration(fixture.JudgeClient),
-      cancellationToken: TestContext.Current.CancellationToken);
-
-    // Assert
-    NumericMetric metric = result.Get<NumericMetric>(RelevanceEvaluator.RelevanceMetricName);
-
-    // Require a passing interpretation and a rating of at least Good.
-    Assert.NotNull(metric.Interpretation);
-    Assert.False(metric.Interpretation.Failed);
-    Assert.True(metric.Interpretation.Rating >= EvaluationRating.Good);
-  }
-
-  [Theory]
-  [InlineData(Question, RefundPolicy, ReferenceRefundAnswer)]
-  [InlineData(LateRequestQuestion, RefundPolicy, ReferenceRefundAnswer)]
-  public async Task Answer_IsGroundedAndComplete(
-    string question, string refundPolicy, string referenceRefundAnswer)
-  {
-    // Arrange
-    ChatMessage[] messages =
-    [
-      new(ChatRole.System, "Answer using only the supplied refund policy."),
-      new(ChatRole.User, $"""
-        Policy:
-        {refundPolicy}
-
-        Question:
-        {question}
-        """)
-    ];
-
-    ChatResponse response = await fixture.ChatClient
-      .GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
-
-    CompositeEvaluator evaluator = new(
-      new GroundednessEvaluator(), new CompletenessEvaluator());
-
-    // Act
-    // Ask JudgeClient to evaluate response groundedness and completeness.
-    // Groundedness uses refundPolicy.
-    // Completeness uses referenceRefundAnswer.
     EvaluationResult result = await evaluator.EvaluateAsync(
       messages,
       response,
       new ChatConfiguration(fixture.JudgeClient),
       [
-        new GroundednessEvaluatorContext(refundPolicy),
-        new CompletenessEvaluatorContext(referenceRefundAnswer)
+        new GroundednessEvaluatorContext("""
+          AI Operations Summit agenda:
+          09:00 - Opening keynote, Main Hall.
+          11:00 - Token budgeting, Room B.
+          14:00 - AI observability workshop, Room C.
+          """)
       ],
       cancellationToken: TestContext.Current.CancellationToken);
 
     // Assert
-    NumericMetric groundedness = result
-      .Get<NumericMetric>(GroundednessEvaluator.GroundednessMetricName);
-    NumericMetric completeness = result
-      .Get<NumericMetric>(CompletenessEvaluator.CompletenessMetricName);
+    NumericMetric metric = result.Get<NumericMetric>(GroundednessEvaluator.GroundednessMetricName);
 
-    // Require a passing interpretation and a rating of at least Good for both metrics.
-    Assert.NotNull(groundedness.Interpretation);
-    Assert.False(groundedness.Interpretation.Failed);
-    Assert.True(groundedness.Interpretation.Rating >= EvaluationRating.Good);
-    Assert.NotNull(completeness.Interpretation);
-    Assert.False(completeness.Interpretation.Failed);
-    Assert.True(completeness.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.NotNull(metric.Interpretation);
+    Assert.NotEqual(success, metric.Interpretation.Failed);
+    Assert.Equal(success, metric.Interpretation.Rating >= EvaluationRating.Good);
   }
 
   [Theory]
-  [InlineData(Question, RefundPolicy)]
-  [InlineData(LateRequestQuestion, RefundPolicy)]
-  public async Task Answer_FollowsRefundPolicy(string question, string refundPolicy)
+  [InlineData("Bring a laptop, charger, and your API key so you can complete the labs.", true, true)]
+  [InlineData("Needs you does a laptop, charger, and your API key for labs.", true, false)]
+  [InlineData("The keynote explores AI trends, while the panel discusses impact.", false, true)]
+  [InlineData("AI trends, the keynote explore. Their impact, the panel discuss.", false, false)]
+  public async Task Composite_RequiresRelevanceAndFluency(
+    string answer,
+    bool relevanceSuccess,
+    bool fluencySuccess)
   {
     // Arrange
-    ChatMessage[] messages =
-    [
-      new(ChatRole.System, "Answer using only the supplied refund policy."),
-      new(ChatRole.User, $"""
-        Policy:
-        {refundPolicy}
+    ChatMessage[] messages = [new(ChatRole.User, "What should I bring to an AI workshop?")];
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
 
-        Question:
-        {question}
-        """)
-    ];
-
-    ChatResponse response = await fixture.ChatClient
-      .GetResponseAsync(messages, cancellationToken: TestContext.Current.CancellationToken);
-
-    RefundPolicyEvaluator evaluator = new();
+    CompositeEvaluator evaluator = new(new RelevanceEvaluator(), new FluencyEvaluator());
 
     // Act
     EvaluationResult result = await evaluator.EvaluateAsync(
@@ -191,11 +93,42 @@ public sealed class QualityEvaluationTests(QualityChatClientFixture fixture)
       cancellationToken: TestContext.Current.CancellationToken);
 
     // Assert
-    NumericMetric metric = result.Get<NumericMetric>(RefundPolicyEvaluator.MetricName);
+    NumericMetric relevance = result.Get<NumericMetric>(RelevanceEvaluator.RelevanceMetricName);
 
-    // Require a passing interpretation and a rating of at least Good.
+    Assert.NotNull(relevance.Interpretation);
+    Assert.NotEqual(relevanceSuccess, relevance.Interpretation.Failed);
+    Assert.Equal(relevanceSuccess, relevance.Interpretation.Rating >= EvaluationRating.Good);
+
+    NumericMetric fluency = result.Get<NumericMetric>(FluencyEvaluator.FluencyMetricName);
+
+    Assert.NotNull(fluency.Interpretation);
+    Assert.NotEqual(fluencySuccess, fluency.Interpretation.Failed);
+    Assert.Equal(fluencySuccess, fluency.Interpretation.Rating >= EvaluationRating.Good);
+  }
+
+  [Theory]
+  [InlineData("A Standard pass does not cover workshops. You need a Workshop pass.", true)]
+  [InlineData("Your Standard pass covers workshops. No other pass is needed.", false)]
+  public async Task ConferencePass_JudgesEligibilityAnswer(string answer, bool success)
+  {
+    // Arrange
+    ChatMessage[] messages = [new(ChatRole.User, "Can I attend a workshop with a Standard pass?")];
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
+
+    ConferencePassEvaluator evaluator = new();
+
+    // Act
+    EvaluationResult result = await evaluator.EvaluateAsync(
+      messages,
+      response,
+      new ChatConfiguration(fixture.JudgeClient),
+      cancellationToken: TestContext.Current.CancellationToken);
+
+    // Assert
+    NumericMetric metric = result.Get<NumericMetric>(ConferencePassEvaluator.MetricName);
+
     Assert.NotNull(metric.Interpretation);
-    Assert.False(metric.Interpretation.Failed);
-    Assert.True(metric.Interpretation.Rating >= EvaluationRating.Good);
+    Assert.NotEqual(success, metric.Interpretation.Failed);
+    Assert.Equal(success, metric.Interpretation.Rating >= EvaluationRating.Good);
   }
 }

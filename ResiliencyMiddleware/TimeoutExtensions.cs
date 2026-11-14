@@ -12,14 +12,15 @@ namespace ResiliencyMiddleware;
 public static class TimeoutExtensions
 {
   /// <summary>
-  /// Bounds each individual primary-provider call to <paramref name="timeout"/> using
-  /// Polly's timeout strategy. When the timeout fires, the pipeline throws
-  /// <see cref="TimeoutRejectedException"/>, which downstream resilience middleware
-  /// (retry, circuit breaker, fallback) can distinguish from caller-initiated
-  /// cancellation, which continues to surface as <see cref="OperationCanceledException"/>.
-  /// Polly makes that distinction natively — no manual CancellationTokenSource plumbing.
-  /// Streaming calls are batch-backed and do not yield updates until the full response completes.
+  /// Adds a timeout policy to chat response calls.
   /// </summary>
+  /// <remarks>The timeout policy applies to non-streaming response calls.</remarks>
+  /// <param name="builder">The chat client builder to configure.</param>
+  /// <param name="timeout">The maximum duration allowed for a provider response attempt.</param>
+  /// <param name="logger">The optional logger used to record timeout warnings.</param>
+  /// <returns>The chat client builder with the timeout policy configured.</returns>
+  /// <exception cref="TimeoutRejectedException">The provider response attempt exceeds the specified timeout.</exception>
+
   public static ChatClientBuilder UseTimeout(
     this ChatClientBuilder builder, 
     TimeSpan timeout, 

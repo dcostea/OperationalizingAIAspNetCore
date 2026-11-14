@@ -18,14 +18,12 @@ builder.Services.AddChatClient(services =>
   return client.GetResponsesClient().AsIChatClient(configuration["OpenAI:ModelId"]!);
 });
 
-builder.Services.AddOpenApi();
 WebApplication app = builder.Build();
 
 // In-memory store for polling responses
 ConcurrentDictionary<string, PollingResponse> responses = new();
 
 app.MapScalarApiReference();
-app.MapOpenApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 

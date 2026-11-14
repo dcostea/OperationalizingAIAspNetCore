@@ -11,6 +11,8 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
+// Add a primary FakeChatClient singleton for the primary model,
+// which will be used for the main chat requests.
 builder.Services.AddKeyedSingleton("PRIMARY", (services, _) =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
@@ -24,6 +26,8 @@ builder.Services.AddKeyedSingleton("PRIMARY", (services, _) =>
   return primaryClient;
 });
 
+// Add a secondary FakeChatClient singleton for the secondary model,
+// which will be used as a fallback when the primary model fails.
 builder.Services.AddKeyedSingleton("SECONDARY", (services, _) =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();

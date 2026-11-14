@@ -7,20 +7,14 @@ namespace Evaluations;
 
 public sealed class NlpEvaluationTests
 {
-  private const string Question = "What is the refund policy?";
-  private const string AnswerExpected = "refunds are available within thirty days after purchase";
-  private const string AnswerPartial = "refunds are available within thirty days";
-  private const string AnswerUnrelated = "blue birds sing above green trees";
-  private const string AnswerNegated = "refunds are not available within thirty days after purchase";
-
   [Theory]
-  [InlineData(AnswerExpected, 1)]
-  [InlineData(AnswerPartial, 0.8571428571428571)]
-  [InlineData(AnswerUnrelated, 0)]
+  [InlineData("token budgeting starts at eleven in room b", 1)]
+  [InlineData("token budgeting starts at eleven", 0.7692307692307693)]
+  [InlineData("the keynote opens the conference", 0)]
   public async Task F1Evaluator_MeasuresTokenOverlap(string answer, double expected)
   {
     // Arrange
-    ChatMessage[] messages = [new(ChatRole.User, Question)];
+    ChatMessage[] messages = [new(ChatRole.User, "When and where is the token budgeting session?")];
     ChatResponse response = new(new ChatMessage(ChatRole.Assistant, answer));
 
     F1Evaluator evaluator = new();
@@ -29,7 +23,7 @@ public sealed class NlpEvaluationTests
     EvaluationResult result = await evaluator.EvaluateAsync(
       messages,
       response,
-      additionalContext: [new F1EvaluatorContext(AnswerExpected)],
+      additionalContext: [new F1EvaluatorContext("token budgeting starts at eleven in room b")],
       cancellationToken: TestContext.Current.CancellationToken);
 
     // Assert
@@ -38,6 +32,7 @@ public sealed class NlpEvaluationTests
     // Reject evaluation errors before checking token overlap.
     Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error));
     Assert.NotNull(metric.Value);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 0.0, 1.0);
     Assert.NotNull(metric.Interpretation);
 
     // Compare the overlap score to six decimal places, not the answer's factual correctness.
@@ -45,11 +40,11 @@ public sealed class NlpEvaluationTests
   }
 
   [Fact]
-  public async Task F1Evaluator_ReturnsHighOverlapForNegatedAnswer()
+  public async Task F1Evaluator_ReturnsHighOverlapForIncorrectTime()
   {
     // Arrange
-    ChatMessage[] messages = [new(ChatRole.User, Question)];
-    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, AnswerNegated));
+    ChatMessage[] messages = [new(ChatRole.User, "When and where is the token budgeting session?")];
+    ChatResponse response = new(new ChatMessage(ChatRole.Assistant, "token budgeting starts at ten in room b"));
 
     F1Evaluator evaluator = new();
 
@@ -57,7 +52,7 @@ public sealed class NlpEvaluationTests
     EvaluationResult result = await evaluator.EvaluateAsync(
       messages,
       response,
-      additionalContext: [new F1EvaluatorContext(AnswerExpected)],
+      additionalContext: [new F1EvaluatorContext("token budgeting starts at eleven in room b")],
       cancellationToken: TestContext.Current.CancellationToken);
 
     // Assert
@@ -66,9 +61,10 @@ public sealed class NlpEvaluationTests
     // Reject evaluation errors before checking token overlap.
     Assert.False(result.ContainsDiagnostics(diagnostic => diagnostic.Severity == EvaluationDiagnosticSeverity.Error));
     Assert.NotNull(metric.Value);
+    Assert.InRange(Assert.IsType<double>(metric.Value), 0.0, 1.0);
     Assert.NotNull(metric.Interpretation);
 
-    // Negating the policy still scores above 0.8: high overlap does not establish factual correctness.
+    // Changing the time still scores above 0.8: overlap does not establish factual correctness.
     Assert.True(metric.Value > 0.8, $"Actual F1 score: {metric.Value}");
   }
 }

@@ -20,12 +20,6 @@ namespace ResiliencyMiddleware;
 ///   Tier 1 — cached last-known-good:       same model, not real-time
 ///   Tier 2 — secondary (downgraded) model: real-time, lower capability
 ///   Tier 3 — static degraded message:      minimal, but never an error
-///
-/// Because FallbackAction is configured once at pipeline-build time, the per-call
-/// messages/options travel through ResilienceContext.Properties. The cache is written
-/// inside the execute callback: only genuine primary successes flow through it
-/// (fallback results are produced by FallbackAction outside the callback), so no
-/// marker is needed to avoid caching degraded responses.
 /// </summary>
 public static class FallbackExtensions
 {

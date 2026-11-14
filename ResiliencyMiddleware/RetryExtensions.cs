@@ -14,13 +14,15 @@ namespace ResiliencyMiddleware;
 public static class RetryExtensions
 {
   /// <summary>
-  /// Retries transient faults with exponential back-off, up to
-  /// <paramref name="maxRetryAttempts"/> times. Handles transient
-  /// <see cref="ClientResultException"/> from the provider and
-  /// <see cref="TimeoutRejectedException"/> thrown by the inner UseTimeout layer,
-  /// so every retried attempt stays individually time-boxed.
-  /// Streaming calls are batch-backed and do not yield updates until the full response completes.
+  /// Adds exponential retry handling for transient provider errors and rejected timeouts.
   /// </summary>
+  /// <remarks>Retries apply to non-streaming responses. Streaming responses are not configured by this
+  /// method.</remarks>
+  /// <param name="builder">The chat client builder to configure.</param>
+  /// <param name="maxRetryAttempts">The maximum number of retry attempts.</param>
+  /// <param name="retryBaseDelay">The base delay between retry attempts.</param>
+  /// <param name="logger">The logger used to record retry attempts and exhausted retries, or <c>null</c> to disable logging.</param>
+  /// <returns>The chat client builder with retry handling configured.</returns>
   public static ChatClientBuilder UseRetry(
     this ChatClientBuilder builder, 
     int maxRetryAttempts, 

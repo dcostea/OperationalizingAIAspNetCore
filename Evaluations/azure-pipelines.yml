@@ -11,14 +11,14 @@ parameters:
   default: false
 
 - name: evaluator
-  displayName: Generated-answer evaluation
+  displayName: Predefined-answer evaluation
   type: string
-  default: Answer_IsGroundedAndComplete
+  default: Composite_RequiresRelevanceAndFluency
   values:
-  - Answer_IsGroundedAndComplete
-  - Answer_FollowsRefundPolicy
-  - Answer_IsCoherent
-  - Answer_IsRelevant
+  - Coherence_JudgesInternalStructure
+  - Groundedness_JudgesAgainstReference
+  - Composite_RequiresRelevanceAndFluency
+  - ConferencePass_JudgesEligibilityAnswer
 
 pool:
   vmImage: windows-latest

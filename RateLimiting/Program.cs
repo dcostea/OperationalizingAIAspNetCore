@@ -12,6 +12,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
+// Fake chat client
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -25,6 +26,7 @@ builder.Services.AddSingleton(serviceProvider =>
   return client;
 });
 
+// Add a typed IChatClient that resolves to the singleton FakeChatClient.
 builder.Services.AddChatClient(services =>
 {
   return services.GetRequiredService<FakeChatClient>();

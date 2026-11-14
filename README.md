@@ -1,141 +1,222 @@
 # Operationalizing AI-powered ASP.NET Core 10 Web APIs
 
-Teaching samples for the Pluralsight course **Operationalizing AI-powered ASP.NET Core 10 Web APIs**. The projects progress from an unprotected AI endpoint through resilience, cost control, streaming, security, provider abstraction, and observability.
+Teaching samples for the Pluralsight course **Operationalizing AI-powered ASP.NET Core 10 Web APIs**. This is the single setup guide for the solution: credentials, local models, Scalar, browser demonstrations, and evaluation settings.
 
-## Prerequisites
+## Prerequisites and build
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- PowerShell 7 for the included `.ps1` demonstrations
-- A trusted ASP.NET Core development certificate for HTTPS samples: `dotnet dev-certs https --trust`
-- Provider-specific prerequisites only for the real-provider samples described below
+- Install a [.NET SDK](https://dotnet.microsoft.com/download/dotnet) that supports the checked-in projects. The current projects target **`net11.0`**, despite the course title referring to ASP.NET Core 10.
+- For HTTPS profiles, trust the development certificate with `dotnet dev-certs https --trust`. The tables below use HTTP for local demonstrations.
+- Install provider/model prerequisites only for the samples you intend to run.
 
-## Build and test
-
-Run these commands from the repository root:
+Run commands from the solution root:
 
 ```powershell
-dotnet restore OperationalizingAIAspNetCore.slnx
-dotnet build OperationalizingAIAspNetCore.slnx --no-restore
-dotnet test --project .\SharedBehavior.Tests\SharedBehavior.Tests.csproj --no-build
-dotnet test --project .\Evaluations\Evaluations.csproj --no-build --filter-class "Evaluations.NlpEvaluationTests"
+dotnet restore .\OperationalizingAIAspNetCore.slnx
+dotnet build .\OperationalizingAIAspNetCore.slnx --no-restore
+dotnet run --project .\NoResiliency\NoResiliency.csproj
 ```
 
-Use `--project` with `--filter-class` or `--filter-method`, not the older VSTest command syntax.
+Keep the API terminal open and use the URL printed at startup. `dotnet run` does not open a browser automatically. Stop the process with Ctrl+C. Non-secret demonstration settings live in each project's `appsettings.json`; restart after changing startup configuration.
 
-Run an individual sample with its project path, for example:
+## API keys and model settings
+
+The real-provider samples share one `UserSecretsId`: configuring the following settings once through `WebApiBasic` also configures the other projects using that store.
 
 ```powershell
-dotnet run --project NoResiliency/NoResiliency.csproj
+dotnet user-secrets set "OpenAI:ApiKey" "<api-key>" --project .\WebApiBasic
+dotnet user-secrets set "OpenAI:ModelId" "<chat-model-id>" --project .\WebApiBasic
+dotnet user-secrets set "OpenAI:EmbeddingModelId" "<embedding-model-id>" --project .\WebApiBasic
+dotnet user-secrets set "OpenAI:JudgeModelId" "<judge-model-id>" --project .\WebApiBasic
 ```
 
-Each runnable project's README contains its endpoints, launch port, configuration, and demonstration commands.
-
-## Credentials and deterministic samples
-
-Never commit API keys, model credentials, populated `appsettings.*.json` secrets, or local model artifacts. Store development credentials with [.NET user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets), targeting the project that consumes them:
-
-```powershell
-dotnet user-secrets set "OpenAI:ApiKey" "<api-key>" --project WebApiBasic/WebApiBasic.csproj
-dotnet user-secrets set "OpenAI:ModelId" "<model-id>" --project WebApiBasic/WebApiBasic.csproj
-```
-
-User secrets keep values out of the repository but are not an encrypted production secret store. Use an approved managed secret store and workload identity in deployed environments. Avoid putting credentials in command history, logs, screenshots, request payloads, or telemetry.
-
-Projects marked **Fake** need no provider credentials and generally use the shared `FakeChatClient`. These make output, failures, and timing repeatable for teaching and tests. **Real** projects call an external or local model and can incur cost; their latency, output, quotas, and errors are not deterministic. **Mixed** projects deliberately combine real embeddings with fake chat. **Configurable** projects select among local and hosted providers at startup.
-
-## Course project map
-
-### Module 1 — Operational foundations and resilient endpoints
-
-| Clip | Project | Provider | Focus |
-| --- | --- | --- | --- |
-| 1 | [NoResiliency](NoResiliency/README.md) | Fake | Reproducible unprotected endpoint and provider failures |
-| 1 | [WebApiBasic](WebApiBasic/README.md) | Real OpenAI | Provider-neutral `IChatClient` endpoint with no resilience middleware |
-| 2 | [ResiliencyTimeout](ResiliencyTimeout/README.md) | Fake | Per-attempt timeout and caller-cancellation distinction |
-| 2 | [ResiliencyTimeoutRetry](ResiliencyTimeoutRetry/README.md) | Fake | Bounded retry around per-attempt timeout |
-| 2 | [ResiliencyTimeoutRetryCircuitBreaker](ResiliencyTimeoutRetryCircuitBreaker/README.md) | Fake | Shared circuit state and fail-fast behavior |
-| 3 | [ResiliencyTimeoutRetryCircuitBreakerFallback](ResiliencyTimeoutRetryCircuitBreakerFallback/README.md) | Fake | Cached, secondary-provider, and static fallback tiers |
-
-The deterministic recording sequence is in [MODULE01-RECORDING.md](MODULE01-RECORDING.md).
-
-### Module 2 — Cost and context control
-
-| Clip | Project | Provider | Focus |
-| --- | --- | --- | --- |
-| 1 | [RateLimiting](RateLimiting/README.md) | Fake | Reject excess requests before provider work begins |
-| 2 | [TokenBudgetControl](TokenBudgetControl/README.md) | Fake | Estimated input/output token admission before provider work |
-| 3 | [ResponseCache](ResponseCache/README.md) | Real OpenAI | Built-in response reuse that skips repeated provider calls |
-| 3 | [PromptCache](PromptCache/README.md) | Real OpenAI | Provider-side shared-prefix reuse observed through cached input tokens |
-| 4 | [ChatContextReduction](ChatContextReduction/README.md) | Real OpenAI | Compare full, trimmed, and summarized input using one shared demo history per mode |
-| 5 | [RAG Context Control](RagContextControl/README.md) | Real OpenAI | Bound retrieved external context with top-K and similarity thresholds |
-
-The Module 2 RAG sample is in `RagContextControl`, with project file `RagContextControl\RagContextControl.csproj` and assembly identity `RagContextControl`.
-
-### Module 3 — Streaming, background responses, guardrails, and provider-neutral clients
-
-| Clip | Project | Provider | Focus |
-| --- | --- | --- | --- |
-| 1 | [ResponseStreaming](ResponseStreaming/README.md) | Fake + opt-in OpenAI | Direct incremental SSE delivery, without an application queue |
-| 3 | [ResponseStreamingBackpressureCancellation](ResponseStreamingBackpressureCancellation/README.md) | Fake + opt-in OpenAI | Add a bounded channel, demonstrate producer waits, then cancel and confirm cleanup |
-| 4 | [BackgroundResponsePolling](BackgroundResponsePolling/README.md) | OpenAI | Submit once; poll the returned Location until completion |
-| 4 | [BackgroundResponseStreaming](BackgroundResponseStreaming/README.md) | OpenAI | Stream, stop listening, and resume from a retained checkpoint |
-| 5 | [Guardrails](Guardrails/README.md) | OpenAI | Configure input masking, output masking, and tool authorization |
-| 5 | [StructuredOutput](StructuredOutput/README.md) | OpenAI | Two schema sources: a C# type or an explicit JSON schema, reinforced by a common prompt template |
-| 6 | [ProviderFallback](ProviderFallback/README.md) | OpenAI → Ollama → ONNX | Portable text calls across internet, LAN service, and in-process inference; Scalar outage scenarios |
-
-**Clip numbers 1, 3, 4, 5, and 6 are retained for course-material compatibility.** There is no separate Clip 2 project. The two request-streaming projects form the progression: direct delivery first, then bounded delivery and explicit cancellation. Clip 4 has two separate projects because polling and resumable streaming teach different delivery flows for provider-owned work.
-
-Record the four webpages **beside their console logs**. The pages show delivery and client actions; numbered logs prove producer waits, cancellation cleanup, and background state transitions. Each project owns compact HTML/Bootstrap/vanilla JavaScript with only its lesson's controls. Keep internal panel scrolling for half-screen recording; no shared frontend framework, settings endpoint, or live telemetry endpoint is needed.
-
-| Clip / sample | Run from the repository root | Webpage | Controls |
-| --- | --- | --- | --- |
-| 1 / Streaming | `dotnet run --project .\ResponseStreaming --launch-profile http` | `http://localhost:5098` | Provider, Start |
-| 3 / Backpressure + cancellation | `dotnet run --project .\ResponseStreamingBackpressureCancellation --launch-profile http` | `http://localhost:5106` | Provider, Start, slow consumer, Cancel |
-| 4 / Background polling | `dotnet run --project .\BackgroundResponsePolling --launch-profile http` | `http://localhost:5099` | Submit, Stop/Resume polling |
-| 4 / Background streaming | `dotnet run --project .\BackgroundResponseStreaming --launch-profile http` | `http://localhost:5100` | Submit, Stop listening/Resume stream |
-
-The two request-streaming pages keep both **Fake/OpenAI dropdown** options, initially selecting Fake, and send the required provider with each request. The two background-response pages use their single registered OpenAI Responses client and therefore have no provider control or provider parameter. Configure OpenAI before submitting background work. Scalar remains at `/scalar/v1` for inspection. Native EventSource cannot expose a failed HTTP response body; use its error hint, console logs, or Scalar when diagnosing a stream that cannot connect.
-
-**Cancel is not background Stop/Resume.** Clip 3 closes the request, preserves partial text, and confirms producer cleanup. Clip 4 stops polling/listening without cancelling provider-owned OpenAI work. Polling demonstrates `POST → 202 Accepted → GET status → Completed`; background streaming demonstrates an SSE Location, a saved snapshot, and resumed deltas. Completed job state is released without a browser acknowledgement: if the final response is lost, a later request can receive 404. These are single-page, process-local demonstrations, not durable delivery guarantees.
-
-**The Clip 5 guardrails recording uses one configurable endpoint.** `Guardrails` uses Scalar at `http://localhost:49341/scalar/v1` to enable input masking, output masking, and `.org` tool authorization independently. The sample demonstrates narrow application guardrails, not prompt-injection defense or complete PII protection; its one-field JSON envelope is transport only.
-
-`StructuredOutput` uses Scalar at `http://localhost:5107/scalar/v1` for one small output shape: `category` and `summary`. `/generic_type` uses `GetResponseAsync<StructuredResult>`, which generates the schema from the C# type by default. `/json_schema` supplies an explicit schema through `ChatOptions.ResponseFormat` and non-generic `GetResponseAsync`, without a C# response type. Both reinforce their schema with the same JSON prompt template. OpenAI is the only shipped provider; deterministic substitutes exist only in tests. No custom validation middleware, JSON-mode comparison, confidence score, tools, or scenario matrix is taught. A matching structure is not proof of factual correctness.
-
-**Clip 6 uses Scalar** at `http://localhost:5262/scalar/v1`. Explain provider registration before the three-stage chain: OpenAI over the internet, Ollama on the local network, then ONNX Runtime GenAI in process. Simulated outage scenarios skip stages, but the answering stage runs a real model. `IChatClient` makes the contract portable, not the providers' capabilities or output identical.
-
-### Module 4 — Observability, evaluations, and production capacity
-
-| Clip | Project | Provider | Focus |
-| --- | --- | --- | --- |
-| 1 | [Observability](Observability/README.md) | Fake | Standard MEAI GenAI spans and metrics plus one custom truncation decision metric |
-| 2 | [Evaluations](Evaluations/README.md) | Offline + opt-in OpenAI | Generated-answer quality gates and offline F1 examples |
-| 3 | [CapacityTesting](CapacityTesting/README.md) | Fake only (shared, unkeyed IChatClient) | Retained single-run 60-request results for visual comparison, independent 1–3 concurrency permits per API, and one-versus-three real API processes; optional PowerShell for repeated target checks |
-
-### Shared and test projects
-
-| Project | Purpose |
+| Setting | Used by |
 | --- | --- |
-| `ChatDomain` | Shared chat request/response contracts used by focused samples |
-| `FakeChatClientTool` | Deterministic `IChatClient`, failure scenarios, and provider-call statistics |
-| `ResiliencyMiddleware` | Reusable timeout, retry, circuit-breaker, fallback, caching, rate-limit, budget, and accounting middleware |
-| `SharedBehavior.Tests` | Cross-project xUnit behavior tests, including middleware guardrails and observability coverage |
-| `Evaluations` | Offline NLP tests and opt-in OpenAI generation and quality judgments |
+| `OpenAI:ApiKey` | All OpenAI calls, including embeddings and evaluation judges |
+| `OpenAI:ModelId` | `WebApiBasic`, `ResponseCache`, `PromptCache`, `ChatContextReduction`, `RagContextControl`, the two request-streaming samples when OpenAI is selected, both background-response samples, `Guardrails`, `StructuredOutput`, and the internet stage of `ProviderFallback` |
+| `OpenAI:EmbeddingModelId` | `RagContextControl` |
+| `OpenAI:JudgeModelId` | `Evaluations`; its current quality tests judge predefined answers rather than generating them |
 
-## Experimental APIs
+Set only the values needed for your chosen sample. Select a model supporting the feature being demonstrated: tool calls for `Guardrails`, native JSON-schema output for `StructuredOutput`, and Responses API background support for the background samples. Prompt-cache eligibility depends on the provider and model.
 
-Some samples intentionally exercise APIs that are experimental or prerelease in their referenced package versions:
+Environment variables override user secrets. Equivalent names are `OpenAI__ApiKey`, `OpenAI__ModelId`, `OpenAI__EmbeddingModelId`, and `OpenAI__JudgeModelId`. Set them in the process launching the API or tests. Avoid leaving unintended overrides active between demonstrations.
 
-- [ChatContextReduction](ChatContextReduction/README.md) uses experimental Microsoft.Extensions.AI chat reducers (`MEAI001`).
-- [BackgroundResponsePolling](BackgroundResponsePolling/README.md) and [BackgroundResponseStreaming](BackgroundResponseStreaming/README.md) use the experimental OpenAI Responses client (`OPENAI001`) behind `IChatClient`.
-- [Observability](Observability/README.md) follows evolving GenAI OpenTelemetry semantic conventions.
+**Changing a shared setting affects every sample using that store.** Never commit populated secrets files or show credentials in logs, screenshots, requests, or recordings. User secrets keep values out of the repository but are not an encrypted production secret store. Use an approved secret store and restricted access for deployment.
 
-Treat these samples as focused demonstrations, review package release notes before production use, and revalidate behavior when package versions change.
+Fake-only samples need no API keys. Real model calls, embeddings, summarization, and evaluation judgments can incur cost; output and timing can vary.
 
-## Additional links
+## Scalar samples
 
-- [.NET 10 documentation](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-10/overview)
-- [ASP.NET Core fundamentals](https://learn.microsoft.com/aspnet/core/fundamentals/)
-- [Microsoft.Extensions.AI libraries](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai)
-- [Microsoft Agent Framework documentation](https://learn.microsoft.com/agent-framework/)
-- [OpenTelemetry .NET](https://opentelemetry.io/docs/languages/dotnet/)
+Run `dotnet run --project .\<Project>` using the project name below, then open its Scalar URL. The clip numbers follow the solution's demo folders.
+
+| Module / clip | Project | Provider | Scalar URL |
+| --- | --- | --- | --- |
+| 1 / 3 | `WebApiBasic` | OpenAI | http://localhost:49275/scalar |
+| 1 / 3 | `NoResiliency` | Fake | http://localhost:49283/scalar |
+| 1 / 6 | `ResiliencyTimeout` | Fake | http://localhost:49279/scalar |
+| 1 / 8 | `ResiliencyTimeoutRetry` | Fake | http://localhost:49281/scalar |
+| 1 / 10 | `ResiliencyTimeoutRetryCircuitBreaker` | Fake | http://localhost:49277/scalar |
+| 1 / 12 | `ResiliencyTimeoutRetryCircuitBreakerFallback` | Fake primary and secondary | http://localhost:49379/scalar |
+| 2 / 2 | `RateLimiting` | Fake | http://localhost:49481/scalar |
+| 2 / 4 | `TokenBudgetControl` | Fake | http://localhost:49483/scalar |
+| 2 / 6 | `ResponseCache` | OpenAI on cache misses | http://localhost:59159/scalar |
+| 2 / 6 | `PromptCache` | OpenAI on every request | http://localhost:59163/scalar |
+| 2 / 8 | `ChatContextReduction` | OpenAI, including summaries | http://localhost:49321/scalar |
+| 2 / 10 | `RagContextControl` | OpenAI chat and embeddings | http://localhost:49323/scalar |
+| 3 / 8 | `Guardrails` | OpenAI; simulated email tool | http://localhost:49341/scalar/v1 |
+| 3 / 10 | `StructuredOutput` | OpenAI | http://localhost:5107/scalar/v1 |
+| 3 / 12 | `ProviderFallback` | OpenAI, Ollama, then ONNX | http://localhost:5262/scalar/v1 |
+| 4 / 2 | `Observability` | Fake | http://localhost:49392/scalar |
+
+Most chat endpoints accept a JSON body such as `{"message":"Explain exponential backoff."}`. Use Scalar's endpoint descriptions for route-specific parameters. Keep the Serilog console visible to inspect decisions and outcomes.
+
+### Settings worth checking before a demo
+
+- **Resilience:** `FakeChatClientOptions` selects faults and timing; `ResiliencyOptions` configures the policies. The fallback sample also has `FakeChatClientOptionsSecondary`. Restart for fresh fake counters and circuit state.
+- **Rate and token limits:** use `/chat/unprotected` and `/chat/protected` with the checked-in settings and no competing traffic. API and provider limits are separate. A token-budget output allowance is an estimate, not a generated-output cap.
+- **Response caching:** `UseDistributedCache()` uses process-local `AddDistributedMemoryCache()`. Restart for an empty application cache; repeat the identical request to observe reuse without another OpenAI call. No Redis installation is needed.
+- **Prompt caching:** the application sends the long checked-in `PromptCache\SystemPrompt.md` before the changing question. Send related requests close together and inspect `cached_input_tokens`; latency alone is not evidence of reuse. Restarting the API does not clear the provider's cache, and cache hits are not guaranteed.
+- **Chat history:** `ChatContextOptions` configures reduction. Use `/chat/unreduced`, `/chat/trimmed`, and `/chat/summarized` sequentially. Histories are separate per mode but shared by callers in the process; restart to reset. Summarization makes additional paid calls.
+- **RAG:** configure the embedding model, add facts through `/ingest`, then call `/chat`. `RagOptions:TopK` and `MinimumSimilarity` control retrieval. Facts are in memory; restart to clear them. Ingestion, retrieval embeddings, and answers can incur cost.
+- **Guardrails:** `/chat` query flags `sharedFunction`, `responseMiddleware`, and `functionCallingMiddleware` enable input masking, output masking, and `.org` recipient authorization respectively. All default to false. These are narrow teaching rules, not complete PII or prompt-injection protection.
+- **Structured output:** compare `/generic_type` and `/json_schema` with the same input. Schema compliance is not proof of factual correctness.
+- **Observability:** the endpoint sets `MaxOutputTokens = 5`; the fake approximates four characters per token. Contrast a short prompt with a longer one, then wait for the ten-second metric export to inspect `app.ai.responses.truncated`.
+
+## Browser demonstrations
+
+These pages use local Bootstrap and vanilla JavaScript; there is no frontend framework or bundler to install. Open the API's page, not the HTML file directly. Keep console logs beside the page: browser timing and text alone do not prove server-side cleanup or producer waits.
+
+### Streaming and background responses
+
+Run the selected sample:
+
+```powershell
+dotnet run --project .\ResponseStreaming --launch-profile http
+# Or:
+dotnet run --project .\ResponseStreamingBackpressureCancellation --launch-profile http
+dotnet run --project .\BackgroundResponsePolling --launch-profile http
+dotnet run --project .\BackgroundResponseStreaming --launch-profile http
+```
+
+| Module / clip | Project and page | Controls |
+| --- | --- | --- |
+| 3 / 2 | `ResponseStreaming` - http://localhost:5098 | Choose Fake/OpenAI, compare Get non-streaming response with Start streaming response |
+| 3 / 4 | `ResponseStreamingBackpressureCancellation` - http://localhost:5106 | Choose Fake/OpenAI, Start streaming, Slow server-side consumer, Cancel stream |
+| 3 / 6 | `BackgroundResponsePolling` - http://localhost:5099 | Start background request, Stop polling, Resume polling |
+| 3 / 6 | `BackgroundResponseStreaming` - http://localhost:5100 | Start background request, Stop listening, Resume stream |
+
+The two request-streaming pages start on **Fake**, needing no credentials. Configure the shared OpenAI key/model before selecting **OpenAI**. Provider selection is sent on each initiating request; changing the dropdown makes no provider call.
+
+In the backpressure sample, `StreamingOptions:ChannelCapacity` is **5** and `SlowConsumerDelayMs` is **250**. Fake `StreamingChunkDelayMs` is **50**. Enable slow consumption to fill the bounded channel and inspect producer-wait logs. These are chunks, not model tokens. Cancel preserves partial text and propagates request cancellation; inspect the console for completed producer cleanup. Configuration changes require a restart.
+
+The background pages use **OpenAI only**, with no provider dropdown. Configure a background-capable model before submitting. One POST returns 202 and an API-owned Location. Stop/Resume controls delivery of the same operation, not provider cancellation or a fresh generation request. Continuation tokens remain inside the API.
+
+Background response state is process-local and released after completion without browser acknowledgement. A lost final delivery can leave a later retrieval with 404; restarting also loses API state. These are single-page demonstrations, not durable delivery guarantees.
+
+Request-streaming and background-streaming pages use native `EventSource`, whose error callback does not expose an HTTP response body. Inspect server logs for failures. Request cancellation does not guarantee that remote generation or billing stops.
+
+### Capacity testing
+
+This Fake-only page needs no provider settings. Start separate API processes in separate terminals:
+
+```powershell
+dotnet run --project .\CapacityTesting --launch-profile CapacityTesting
+dotnet run --project .\CapacityTesting --launch-profile Replica2
+dotnet run --project .\CapacityTesting --launch-profile Replica3
+```
+
+Open **http://localhost:61384**. Test 1 API needs only the primary; Test 3 APIs needs all three processes already running on **61384-61386**. The buttons send traffic; they do not start replicas. Scalar is available at http://localhost:61384/scalar/v1 for individual requests.
+
+- Start with **60 requests**, **burst size 3**, and **Concurrency / API 1**. Declare p95 and rejection targets before the run. The fake delay is 400 ms.
+- Compare Test 1 API and Test 3 APIs without changing the workload or targets. Each action runs one configuration once. Details retains each run's original settings; Performance comparison requires a matching pair.
+- The browser applies concurrency 1, 2, or 3 through `POST /capacity?maxConcurrency=2`, with no JSON body. Busy replicas return 409; unsupported values return 400. This setting is process-local and resets on restart.
+- Run one experiment at a time. Stop test preserves previous result rows; Clear results clears retained page results, not API configuration. Refresh loses results.
+- Numbered boxes show browser dispatch and responses, not server queue occupancy. Local fake results are not production sizing.
+
+`CapacityOptions:Replica` and `MaxConcurrency` set startup defaults. `Cors:AllowedOrigins` allows the primary page at `http://localhost:61384` or `http://127.0.0.1:61384` to call the other replicas. If you change ports or origins, update the launch profiles, browser replica URLs in `CapacityTesting\wwwroot\app.js`, and CORS together.
+
+## ProviderFallback: Ollama and ONNX setup
+
+The current chain is **OpenAI over the internet -> Ollama service -> ONNX Runtime GenAI in process**. Configure OpenAI as above. Providers are initialized only when reached; prepare all three to run the full demonstration.
+
+### Ollama
+
+Install [Ollama](https://ollama.com/download) on the machine that will serve the model. Start the Ollama application/service, then download a model on that machine:
+
+```powershell
+ollama pull llama3.2:3b
+ollama list
+```
+
+If Ollama is not already running as an application/service, start `ollama serve` in a separate terminal. Do not start a second server on an occupied port.
+
+Configure the API to use the exact downloaded model tag:
+
+```powershell
+dotnet user-secrets set "Ollama:Endpoint" "http://localhost:11434" --project .\ProviderFallback
+dotnet user-secrets set "Ollama:ModelId" "llama3.2:3b" --project .\ProviderFallback
+```
+
+`localhost` means Ollama runs on the API host. For a separate LAN host, set `Ollama:Endpoint` to its reachable address, such as `http://<model-host>:11434`. On the Ollama machine, configure `OLLAMA_HOST` to listen on the intended network interface and restart Ollama. Allow access only from trusted clients through the firewall; do not expose an unauthenticated model service to the public internet. See the [Ollama FAQ](https://docs.ollama.com/faq) for network binding.
+
+### ONNX Runtime GenAI
+
+Download a model distribution compatible with **ONNX Runtime GenAI**, including its tokenizer, configuration, and model files. Point to the directory containing **`genai_config.json`**, not a lone `.onnx` file:
+
+```powershell
+dotnet user-secrets set "Onnx:ModelPath" "C:\models\<onnx-genai-model-directory>" --project .\ProviderFallback
+```
+
+The project references **`Microsoft.ML.OnnxRuntimeGenAI.Cuda`** for NVIDIA GPU inference. Install the matching CUDA/cuDNN prerequisites and use a model configured for the supported execution provider. Follow the [GenAI installation guide](https://onnxruntime.ai/docs/genai/howto/install.html) and [CUDA execution provider requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html) for the actual native runtime version pulled by the project.
+
+On Windows, the required CUDA/cuBLAS and cuDNN DLL directories must be on `PATH`. Restart Visual Studio or the terminal after changing the environment. An NVIDIA driver alone does not provide all required runtime DLLs. Do not mix native GenAI runtime variants; changing to CPU inference requires a matching package and model configuration, not just another path.
+
+### Run the fallback sequence
+
+```powershell
+dotnet run --project .\ProviderFallback --launch-profile http
+```
+
+Open http://localhost:5262/scalar/v1. Send the same `POST /chat` message while changing only `scenario`:
+
+| Scenario | First stage attempted |
+| --- | --- |
+| `Normal` | OpenAI |
+| `InternetUnavailable` | Ollama |
+| `InternetAndLanUnavailable` | ONNX |
+| `AllUnavailable` | No model call; HTTP 503 |
+
+These scenarios simulate unavailable stages; answering stages run real models. Skipping a stage does not initialize its client. Missing configuration is not a simulated outage. Use console provider/location logs to identify which model answered; the common contract does not guarantee identical capabilities or output.
+
+## Evaluation tests and CI
+
+`Evaluations` uses xUnit with Microsoft.Testing.Platform. Use `--project` and `--filter-class` or `--filter-method`, not VSTest-style filters.
+
+Run the offline NLP examples without credentials:
+
+```powershell
+dotnet test --project .\Evaluations\Evaluations.csproj `
+  --filter-class "Evaluations.NlpEvaluationTests" --zero-tests-policy strict
+```
+
+The quality tests use predefined conference answers and a paid OpenAI judge. Configure `OpenAI:ApiKey` and `OpenAI:JudgeModelId` in the shared store. They do not use a generating model. The fixture clears temperature for judge compatibility; other evaluator options retain their defaults.
+
+Only run paid tests deliberately, selecting one method:
+
+```powershell
+dotnet test --project .\Evaluations\Evaluations.csproj `
+  --filter-method "*.Groundedness_JudgesAgainstReference" `
+  --zero-tests-policy strict --output Detailed --show-stdout All
+```
+
+Other methods are `Coherence_JudgesInternalStructure`, `Composite_RequiresRelevanceAndFluency`, and `ConferencePass_JudgesEligibilityAnswer`. Selecting a method runs all its theory rows. Coherence, Groundedness, and ConferencePass each have two rows; the composite has four rows and makes two evaluator judgments per row.
+
+A positive quality verdict requires a rating of at least Good and `Failed == false`; negative teaching cases expect the opposite. A passing negative test means the judge rejected the prepared flaw, not that the answer is acceptable. These fixtures demonstrate evaluation behavior, not regressions in application-generated answers. Offline F1 measures word overlap, not factual correctness.
+
+The active GitHub workflow is `.github\workflows\ai-behavior-evaluations.yml`. The standalone files `Evaluations\github-actions.yml` and `Evaluations\azure-pipelines.yml` are reference configurations:
+
+- **SDK:** the current YAML files select .NET 10; align their SDK selection with the projects' current `net11.0` target before enabling them.
+- **GitHub:** define `OPENAI_API_KEY` and `OPENAI_MODEL_ID` secrets; the latter is mapped to `OpenAI__JudgeModelId`. A reference workflow must be placed under `.github\workflows` to be discovered.
+- **Azure DevOps:** create a pipeline selecting `Evaluations\azure-pipelines.yml`; define `OPENAI_API_KEY` as secret and `OPENAI_MODEL_ID` as the judge model ID.
+- Automatic CI is offline. Manual paid runs require explicit opt-in and one selected evaluator. Use the controls named in the chosen YAML. Do not run the test project unfiltered when only offline execution is intended.
+
+Some samples use experimental or preview APIs, including chat reducers, background Responses support, and the NLP evaluation package. Consult the checked-in project package references when selecting compatible SDKs and models.

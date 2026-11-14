@@ -25,7 +25,6 @@ public static class TokenBudgetExtensions
       {
         List<ChatMessage> messageList = [.. messages];
 
-        // Text-only estimate: blank messages cost zero; other messages cost at least one token.
         var estimatedInputTokens = messageList.Sum(message => string.IsNullOrWhiteSpace(message.Text) 
           ? 0L 
           : Math.Max(1L, message.Text.Length / 4L));

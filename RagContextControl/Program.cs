@@ -8,6 +8,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((context, configuration) => configuration.ReadFrom.Configuration(context.Configuration));
 
+// EmbeddingGenerator client
 builder.Services.AddEmbeddingGenerator(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -19,6 +20,7 @@ builder.Services.AddEmbeddingGenerator(serviceProvider =>
     .AsIEmbeddingGenerator();
 });
 
+// FactRetriever
 builder.Services.AddSingleton(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
@@ -30,6 +32,7 @@ builder.Services.AddSingleton(serviceProvider =>
   return new FactRetriever(embeddingGenerator, options);
 });
 
+// OpenAIClient
 builder.Services.AddChatClient(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();

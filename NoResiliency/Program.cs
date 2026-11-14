@@ -9,6 +9,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
 
+// Fake chat client
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
@@ -72,8 +73,3 @@ app.MapPost("/chat", async (
   .ProducesProblem(StatusCodes.Status500InternalServerError);
 
 app.Run();
-
-namespace NoResiliency
-{
-  public partial class Program;
-}

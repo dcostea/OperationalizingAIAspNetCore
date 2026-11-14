@@ -3,20 +3,12 @@ using System.ClientModel;
 namespace ResiliencyMiddleware;
 
 /// <summary>
-/// Shared classification of <see cref="ClientResultException"/> instances that represent
-/// transient (retryable) provider faults, as opposed to permanent failures that should
-/// propagate immediately.
-///
-/// Used by the ShouldHandle predicates of UseRetry, UseCircuitBreaker and UseFallback.
-///
-/// Unlike a hand-rolled provider classifier there is no TimeoutException
-/// case here: in the Polly-powered middleware a timeout surfaces as Polly's
-/// TimeoutRejectedException, which each strategy handles explicitly in its predicate.
+/// Classifies OpenAI API errors that may be transient.
 /// </summary>
+/// <remarks>HTTP 408, 429, 500, 502, 503, and 504 responses are transient, except HTTP 429 responses with the
+/// error code "insufficient_quota".</remarks>
 internal static class TransientFaultClassifier
 {
-  // Mirrors the OpenAI API error payload field `error.code`. Exception.Data is the
-  // transport used by this sample because ClientResultException has no error-code property.
   private const string ErrorCodeDataKey = "error.code";
   private const string InsufficientQuotaErrorCode = "insufficient_quota";
 

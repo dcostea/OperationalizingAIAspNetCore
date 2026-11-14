@@ -15,6 +15,7 @@ builder.Services.AddSingleton(serviceProvider =>
   return configuration.GetSection("ChatContextOptions").Get<ChatContextOptions>()!;
 });
 
+// OpenAIClient
 builder.Services.AddChatClient(serviceProvider =>
 {
   IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();

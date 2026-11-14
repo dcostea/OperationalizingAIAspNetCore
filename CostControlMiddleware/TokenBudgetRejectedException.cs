@@ -1,3 +1,4 @@
 namespace CostControlMiddleware;
 
-public sealed class TokenBudgetRejectedException(string message) : Exception(message);
+public sealed class TokenBudgetRejectedException(string message)
+  : Exception(message);

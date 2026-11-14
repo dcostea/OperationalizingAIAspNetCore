@@ -12,15 +12,15 @@ on:
         default: false
         type: boolean
       openai_evaluator:
-        description: Paid generated-answer evaluation scope
+        description: Paid predefined-answer evaluation scope
         required: true
-        default: Answer_IsGroundedAndComplete
+        default: Composite_RequiresRelevanceAndFluency
         type: choice
         options:
-          - Answer_IsGroundedAndComplete
-          - Answer_FollowsRefundPolicy
-          - Answer_IsCoherent
-          - Answer_IsRelevant
+          - Coherence_JudgesInternalStructure
+          - Groundedness_JudgesAgainstReference
+          - Composite_RequiresRelevanceAndFluency
+          - ConferencePass_JudgesEligibilityAnswer
 
 jobs:
   offline-nlp-gate:
@@ -54,7 +54,6 @@ jobs:
         env:
           OpenAI__ApiKey: ${{ secrets.OPENAI_API_KEY }}
           OpenAI__JudgeModelId: ${{ secrets.OPENAI_MODEL_ID }}
-          OpenAI__GenerationModelId: ${{ vars.OPENAI_GENERATION_MODEL_ID }}
           EVALUATOR: ${{ inputs.openai_evaluator }}
         shell: pwsh
         run: |

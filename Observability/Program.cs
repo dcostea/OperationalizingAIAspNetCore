@@ -11,6 +11,7 @@ using OpenTelemetry.Logs;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
+// Add OpenTelemetry structured logging.
 builder.Logging.ClearProviders();
 builder.Host.UseSerilog((ctx, cfg) => cfg
   .ReadFrom.Configuration(ctx.Configuration)
@@ -25,6 +26,7 @@ builder.Logging.AddOpenTelemetry(logging =>
 
 const string GenAiSourceName = "OperationalizingAIAspNetCore.GenAI";
 
+// Add OpenTelemetry structured tracing, and metrics.
 builder.Services.AddOpenTelemetry()
   .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
   .WithTracing(tracing => tracing
@@ -41,6 +43,7 @@ builder.Services.AddOpenTelemetry()
       reader.TemporalityPreference = MetricReaderTemporalityPreference.Delta;
     }));
 
+// Fake chat client
 builder.Services.AddChatClient(services =>
 {
   IConfiguration configuration = services.GetRequiredService<IConfiguration>();
