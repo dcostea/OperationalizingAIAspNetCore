@@ -1,8 +1,0 @@
-**/bin
-**/obj
-.git
-.vs
-.azure
-**/appsettings.Development.json
-**/appsettings.Local.json
-**/secrets.json

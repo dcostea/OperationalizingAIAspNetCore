@@ -5,7 +5,7 @@ Teaching samples for the Pluralsight course **Operationalizing AI-powered ASP.NE
 ## Prerequisites and build
 
 - Install a [.NET SDK](https://dotnet.microsoft.com/download/dotnet) that supports the checked-in projects. The current projects target **`net11.0`**, despite the course title referring to ASP.NET Core 10.
-- For HTTPS profiles, trust the development certificate with `dotnet dev-certs https --trust`. The tables below use HTTP for local demonstrations.
+- For HTTPS profiles, trust the development certificate with `dotnet dev-certs https --trust`.
 - Install provider/model prerequisites only for the samples you intend to run.
 
 Run commands from the solution root:
@@ -44,28 +44,34 @@ Environment variables override user secrets. Equivalent names are `OpenAI__ApiKe
 
 Fake-only samples need no API keys. Real model calls, embeddings, summarization, and evaluation judgments can incur cost; output and timing can vary.
 
-## Scalar samples
+## Projects by module and clip
 
-Run `dotnet run --project .\<Project>` using the project name below, then open its Scalar URL. The clip numbers follow the solution's demo folders.
+The clip numbers follow the solution's demo folders. Run a web sample with `dotnet run --project .\<Project>` and use the address printed at startup. For Scalar, append `/scalar` to that address; for browser demonstrations, open the base address. Launch profiles are defined in each web project's `Properties\launchSettings.json`. See below for evaluation commands and the capacity sample's multiple launch profiles.
 
-| Module / clip | Project | Provider | Scalar URL |
+| Module / clip | Project | Provider | Interface |
 | --- | --- | --- | --- |
-| 1 / 3 | `WebApiBasic` | OpenAI | http://localhost:49275/scalar |
-| 1 / 3 | `NoResiliency` | Fake | http://localhost:49283/scalar |
-| 1 / 6 | `ResiliencyTimeout` | Fake | http://localhost:49279/scalar |
-| 1 / 8 | `ResiliencyTimeoutRetry` | Fake | http://localhost:49281/scalar |
-| 1 / 10 | `ResiliencyTimeoutRetryCircuitBreaker` | Fake | http://localhost:49277/scalar |
-| 1 / 12 | `ResiliencyTimeoutRetryCircuitBreakerFallback` | Fake primary and secondary | http://localhost:49379/scalar |
-| 2 / 2 | `RateLimiting` | Fake | http://localhost:49481/scalar |
-| 2 / 4 | `TokenBudgetControl` | Fake | http://localhost:49483/scalar |
-| 2 / 6 | `ResponseCache` | OpenAI on cache misses | http://localhost:59159/scalar |
-| 2 / 6 | `PromptCache` | OpenAI on every request | http://localhost:59163/scalar |
-| 2 / 8 | `ChatContextReduction` | OpenAI, including summaries | http://localhost:49321/scalar |
-| 2 / 10 | `RagContextControl` | OpenAI chat and embeddings | http://localhost:49323/scalar |
-| 3 / 8 | `Guardrails` | OpenAI; simulated email tool | http://localhost:49341/scalar/v1 |
-| 3 / 10 | `StructuredOutput` | OpenAI | http://localhost:5107/scalar/v1 |
-| 3 / 12 | `ProviderFallback` | OpenAI, Ollama, then ONNX | http://localhost:5262/scalar/v1 |
-| 4 / 2 | `Observability` | Fake | http://localhost:49392/scalar |
+| 1 / 3 | `WebApiBasic` | OpenAI | Scalar |
+| 1 / 3 | `NoResiliency` | Fake | Scalar |
+| 1 / 6 | `ResiliencyTimeout` | Fake | Scalar |
+| 1 / 8 | `ResiliencyTimeoutRetry` | Fake | Scalar |
+| 1 / 10 | `ResiliencyTimeoutRetryCircuitBreaker` | Fake | Scalar |
+| 1 / 12 | `ResiliencyTimeoutRetryCircuitBreakerFallback` | Fake primary and secondary | Scalar |
+| 2 / 2 | `RateLimiting` | Fake | Scalar |
+| 2 / 4 | `TokenBudgetControl` | Fake | Scalar |
+| 2 / 6 | `ResponseCache` | OpenAI on cache misses | Scalar |
+| 2 / 6 | `PromptCache` | OpenAI on every request | Scalar |
+| 2 / 8 | `ChatContextReduction` | OpenAI, including summaries | Scalar |
+| 2 / 10 | `RagContextControl` | OpenAI chat and embeddings | Scalar |
+| 3 / 2 | `ResponseStreaming` | Fake or OpenAI | Browser page |
+| 3 / 4 | `ResponseStreamingBackpressureCancellation` | Fake or OpenAI | Browser page |
+| 3 / 6 | `BackgroundResponsePolling` | OpenAI | Browser page |
+| 3 / 6 | `BackgroundResponseStreaming` | OpenAI | Browser page |
+| 3 / 8 | `Guardrails` | OpenAI; simulated email tool | Scalar |
+| 3 / 10 | `StructuredOutput` | OpenAI | Scalar |
+| 3 / 12 | `ProviderFallback` | OpenAI, Ollama, then ONNX | Scalar |
+| 4 / 2 | `Observability` | Fake | Scalar |
+| 4 / 4 | `Evaluations` | Offline NLP or OpenAI judge | Test runner |
+| 4 / 6 | `CapacityTesting` | Fake | Browser page |
 
 Most chat endpoints accept a JSON body such as `{"message":"Explain exponential backoff."}`. Use Scalar's endpoint descriptions for route-specific parameters. Keep the Serilog console visible to inspect decisions and outcomes.
 
@@ -97,12 +103,12 @@ dotnet run --project .\BackgroundResponsePolling --launch-profile http
 dotnet run --project .\BackgroundResponseStreaming --launch-profile http
 ```
 
-| Module / clip | Project and page | Controls |
+| Module / clip | Project | Controls |
 | --- | --- | --- |
-| 3 / 2 | `ResponseStreaming` - http://localhost:5098 | Choose Fake/OpenAI, compare Get non-streaming response with Start streaming response |
-| 3 / 4 | `ResponseStreamingBackpressureCancellation` - http://localhost:5106 | Choose Fake/OpenAI, Start streaming, Slow server-side consumer, Cancel stream |
-| 3 / 6 | `BackgroundResponsePolling` - http://localhost:5099 | Start background request, Stop polling, Resume polling |
-| 3 / 6 | `BackgroundResponseStreaming` - http://localhost:5100 | Start background request, Stop listening, Resume stream |
+| 3 / 2 | `ResponseStreaming` | Choose Fake/OpenAI, compare Get non-streaming response with Start streaming response |
+| 3 / 4 | `ResponseStreamingBackpressureCancellation` | Choose Fake/OpenAI, Start streaming, Slow server-side consumer, Cancel stream |
+| 3 / 6 | `BackgroundResponsePolling` | Start background request, Stop polling, Resume polling |
+| 3 / 6 | `BackgroundResponseStreaming` | Start background request, Stop listening, Resume stream |
 
 The two request-streaming pages start on **Fake**, needing no credentials. Configure the shared OpenAI key/model before selecting **OpenAI**. Provider selection is sent on each initiating request; changing the dropdown makes no provider call.
 
@@ -124,7 +130,7 @@ dotnet run --project .\CapacityTesting --launch-profile Replica2
 dotnet run --project .\CapacityTesting --launch-profile Replica3
 ```
 
-Open **http://localhost:61384**. Test 1 API needs only the primary; Test 3 APIs needs all three processes already running on **61384-61386**. The buttons send traffic; they do not start replicas. Scalar is available at http://localhost:61384/scalar/v1 for individual requests.
+Open the base address printed by the primary `CapacityTesting` process. Test 1 API needs only the primary; Test 3 APIs needs all three launch profiles already running. The buttons send traffic; they do not start replicas. Append `/scalar` to the primary address for individual requests.
 
 - Start with **60 requests**, **burst size 3**, and **Concurrency / API 1**. Declare p95 and rejection targets before the run. The fake delay is 400 ms.
 - Compare Test 1 API and Test 3 APIs without changing the workload or targets. Each action runs one configuration once. Details retains each run's original settings; Performance comparison requires a matching pair.
@@ -132,7 +138,7 @@ Open **http://localhost:61384**. Test 1 API needs only the primary; Test 3 APIs 
 - Run one experiment at a time. Stop test preserves previous result rows; Clear results clears retained page results, not API configuration. Refresh loses results.
 - Numbered boxes show browser dispatch and responses, not server queue occupancy. Local fake results are not production sizing.
 
-`CapacityOptions:Replica` and `MaxConcurrency` set startup defaults. `Cors:AllowedOrigins` allows the primary page at `http://localhost:61384` or `http://127.0.0.1:61384` to call the other replicas. If you change ports or origins, update the launch profiles, browser replica URLs in `CapacityTesting\wwwroot\app.js`, and CORS together.
+`CapacityOptions:Replica` and `MaxConcurrency` set startup defaults. `Cors:AllowedOrigins` allows the primary page to call the other replicas. Keep the addresses in the launch profiles, browser replica URLs in `CapacityTesting\wwwroot\app.js`, and CORS configuration consistent.
 
 ## ProviderFallback: Ollama and ONNX setup
 
@@ -152,11 +158,11 @@ If Ollama is not already running as an application/service, start `ollama serve`
 Configure the API to use the exact downloaded model tag:
 
 ```powershell
-dotnet user-secrets set "Ollama:Endpoint" "http://localhost:11434" --project .\ProviderFallback
+dotnet user-secrets set "Ollama:Endpoint" "<ollama-service-url>" --project .\ProviderFallback
 dotnet user-secrets set "Ollama:ModelId" "llama3.2:3b" --project .\ProviderFallback
 ```
 
-`localhost` means Ollama runs on the API host. For a separate LAN host, set `Ollama:Endpoint` to its reachable address, such as `http://<model-host>:11434`. On the Ollama machine, configure `OLLAMA_HOST` to listen on the intended network interface and restart Ollama. Allow access only from trusted clients through the firewall; do not expose an unauthenticated model service to the public internet. See the [Ollama FAQ](https://docs.ollama.com/faq) for network binding.
+Set `Ollama:Endpoint` to the URL where the Ollama service is listening. Use `localhost` only when Ollama runs on the API host; otherwise use the reachable LAN host. On the Ollama machine, configure `OLLAMA_HOST` to listen on the intended network interface and restart Ollama. Allow access only from trusted clients through the firewall; do not expose an unauthenticated model service to the public internet. See the [Ollama FAQ](https://docs.ollama.com/faq) for network binding.
 
 ### ONNX Runtime GenAI
 
@@ -176,7 +182,7 @@ On Windows, the required CUDA/cuBLAS and cuDNN DLL directories must be on `PATH`
 dotnet run --project .\ProviderFallback --launch-profile http
 ```
 
-Open http://localhost:5262/scalar/v1. Send the same `POST /chat` message while changing only `scenario`:
+Open `/scalar` at the address printed at startup. Send the same `POST /chat` message while changing only `scenario`:
 
 | Scenario | First stage attempted |
 | --- | --- |
@@ -189,12 +195,12 @@ These scenarios simulate unavailable stages; answering stages run real models. S
 
 ## Evaluation tests and CI
 
-`Evaluations` uses xUnit with Microsoft.Testing.Platform. Use `--project` and `--filter-class` or `--filter-method`, not VSTest-style filters.
+`Evaluations` uses xUnit with Microsoft.Testing.Platform. Run its standalone test runner with `dotnet run --project`, placing test arguments after `--`. This does not require a `global.json` test-runner setting. Use `--filter-class` or `--filter-method`, not VSTest-style filters.
 
 Run the offline NLP examples without credentials:
 
 ```powershell
-dotnet test --project .\Evaluations\Evaluations.csproj `
+dotnet run --project .\Evaluations\Evaluations.csproj -- `
   --filter-class "Evaluations.NlpEvaluationTests" --zero-tests-policy strict
 ```
 
@@ -203,7 +209,7 @@ The quality tests use predefined conference answers and a paid OpenAI judge. Con
 Only run paid tests deliberately, selecting one method:
 
 ```powershell
-dotnet test --project .\Evaluations\Evaluations.csproj `
+dotnet run --project .\Evaluations\Evaluations.csproj -- `
   --filter-method "*.Groundedness_JudgesAgainstReference" `
   --zero-tests-policy strict --output Detailed --show-stdout All
 ```
