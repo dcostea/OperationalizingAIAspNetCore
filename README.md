@@ -1,22 +1,57 @@
 # Operationalizing AI-powered ASP.NET Core 10 Web APIs
 
-Teaching samples for the Pluralsight course **Operationalizing AI-powered ASP.NET Core 10 Web APIs**. This is the single setup guide for the solution: credentials, local models, Scalar, browser demonstrations, and evaluation settings.
+The supporting code repository for [**Operationalizing AI-powered ASP.NET Core 10 Web APIs**](https://www.pluralsight.com/courses/operationalizing-ai-powered-asp-dot-net-core-10-web-apis) on Pluralsight, by Daniel Costea.
 
-## Prerequisites and build
+Explore how to make AI-powered endpoints more reliable, cost-aware, responsive, and observable. The samples use ASP.NET Core Minimal APIs and Microsoft.Extensions.AI (MEAI), including the `IChatClient` abstraction, to demonstrate operational controls around model calls.
 
-- Install a [.NET SDK](https://dotnet.microsoft.com/download/dotnet) that supports the checked-in projects. The current projects target **`net11.0`**, despite the course title referring to ASP.NET Core 10.
+Each project is a focused course demonstration, not a complete production application. Start with the fake-provider samples to explore failure handling without credentials or model charges, then configure real providers for the AI-specific demonstrations.
+
+## Course at a glance
+
+| Module | Topics |
+| --- | --- |
+| 1 | Timeouts, retries, circuit breakers, and fallback responses |
+| 2 | Request limits, token budgets, response and prompt caching, chat history reduction, and RAG context control |
+| 3 | Streaming, cancellation and backpressure, background responses, guardrails, structured output, and provider fallback |
+| 4 | OpenTelemetry observability, AI evaluations, and capacity testing |
+
+Use the module/clip folders in `OperationalizingAIAspNetCore.slnx` to follow the course. The projects themselves live in top-level directories.
+
+## Contents
+
+- [Prerequisites and quick start](#prerequisites-and-quick-start)
+- [API keys and model settings](#api-keys-and-model-settings)
+- [Projects by module and clip](#projects-by-module-and-clip)
+- [Browser demonstrations](#browser-demonstrations)
+- [ProviderFallback: Ollama and ONNX setup](#providerfallback-ollama-and-onnx-setup)
+- [Evaluation tests and CI](#evaluation-tests-and-ci)
+- [Troubleshooting](#troubleshooting)
+
+## Prerequisites and quick start
+
+- Install the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet) or a compatible later SDK. **The course title refers to ASP.NET Core 10; the current repository targets `net11.0`.** Follow the checked-in project files when choosing your SDK.
+- Use a terminal and your preferred .NET editor or IDE. The commands below use PowerShell syntax.
 - For HTTPS profiles, trust the development certificate with `dotnet dev-certs https --trust`.
 - Install provider/model prerequisites only for the samples you intend to run.
 
-Run commands from the solution root:
+Clone the repository and build the solution:
 
 ```powershell
+git clone https://github.com/dcostea/OperationalizingAIAspNetCore.git
+Set-Location .\OperationalizingAIAspNetCore
 dotnet restore .\OperationalizingAIAspNetCore.slnx
 dotnet build .\OperationalizingAIAspNetCore.slnx --no-restore
+```
+
+Start a sample without an API key:
+
+```powershell
 dotnet run --project .\NoResiliency\NoResiliency.csproj
 ```
 
-Keep the API terminal open and use the URL printed at startup. `dotnet run` does not open a browser automatically. Stop the process with Ctrl+C. Non-secret demonstration settings live in each project's `appsettings.json`; restart after changing startup configuration.
+Keep the API terminal open, then open `/scalar` at the address printed at startup and try `POST /chat`. This sample intentionally simulates provider failures; an unsuccessful response can be the expected teaching outcome.
+
+Run subsequent commands from the solution root. `dotnet run` does not open a browser automatically. Stop the process with Ctrl+C. Non-secret demonstration settings live in each project's `appsettings.json`; restart after changing startup configuration.
 
 ## API keys and model settings
 
@@ -72,6 +107,15 @@ The clip numbers follow the solution's demo folders. Run a web sample with `dotn
 | 4 / 2 | `Observability` | Fake | Scalar |
 | 4 / 4 | `Evaluations` | Offline NLP or OpenAI judge | Test runner |
 | 4 / 6 | `CapacityTesting` | Fake | Browser page |
+
+The solution also includes four shared class libraries, which are used by the demos rather than launched separately:
+
+| Library | Purpose |
+| --- | --- |
+| `ChatDomain` | Shared chat types |
+| `FakeChatClientTool` | Fake chat provider and configurable failure scenarios |
+| `ResiliencyMiddleware` | Reusable chat-client resilience components |
+| `CostControlMiddleware` | Token-budget enforcement and rejection handling |
 
 Most chat endpoints accept a JSON body such as `{"message":"Explain exponential backoff."}`. Use Scalar's endpoint descriptions for route-specific parameters. Keep the Serilog console visible to inspect decisions and outcomes.
 
@@ -218,11 +262,23 @@ Other methods are `Coherence_JudgesInternalStructure`, `Composite_RequiresReleva
 
 A positive quality verdict requires a rating of at least Good and `Failed == false`; negative teaching cases expect the opposite. A passing negative test means the judge rejected the prepared flaw, not that the answer is acceptable. These fixtures demonstrate evaluation behavior, not regressions in application-generated answers. Offline F1 measures word overlap, not factual correctness.
 
-The active GitHub workflow is `.github\workflows\ai-behavior-evaluations.yml`. The standalone files `Evaluations\github-actions.yml` and `Evaluations\azure-pipelines.yml` are reference configurations:
+### CI reference configurations
 
-- **SDK:** the current YAML files select .NET 10; align their SDK selection with the projects' current `net11.0` target before enabling them.
-- **GitHub:** define `OPENAI_API_KEY` and `OPENAI_MODEL_ID` secrets; the latter is mapped to `OpenAI__JudgeModelId`. A reference workflow must be placed under `.github\workflows` to be discovered.
+`Evaluations\github-actions.yml` and `Evaluations\azure-pipelines.yml` are reference configurations, not ready-to-run pipelines for the current checkout. No GitHub Actions workflow is installed under `.github\workflows`.
+
+- **SDK and runner:** the reference YAML files select .NET 10 and use `dotnet test --project`. Before enabling them, select an SDK supporting `net11.0` and replace the test invocations with the standalone-runner syntax above, retaining their filters and Release configuration. Alternatively, explicitly configure the Microsoft.Testing.Platform runner for `dotnet test`.
+- **GitHub:** copy the reference workflow under `.github\workflows` and define `OPENAI_API_KEY` and `OPENAI_MODEL_ID` secrets; the latter is mapped to `OpenAI__JudgeModelId`.
 - **Azure DevOps:** create a pipeline selecting `Evaluations\azure-pipelines.yml`; define `OPENAI_API_KEY` as secret and `OPENAI_MODEL_ID` as the judge model ID.
-- Automatic CI is offline. Manual paid runs require explicit opt-in and one selected evaluator. Use the controls named in the chosen YAML. Do not run the test project unfiltered when only offline execution is intended.
+- The reference pipelines keep automatic runs offline. Manual paid runs require explicit opt-in and one selected evaluator. Preserve that separation when adapting the YAML. Do not run the test project unfiltered when only offline execution is intended.
 
 Some samples use experimental or preview APIs, including chat reducers, background Responses support, and the NLP evaluation package. Consult the checked-in project package references when selecting compatible SDKs and models.
+
+## Troubleshooting
+
+- **Unsupported target framework:** check `dotnet --list-sdks` and install an SDK supporting the project's target framework.
+- **Provider authentication or model errors:** check the required shared settings, active environment-variable overrides, and whether your model supports the requested feature. Do not include API keys when sharing logs.
+- **Unexpected limits, failures, or cached answers:** check `appsettings.json` and console logs. Many samples deliberately reject requests or simulate faults. Restart to reset process-local state.
+- **Browser page or API unavailable:** keep the sample running and use its startup address. Open browser demos at the base address and Scalar demos at `/scalar`; do not open HTML files directly.
+- **Local model initialization fails:** check the Ollama model tag and service reachability, or the ONNX model directory and matching native GPU dependencies.
+
+These demonstrations simplify state management, authorization, and failure handling to keep individual concepts visible. In-memory histories, caches, and background-operation state are not durable or isolated for production use, and sample guardrails are not a complete security boundary.
